@@ -4,6 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AuMathCheckTest {
+    @Test fun explicitArithmeticBypassesInferenceWithoutCapturingOtherQuestions() {
+        assertTrue(AuMathCheck.directReply("Calculate (2+3)*4")!!.startsWith("(2+3)*4 = 20"))
+        assertTrue(AuMathCheck.directReply("What is 6 × 7?")!!.startsWith("6 × 7 = 42"))
+        assertNull(AuMathCheck.directReply("What is 2026-11-28?"))
+        assertNull(AuMathCheck.directReply("Calculate the cost from my documents"))
+        assertNull(AuMathCheck.directReply("Calculate 1/0"))
+        assertFalse(AuMathCheck.check("100000000000000000000","100000000000000000001")!!.agrees)
+    }
+
     @Test fun arithmeticUsesPrecedenceAndIndependentEvaluation() {
         val examples=listOf(
             Triple("2+3*4","14",true),
