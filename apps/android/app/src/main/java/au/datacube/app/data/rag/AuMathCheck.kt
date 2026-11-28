@@ -9,8 +9,7 @@ internal data class AuCheckedCalculation(val expression: String, val claimed: Bi
 }
 
 /** Arithmetic only, no variables, functions, external code or implicit multiplication.
- * Division uses DECIMAL128. Agreement is exact for terminating operations and
- * otherwise within a relative tolerance of 1e-10 (absolute floor 1e-12). */
+ * Division uses DECIMAL128. Agreement is within a relative tolerance of 1e-10 (absolute floor 1e-12). */
 internal object AuMathCheck {
     private val context = MathContext.DECIMAL128
     private val max = BigDecimal("1e24")
