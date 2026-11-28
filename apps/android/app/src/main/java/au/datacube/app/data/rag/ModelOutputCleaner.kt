@@ -25,6 +25,21 @@ object ModelOutputCleaner {
 
     private val visualTags = AuVisualProtocol.visualTags
     private val openVisual = AuVisualProtocol.open
+    private val repairable = setOf("MAP", "PLOT", "SCATTER", "TIMELINE", "PEOPLE", "TREE", "SKETCH", "BAR", "PIE", "FLOW", "WORKFLOW", "FORMULA")
+    private val markerCase = Regex("^\\[(/?)([A-Za-z]+)](.*)$")
+
+    private fun normalizeMarker(line: String): String {
+        val match = markerCase.matchEntire(line.trim()) ?: return line
+        val tag = match.groupValues[2].uppercase(java.util.Locale.ROOT)
+        if (tag !in visualTags && tag != "STEP") return line
+        return "[" + match.groupValues[1] + tag + "]" + match.groupValues[3]
+    }
+
+    // Repair presentation only: never sort, invent, round or replace data values.
+    private fun repairBlock(lines: List<String>, tag: String): List<String> {
+        if (tag !in repairable || lines.size < 3) return lines.toList()
+        return listOf(lines.first()) + lines.drop(1).dropLast(1).filter { it.isNotBlank() } + lines.last()
+    }
     /** Models occasionally wrap their declarative output in a Markdown fence.
      * Unwrap only a recognized visual block in an untyped/visual fence; preserve actual code. */
     private fun normalizeVisualFences(text: String, final: Boolean): String {
@@ -36,7 +51,7 @@ object ModelOutputCleaner {
             val line = rows[i].trim()
             if (line in setOf(fence, fence + "diagram", fence + "visual")) {
                 val first = (i + 1 until rows.size).firstOrNull { rows[it].isNotBlank() }
-                val next = first?.let { rows[it].trim() }.orEmpty()
+                val next = first?.let { normalizeMarker(rows[it]).trim() }.orEmpty()
                 val native = next.isNotEmpty() && visualTags.any { tag ->
                     val marker = "[" + tag + "]"
                     next.startsWith(marker) || marker.startsWith(next)
@@ -76,7 +91,7 @@ object ModelOutputCleaner {
         val stack = mutableListOf<String>()
         var code = false
         for ((index, line) in lines.withIndex()) {
-            val trimmed = line.trim()
+            val trimmed = if (code) line.trim() else normalizeMarker(line).trim()
             if (stack.isEmpty() && trimmed.startsWith("\u0060\u0060\u0060")) {
                 code = !code
                 output += line
@@ -100,13 +115,14 @@ object ModelOutputCleaner {
             val opening = openVisual.matchEntire(trimmed)?.groupValues?.get(1)
             if (opening != null && trimmed != "[DIAGRAM] projectile") {
                 stack += opening
-                pending += line
+                pending += trimmed
                 continue
             }
             if (stack.isNotEmpty()) {
-                pending += line
-                if (trimmed == "[/" + stack.last() + "]") stack.removeAt(stack.lastIndex)
-                if (stack.isEmpty()) { output += pending; pending.clear() }
+                pending += if (trimmed.startsWith("[/")) trimmed else line
+                val closing = stack.last()
+                if (trimmed == "[/" + closing + "]") stack.removeAt(stack.lastIndex)
+                if (stack.isEmpty()) { output += repairBlock(pending, closing); pending.clear() }
                 continue
             }
             if (!final && trimmed.startsWith("|") && index == lines.lastIndex &&
@@ -114,10 +130,10 @@ object ModelOutputCleaner {
             if (index == lines.lastIndex) {
                 if (trimmed.isNotEmpty() && (visualTags.any { ("[" + it + "]").startsWith(trimmed) } ||
                     trimmed.matches(Regex("""#{1,6}\s*|[-*]\s*|\d+[.)]\s*""")))) continue
-                output += line.replace(partialCitation, "").let { text ->
+                output += (if (trimmed == "[DIAGRAM] projectile") trimmed else line).replace(partialCitation, "").let { text ->
                     if (!final && text.endsWith("*") && !text.endsWith("**")) text.dropLast(1) else text
                 }
-            } else output += line
+            } else output += if (trimmed == "[DIAGRAM] projectile") trimmed else line
         }
         if (final && stack.isNotEmpty()) {
             if (stack.size == 1 && stack.first() == "BOX") {
