@@ -230,11 +230,12 @@ object LocalGenerativeEngine {
             val autoTemplate = if (!studyTask && image == null) AuScienceTemplate.select(question) else null
             val textOnly = question != null && AuTeachingPolicy.plan(question).visual == AuTeachingPolicy.Visual.TEXT_ONLY
             val simulation = if (!studyTask && image == null) AuSimulationKind.select(question) else null
-            val useVisual = !textOnly && (visualRequested || autoTemplate != null || simulation != null)
+            val useVisual = !textOnly && (visualRequested || autoTemplate != null || simulation != null ||
+                (!studyTask && question != null && AuTeachingPolicy.plan(question).visual == AuTeachingPolicy.Visual.REQUESTED))
             val optionalVisual = if (!studyTask && image == null && !textOnly && !useVisual)
                 AuVisualPlan.optionalInstruction(question) else null
             val answerPlan = if (studyTask) null else AuAnswerPlan.build(question, effectiveEffort, modelId,
-                lowRam, useVisual, image != null)
+                lowRam, useVisual || optionalVisual != null, image != null)
             val thinkingBudget = answerPlan?.thinkingTokens
             val conversation = checkNotNull(engine).createConversation(
                 ConversationConfig(
