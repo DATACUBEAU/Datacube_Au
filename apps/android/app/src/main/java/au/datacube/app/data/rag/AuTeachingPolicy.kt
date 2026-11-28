@@ -6,9 +6,9 @@ internal object AuTeachingPolicy {
     enum class Subject { GENERAL, MATHEMATICS, PHYSICS, BIOLOGY, CHEMISTRY, ENGINEERING, COMPUTING, HUMANITIES, BUSINESS }
     enum class Visual { AUTO, REQUESTED, TEXT_ONLY }
 
-    private val simple = Regex("""\b(?:beginner|newbie|simplif\w*|plain english|simple terms|easy to understand|break (?:it|this|the document) down|(?:i (?:am|'m)|like i am|like i'm)\s+(?:a )?(?:three|five|[35])(?:\s+years? old)?|i (?:don't|do not) understand)\b""",RegexOption.IGNORE_CASE)
+    private val simple = Regex("""\b(?:beginner|newbie|simplif\w*|simpler|simply|plain english|simple terms|easy to understand|break (?:it|this|the document) down|(?:i (?:am|'m)|like i am|like i'm)\s+(?:a )?(?:three|five|[35])(?:\s+years? old)?|i (?:don't|do not) understand)\b""",RegexOption.IGNORE_CASE)
     private val advanced = Regex("""\b(?:advanced|technical detail|expert level|rigorous|derive formally|university level)\b""",RegexOption.IGNORE_CASE)
-    private val brief = Regex("""\b(?:briefly|quick answer|one sentence|short answer|keep it short)\b""",RegexOption.IGNORE_CASE)
+    private val brief = Regex("""\b(?:briefly|quick answer|one sentence|short answer|keep it short|make (?:it|this|that) shorter)\b""",RegexOption.IGNORE_CASE)
     private val textOnly = Regex("""\b(?:no (?:visuals?|diagrams?|illustrations?|concept maps?|mind maps?|concept trees?|flowcharts?|flow charts?|workflows?|bar charts?|pie charts?|charts?|graphs?|plots?|simulations?|data maps?|relationship maps?|timelines?|stick[ -]?figures?|human figures?|person illustrations?)|(?:without|don't use|do not use) (?:any )?(?:visuals?|diagrams?|illustrations?|concept maps?|mind maps?|concept trees?|flowcharts?|flow charts?|workflows?|bar charts?|pie charts?|charts?|graphs?|plots?|simulations?|data maps?|relationship maps?|timelines?|stick[ -]?figures?|human figures?|person illustrations?)|text only)\b""",RegexOption.IGNORE_CASE)
     private val visual = Regex("""\b(?:draw|illustrate|sketch|visuali[sz]e|visuals?|diagrams?|concept maps?|mind maps?|concept trees?|flowcharts?|flow charts?|workflows?|bar charts?|pie charts?|tree diagrams?|stick[ -]?figures?|human figures?|(?:using|with) (?:a |an )?(?:person|human figure|stick figure)|hierarch(?:y|ies)|chronology|timelines?|simulations?|simulate|interactive simulation|data map(?:ping)?|relationship maps?|network diagrams?|knowledge graphs?|dependency graphs?|entity[- ]relationship|schema diagrams?|data flow diagrams?|scatter plots?|line charts?|line graphs?|coordinate graphs?|function plots?|plot(?: the)? (?:function|equation|data|points)|(?:plot|graph)\s+y\s*=\s*[-+]?\s*\w|formula breakdown|equation breakdown|step cards|step deck|guided visual tutorial|(?:show|use|include|give|make|create|with) (?:me )?(?:a |an )?(?:visual|diagram|illustration|graph|chart))\b""",RegexOption.IGNORE_CASE)
     private val subjectWords = linkedMapOf(
@@ -51,13 +51,14 @@ internal object AuTeachingPolicy {
     }
     fun plan(question:String,title:String=""):Plan {
         val q=question.take(AuChatInputLimits.MAX_CONTEXTUAL_QUESTION_CHARS)
-        val level=when { brief.containsMatchIn(q)->Level.BRIEF; simple.containsMatchIn(q)->Level.SIMPLE; advanced.containsMatchIn(q)->Level.ADVANCED;else->Level.AUTO }
+        val request=q.substringAfter("\nCurrent request: ",q).substringBefore("\nAdapt the previous explanation")
+        val level=when { brief.containsMatchIn(request)->Level.BRIEF; simple.containsMatchIn(request)->Level.SIMPLE; advanced.containsMatchIn(request)->Level.ADVANCED;else->Level.AUTO }
         fun detect(s:String):Subject {
             val ranked=subjectWords.map { (subject,regex)->subject to regex.findAll(s).map { it.value.lowercase() }.distinct().count() }.sortedByDescending { it.second }
             return if(ranked.first().second>0 && ranked.first().second>ranked[1].second) ranked.first().first else Subject.GENERAL
         }
         val subject=detect(q).let { if(it==Subject.GENERAL) detect(title.take(160)) else it }
-        val visuals=when { textOnly.containsMatchIn(q)->Visual.TEXT_ONLY; visual.containsMatchIn(q)->Visual.REQUESTED;else->Visual.AUTO }
+        val visuals=when { textOnly.containsMatchIn(request)->Visual.TEXT_ONLY; visual.containsMatchIn(request)->Visual.REQUESTED;else->Visual.AUTO }
         return Plan(level,subject,visuals)
     }
 
