@@ -227,10 +227,33 @@ class GeneratedStudySession {
                     }
                 }
                 withContext(Dispatchers.Main) { stage = "Checking generated study content" }
-                val complete = (if (mode == GeneratedStudyMode.NOTES)
+                var complete = (if (mode == GeneratedStudyMode.NOTES)
                     ModelOutputCleaner.streamingVisible(answer.toString(), prepared.evidence.size, final = true)
                 else ModelOutputCleaner.visible(answer.toString(), prepared.evidence.size)).trim()
                 check(complete.isNotBlank()) { "AU did not produce readable study content." }
+                if (mode == GeneratedStudyMode.NOTES) {
+                    withContext(Dispatchers.Main) { stage = "Validating the concept map" }
+                    val blocks = au.datacube.app.ui.common.AuResponseParser.parse(complete)
+                    val hasConceptMap = blocks.any { it is au.datacube.app.ui.common.AuResponseBlock.Tree ||
+                        it is au.datacube.app.ui.common.AuResponseBlock.Workflow }
+                    if (!hasConceptMap) {
+                        val topics = Regex("""(?im)^(?:#{1,3}\s*)?TOPIC:\s*(.+?)\s*$""")
+                            .findAll(complete).map { it.groupValues[1].replace('|', ' ').replace('*', ' ').trim().take(65) }
+                            .filter { it.isNotBlank() }.distinct().take(4).toList()
+                        if (topics.isNotEmpty()) {
+                            val root = documentName.replace('|', ' ').replace('\n', ' ').replace('\r', ' ').trim().take(65).ifBlank { "Study notes" }
+                            val tree = buildString {
+                                appendLine("[TREE] Study topics")
+                                appendLine("1 | 0 | $root |")
+                                topics.forEachIndexed { index, topic -> appendLine("${index + 2} | 1 | $topic | Topic") }
+                                append("[/TREE]")
+                            }
+                            if (au.datacube.app.ui.common.AuResponseParser.parse(tree).any {
+                                it is au.datacube.app.ui.common.AuResponseBlock.Tree
+                            }) complete += "\n\n$tree"
+                        }
+                    }
+                }
                 if (mode == GeneratedStudyMode.PRACTICE) {
                     check(GeneratedPracticeParser.parse(complete, sources).isNotEmpty()) {
                         "AU could not generate valid practice questions. Try again."
