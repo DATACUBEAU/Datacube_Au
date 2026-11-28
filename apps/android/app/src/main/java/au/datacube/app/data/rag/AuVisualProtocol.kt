@@ -9,7 +9,7 @@ internal object AuVisualProtocol {
     val open = Regex("^\\[(" + alternatives + ")](?:\\s.*)?$")
     val blockMarker = Regex("^\\[(" + alternatives + ")](?:.*)$")
     val marker = Regex("^\\[/?(?:" + (visualTags + "STEP").joinToString("|") + ")](?:.*)$")
-    private val hasVisualOrFence = Regex("(?im)^\\s*(?:\\[(?:" + visualTags.joinToString("|") + ")]|\\x60\\x60\\x60)")
+    private val hasVisualOrFence = Regex("(?im)^\\s*(?:\\[(?:" + visualTags.filterNot { it == "CALC" }.joinToString("|") + ")]|\\x60\\x60\\x60)")
     private val refusal = Regex("(?i)\\b(?:cannot help|can't help|unable to answer|could not answer|cannot answer|can't answer|not enough information|insufficient information)\\b")
 
     fun missingDirective(answer: String, tag: String, key: String): String? {
