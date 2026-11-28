@@ -3,15 +3,18 @@ package au.datacube.app.data.rag
 /** A single teaching and visual contract, shared by chat and study generation. */
 internal object AuTeachingPolicy {
     enum class Level { AUTO, SIMPLE, ADVANCED, BRIEF }
-    enum class Subject { GENERAL, MATHEMATICS, PHYSICS, BIOLOGY, CHEMISTRY, ENGINEERING }
+    enum class Subject { GENERAL, MATHEMATICS, PHYSICS, BIOLOGY, CHEMISTRY, ENGINEERING, COMPUTING, HUMANITIES, BUSINESS }
     enum class Visual { AUTO, REQUESTED, TEXT_ONLY }
 
     private val simple = Regex("""\b(?:beginner|newbie|simplif\w*|plain english|simple terms|easy to understand|break (?:it|this|the document) down|(?:i (?:am|'m)|like i am|like i'm)\s+(?:a )?(?:three|five|[35])(?:\s+years? old)?|i (?:don't|do not) understand)\b""",RegexOption.IGNORE_CASE)
     private val advanced = Regex("""\b(?:advanced|technical detail|expert level|rigorous|derive formally|university level)\b""",RegexOption.IGNORE_CASE)
     private val brief = Regex("""\b(?:briefly|quick answer|one sentence|short answer|keep it short)\b""",RegexOption.IGNORE_CASE)
-    private val textOnly = Regex("""\b(?:no (?:visuals?|diagrams?|illustrations?|concept maps?|mind maps?|concept trees?|flowcharts?|flow charts?|workflows?|bar charts?|pie charts?|charts?|graphs?|plots?|simulations?|data maps?|relationship maps?|timelines?)|(?:without|don't use|do not use) (?:any )?(?:visuals?|diagrams?|illustrations?|concept maps?|mind maps?|concept trees?|flowcharts?|flow charts?|workflows?|bar charts?|pie charts?|charts?|graphs?|plots?|simulations?|data maps?|relationship maps?|timelines?)|text only)\b""",RegexOption.IGNORE_CASE)
-    private val visual = Regex("""\b(?:draw|illustrate|sketch|visuali[sz]e|visuals?|diagrams?|concept maps?|mind maps?|concept trees?|flowcharts?|flow charts?|workflows?|bar charts?|pie charts?|tree diagrams?|hierarch(?:y|ies)|chronology|timelines?|simulations?|simulate|interactive simulation|data map(?:ping)?|relationship maps?|network diagrams?|knowledge graphs?|dependency graphs?|entity[- ]relationship|schema diagrams?|data flow diagrams?|scatter plots?|line charts?|line graphs?|coordinate graphs?|function plots?|plot(?: the)? (?:function|equation|data|points)|(?:plot|graph)\s+y\s*=\s*[-+]?\s*\w|formula breakdown|equation breakdown|step cards|step deck|guided visual tutorial|(?:show|use|include|give|make|create|with) (?:me )?(?:a |an )?(?:visual|diagram|illustration|graph|chart))\b""",RegexOption.IGNORE_CASE)
+    private val textOnly = Regex("""\b(?:no (?:visuals?|diagrams?|illustrations?|concept maps?|mind maps?|concept trees?|flowcharts?|flow charts?|workflows?|bar charts?|pie charts?|charts?|graphs?|plots?|simulations?|data maps?|relationship maps?|timelines?|stick[ -]?figures?|human figures?|person illustrations?)|(?:without|don't use|do not use) (?:any )?(?:visuals?|diagrams?|illustrations?|concept maps?|mind maps?|concept trees?|flowcharts?|flow charts?|workflows?|bar charts?|pie charts?|charts?|graphs?|plots?|simulations?|data maps?|relationship maps?|timelines?|stick[ -]?figures?|human figures?|person illustrations?)|text only)\b""",RegexOption.IGNORE_CASE)
+    private val visual = Regex("""\b(?:draw|illustrate|sketch|visuali[sz]e|visuals?|diagrams?|concept maps?|mind maps?|concept trees?|flowcharts?|flow charts?|workflows?|bar charts?|pie charts?|tree diagrams?|stick[ -]?figures?|human figures?|(?:using|with) (?:a |an )?(?:person|human figure|stick figure)|hierarch(?:y|ies)|chronology|timelines?|simulations?|simulate|interactive simulation|data map(?:ping)?|relationship maps?|network diagrams?|knowledge graphs?|dependency graphs?|entity[- ]relationship|schema diagrams?|data flow diagrams?|scatter plots?|line charts?|line graphs?|coordinate graphs?|function plots?|plot(?: the)? (?:function|equation|data|points)|(?:plot|graph)\s+y\s*=\s*[-+]?\s*\w|formula breakdown|equation breakdown|step cards|step deck|guided visual tutorial|(?:show|use|include|give|make|create|with) (?:me )?(?:a |an )?(?:visual|diagram|illustration|graph|chart))\b""",RegexOption.IGNORE_CASE)
     private val subjectWords = linkedMapOf(
+        Subject.COMPUTING to Regex("""\b(?:algorithm|database|programming|software|data structures?|network protocol|api|computer science)\b""",RegexOption.IGNORE_CASE),
+        Subject.HUMANITIES to Regex("""\b(?:history|historical|literature|philosophy|civics|geography|sociology)\b""",RegexOption.IGNORE_CASE),
+        Subject.BUSINESS to Regex("""\b(?:business|economics|accounting|marketing|finance|management|supply chain)\b""",RegexOption.IGNORE_CASE),
         Subject.MATHEMATICS to Regex("""\b(?:math(?:ematics)?|algebra|calculus|integral|derivative|geometry|quadratic|trigonometry|matrix|equation|statistics)\b""",RegexOption.IGNORE_CASE),
         Subject.PHYSICS to Regex("""\b(?:physics|velocity|acceleration|projectile|force|momentum|gravity|optics|kinematics|thermodynamics)\b""",RegexOption.IGNORE_CASE),
         Subject.BIOLOGY to Regex("""\b(?:biology|cell|cells|genetics|photosynthesis|mitosis|anatomy|physiology|ecosystem|dna)\b""",RegexOption.IGNORE_CASE),
@@ -34,6 +37,9 @@ internal object AuTeachingPolicy {
                 Subject.BIOLOGY -> "Connect structures to functions; show stages or labelled anatomy where helpful."
                 Subject.CHEMISTRY -> "Explain particles, bonds, quantities and reaction conditions; conserve atoms and charge."
                 Subject.ENGINEERING -> "Describe components, inputs, outputs, constraints and the system's behavior."
+                Subject.COMPUTING -> "Explain inputs, transformations, outputs and edge cases using a small worked example."
+                Subject.HUMANITIES -> "Distinguish events, interpretation and context; explain causes and consequences without inventing dates or sources."
+                Subject.BUSINESS -> "Connect the concept to a practical scenario; distinguish assumptions, tradeoffs and measured values."
             })
             append(" ")
             append(when(visual) {
