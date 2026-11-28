@@ -6,6 +6,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AuResponseParserTest {
+    @Test fun peopleIllustrationsAreValidatedAndHiddenUntilComplete() {
+        val text="[PEOPLE] Communication\nPERSON | RAISE_HAND | Learner | Requests a turn.\nPERSON | POINT | Teacher | Directs attention.\n[/PEOPLE]"
+        val cleaner=au.datacube.app.data.rag.ModelOutputCleaner
+        assertFalse(cleaner.streamingVisible(text.substringBefore("[/PEOPLE]"),0).contains("PERSON"))
+        val scene=(AuResponseParser.parse(cleaner.streamingVisible(text,0,final=true)).single() as AuResponseBlock.People).scene
+        assertEquals(2,scene.figures.size)
+        assertTrue(AuSpokenResponse.format(text).contains("Requests a turn."))
+        assertFalse(AuSpokenResponse.format(text).contains("PERSON"))
+        assertNull(au.datacube.app.data.rag.AuPeopleParser.parse("Invalid",listOf("PERSON | FLY | Learner | Example")))
+        assertTrue(AuResponseParser.parse("PERSON | WALK | Example | Text").isEmpty())
+    }
+
     @Test fun generalizedVisualsRenderOnlyWhenComplete() {
         val raw = "Explanation.\n[MAP] Relationships\nNODE | a | Source\nNODE | b | Target\nEDGE | a | b | sends\n[/MAP]"
         val cleaned=au.datacube.app.data.rag.ModelOutputCleaner
