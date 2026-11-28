@@ -945,9 +945,11 @@ fun DocumentChatWorkspace(
                 }
             }
         } else {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(
-                Modifier.weight(1f).fillMaxWidth(), state = chatListState, reverseLayout = true,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                Modifier.fillMaxSize(), state = chatListState, reverseLayout = true,
+                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp,
+                    bottom = if (chatListState.canScrollBackward) 48.dp else 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 itemsIndexed(messages.asReversed(), key = { i, _ -> messages.lastIndex - i }) { reversedIndex, message ->
@@ -1120,14 +1122,16 @@ fun DocumentChatWorkspace(
                 }
                 item { DocumentChatModelNotice(llmInstalled, onOpenModels) }
             }
-        }
-        if (messages.isNotEmpty() && chatListState.canScrollBackward) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                FilledTonalIconButton(onClick = { followLatest = true; scope.launch { chatListState.scrollToItem(0) } }) {
-                    Icon(Icons.Outlined.ArrowDownward, "Jump to latest message")
+                if (messages.isNotEmpty() && chatListState.canScrollBackward) {
+                    IconButton(onClick = { followLatest = true; scope.launch { chatListState.scrollToItem(0) } },
+                        modifier = Modifier.align(Alignment.BottomCenter).size(44.dp)) {
+                        Icon(Icons.Outlined.ArrowDownward, "Jump to latest message",
+                            tint = MaterialTheme.colorScheme.primary)
+                    }
                 }
             }
         }
+
         if (session.searching && !messages.any { it.generating }) {
             AuWorkingStatus(stage = session.searchingStage, onStop = { session.activeRequest?.cancel() }, startedAt = session.requestStartedAt, steps = session.activitySteps.toList())
         }
