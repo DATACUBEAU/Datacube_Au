@@ -98,6 +98,10 @@ internal object AuSpokenResponse {
                         add(plain(block.scene.title))
                         add(plain(block.scene.description))
                     }
+                    is AuResponseBlock.People -> {
+                        add(plain(block.scene.title))
+                        block.scene.figures.forEach { figure -> add(plain(figure.label) + ": " + plain(figure.explanation)) }
+                    }
                     is AuResponseBlock.Timeline -> {
                         add(plain(block.data.title))
                         block.data.events.forEach { event -> add(plain(event.time) + ": " + plain(event.event)) }
