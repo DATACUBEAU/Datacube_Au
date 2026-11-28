@@ -49,93 +49,15 @@ fun AuActivityTimeline(
     modifier: Modifier = Modifier
 ) {
     if (steps.isEmpty()) return
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Outlined.FactCheck,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(19.dp)
-                )
-                Spacer(Modifier.width(9.dp))
-                Text(
-                    "AU activity",
-                    color = MaterialTheme.colorScheme.onSurface,
-                    style = MaterialTheme.typography.titleSmall
-                )
-                Spacer(Modifier.weight(1f))
-                Text(
-                    steps.size.toString() + " recorded",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelSmall
-                )
-            }
-            steps.take(16).forEach { step ->
-                val kind = classifyAuActivity(step)
-                val (label, icon) = when (kind) {
-                    AuActivityKind.SEARCH -> "Retrieval" to Icons.Outlined.Search
-                    AuActivityKind.EVIDENCE -> "Evidence" to Icons.Outlined.FactCheck
-                    AuActivityKind.ANSWER -> "Response" to Icons.Outlined.ChatBubbleOutline
-                    AuActivityKind.ERROR -> "Attention" to Icons.Outlined.ErrorOutline
-                    AuActivityKind.OTHER -> "Preparation" to Icons.Outlined.Circle
-                }
-                val accent = when (kind) {
-                    AuActivityKind.SEARCH -> MaterialTheme.colorScheme.primary
-                    AuActivityKind.EVIDENCE -> MaterialTheme.colorScheme.tertiary
-                    AuActivityKind.ANSWER -> MaterialTheme.colorScheme.primary
-                    AuActivityKind.ERROR -> MaterialTheme.colorScheme.error
-                    AuActivityKind.OTHER -> MaterialTheme.colorScheme.secondary
-                }
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Surface(
-                        color = accent.copy(alpha = 0.12f),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(
-                            icon,
-                            contentDescription = null,
-                            tint = accent,
-                            modifier = Modifier.padding(8.dp).size(17.dp)
-                        )
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(label, style = MaterialTheme.typography.labelMedium, color = accent)
-                        Text(
-                            step,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    val finished = listOf(
-                        "linked", "generated", "selected", "combined", "ranked",
-                        "searched", "built", "resolved", "listed", "sampled"
-                    ).any { step.contains(it, ignoreCase = true) }
-                    val failed = kind == AuActivityKind.ERROR
-                    Icon(
-                        if (failed) Icons.Outlined.ErrorOutline
-                        else if (finished) Icons.Outlined.CheckCircle
-                        else Icons.Outlined.Circle,
-                        contentDescription = if (failed) "Failed"
-                            else if (finished) "Completed" else "Recorded",
-                        tint = if (failed) MaterialTheme.colorScheme.error
-                            else if (finished) Color(0xFF239A75)
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(17.dp)
-                    )
-                }
+    Column(modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        steps.take(16).forEach { step ->
+            val failed = classifyAuActivity(step) == AuActivityKind.ERROR
+            val tint = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(if (failed) Icons.Outlined.ErrorOutline else Icons.Outlined.Circle,
+                    contentDescription = if (failed) "Attention" else null,
+                    tint = tint, modifier = Modifier.padding(top = 2.dp).size(14.dp))
+                Text(step, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = tint)
             }
         }
     }
