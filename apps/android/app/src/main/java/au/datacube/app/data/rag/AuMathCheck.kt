@@ -21,7 +21,7 @@ internal object AuMathCheck {
     fun directReply(question: String): String? {
         val expression=explicit.matchEntire(question.trim())?.groupValues?.get(1)?.trim() ?: return null
         if (expression.none { it in "+-*/×÷−" }) return null
-        if (Regex("""\\d{1,4}[-/]\\d{1,2}[-/]\\d{1,4}""").matches(expression) &&
+        if (Regex("""\d{1,4}[-/]\d{1,2}[-/]\d{1,4}""").matches(expression) &&
             question.trim().startsWith("what is",ignoreCase=true)) return null
         val result=evaluate(expression) ?: return null
         return expression + " = " + result.stripTrailingZeros().toPlainString() + "\n\nCalculated locally using decimal arithmetic (34 significant digits for division)."
