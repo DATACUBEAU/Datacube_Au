@@ -9,20 +9,36 @@ internal data class AuCheckedCalculation(val expression: String, val claimed: Bi
 }
 
 /** Arithmetic only, no variables, functions, external code or implicit multiplication.
- * Division uses DECIMAL128. Agreement is within a relative tolerance of 1e-10 (absolute floor 1e-12). */
+ * Division uses DECIMAL128. Agreement uses exact integer comparison and absolute tolerance of 1e-10 for nonintegral results. */
 internal object AuMathCheck {
     private val context = MathContext.DECIMAL128
     private val max = BigDecimal("1e24")
     private val number = Regex("""(?:\d{1,24}(?:\.\d{1,24})?|\.\d{1,24})""")
     private val claim = Regex("""[+-]?(?:\d{1,24}(?:\.\d{1,24})?|\.\d{1,24})""")
 
-    fun check(expression: String, claimed: String): AuCheckedCalculation? {
+    private val explicit = Regex("""(?i)^(?:calculate|evaluate|what is)\\s+(.+?)[?]?$""")
+
+    fun directReply(question: String): String? {
+        val expression=explicit.matchEntire(question.trim())?.groupValues?.get(1)?.trim() ?: return null
+        if (expression.none { it in "+-*/×÷−" }) return null
+        val result=evaluate(expression) ?: return null
+        return expression + " = " + result.stripTrailingZeros().toPlainString() + "\n\nCalculated locally using decimal arithmetic (34 significant digits for division)."
+    }
+
+    private fun evaluate(expression: String): BigDecimal? {
         val normalized=expression.trim().replace('×','*').replace('÷','/').replace('−','-')
-        if (normalized.length !in 1..160 || !claim.matches(claimed.trim())) return null
+        if (normalized.length !in 1..160) return null
+        return try { Parser(normalized).parse() }
+        catch (_: IllegalArgumentException) { null }
+        catch (_: ArithmeticException) { null }
+    }
+
+    fun check(expression: String, claimed: String): AuCheckedCalculation? {
+        if (!claim.matches(claimed.trim())) return null
+        val actual=evaluate(expression) ?: return null
         return try {
-            val actual=Parser(normalized).parse()
             val expected=bound(BigDecimal(claimed.trim()))
-            val tolerance=actual.abs().multiply(BigDecimal("1e-10")).max(BigDecimal("1e-12"))
+            val tolerance=if(actual.stripTrailingZeros().scale()<=0) BigDecimal.ZERO else BigDecimal("1e-10")
             AuCheckedCalculation(expression.trim(),expected,actual,expected.subtract(actual).abs()<=tolerance)
         } catch (_: IllegalArgumentException) { null }
           catch (_: ArithmeticException) { null }
