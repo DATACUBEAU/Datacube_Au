@@ -16,11 +16,13 @@ internal object AuMathCheck {
     private val number = Regex("""(?:\d{1,24}(?:\.\d{1,24})?|\.\d{1,24})""")
     private val claim = Regex("""[+-]?(?:\d{1,24}(?:\.\d{1,24})?|\.\d{1,24})""")
 
-    private val explicit = Regex("""(?i)^(?:calculate|evaluate|what is)\\s+(.+?)[?]?$""")
+    private val explicit = Regex("""(?i)^(?:calculate|evaluate|what is)\s+(.+?)[?]?$""")
 
     fun directReply(question: String): String? {
         val expression=explicit.matchEntire(question.trim())?.groupValues?.get(1)?.trim() ?: return null
         if (expression.none { it in "+-*/×÷−" }) return null
+        if (Regex("""\\d{1,4}[-/]\\d{1,2}[-/]\\d{1,4}""").matches(expression) &&
+            question.trim().startsWith("what is",ignoreCase=true)) return null
         val result=evaluate(expression) ?: return null
         return expression + " = " + result.stripTrailingZeros().toPlainString() + "\n\nCalculated locally using decimal arithmetic (34 significant digits for division)."
     }
@@ -62,15 +64,15 @@ internal object AuMathCheck {
         private fun expr(depth:Int): BigDecimal {
             var v=term(depth)
             while(true) v=when {
-                take('+')->op(v.add(term(depth),context))
-                take('-')->op(v.subtract(term(depth),context))
+                take('+')->op(v.add(term(depth)))
+                take('-')->op(v.subtract(term(depth)))
                 else->return v
             }
         }
         private fun term(depth:Int): BigDecimal {
             var v=factor(depth)
             while(true) v=when {
-                take('*')->op(v.multiply(factor(depth),context))
+                take('*')->op(v.multiply(factor(depth)))
                 take('/')->op(v.divide(factor(depth),context))
                 else->return v
             }
