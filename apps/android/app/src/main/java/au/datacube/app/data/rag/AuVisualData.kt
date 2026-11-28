@@ -60,6 +60,7 @@ internal object AuVisualData {
 }
 
 internal enum class AuSimulationKind(val key: String, val title: String, val description: String) {
+    UNIT_CIRCLE("unit-circle","Unit circle","Change the angle to explore sine, cosine, tangent and the right triangle formed by the radius and its projections."),
     QUADRATIC("quadratic","Quadratic function","Explore how coefficients change a parabola. The curve is calculated directly from y = ax² + bx + c."),
     PENDULUM("pendulum","Simple pendulum","An ideal small-angle pendulum: period depends on length and gravitational acceleration, neglecting friction.");
     companion object {
@@ -73,7 +74,8 @@ internal enum class AuSimulationKind(val key: String, val title: String, val des
             if (!Regex("""\b(?:explain|describe|teach|simulate|simulation|interactive|show|visuali[sz]e|how does|what is|draw)\b""",RegexOption.IGNORE_CASE).containsMatchIn(q)) return null
             val quadratic=Regex("""\b(?:quadratic functions?|quadratic graph|parabolas?)\b""",RegexOption.IGNORE_CASE).containsMatchIn(q)
             val pendulum=Regex("""\b(?:simple pendulum|pendulum motion|pendulum period|pendulum simulation)\b""",RegexOption.IGNORE_CASE).containsMatchIn(q)
-            return when { quadratic && !pendulum -> QUADRATIC; pendulum && !quadratic -> PENDULUM; else -> null }
+            val circle=Regex("""\b(?:unit circle|trigonometric ratios|sine and cosine|trigonometry)\b""",RegexOption.IGNORE_CASE).containsMatchIn(q)
+            return listOfNotNull(if(quadratic) QUADRATIC else null,if(pendulum) PENDULUM else null,if(circle) UNIT_CIRCLE else null).singleOrNull()
         }
     }
 }
@@ -89,4 +91,13 @@ internal data class AuPendulum(val length: Double = 1.0, val gravity: Double = 9
     val period: Double get() = 2*kotlin.math.PI*kotlin.math.sqrt(length/gravity)
     fun angle(time: Double): Double { require(time.isFinite() && time in 0.0..10.0); return .15*kotlin.math.cos(2*kotlin.math.PI*time/period) }
     fun plot() = AuPlotData("Angular displacement (small-angle approximation)","Time (s)","Angle (rad)",List(161) { i -> val t=i/16.0; AuPlotPoint(t,angle(t)) },false)
+}
+
+internal data class AuUnitCircle(val degrees: Double) {
+    init { require(degrees.isFinite() && degrees in 0.0..360.0) }
+    val radians get() = degrees*kotlin.math.PI/180
+    private fun clean(value: Double) = if(kotlin.math.abs(value)<1e-12) 0.0 else value
+    val x get() = clean(kotlin.math.cos(radians))
+    val y get() = clean(kotlin.math.sin(radians))
+    val tangent: Double? get() = if(x==0.0) null else y/x
 }

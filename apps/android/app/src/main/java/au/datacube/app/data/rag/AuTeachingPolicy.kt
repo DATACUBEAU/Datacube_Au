@@ -32,7 +32,7 @@ internal object AuTeachingPolicy {
             append(" ")
             append(when(subject) {
                 Subject.GENERAL -> "Explain the concept directly; do not assume the user is teaching."
-                Subject.MATHEMATICS -> "Show the given values, symbol meanings, each essential algebraic step and a check."
+                Subject.MATHEMATICS -> "Show given values, symbol meanings and essential algebraic steps."
                 Subject.PHYSICS -> "Connect equations to physical intuition; state units, directions and assumptions."
                 Subject.BIOLOGY -> "Connect structures to functions; show stages or labelled anatomy where helpful."
                 Subject.CHEMISTRY -> "Explain particles, bonds, quantities and reaction conditions; conserve atoms and charge."
@@ -41,6 +41,9 @@ internal object AuTeachingPolicy {
                 Subject.HUMANITIES -> "Distinguish events, interpretation and context; explain causes and consequences without inventing dates or sources."
                 Subject.BUSINESS -> "Connect the concept to a practical scenario; distinguish assumptions, tradeoffs and measured values."
             })
+            if (visual != Visual.TEXT_ONLY && subject in setOf(Subject.MATHEMATICS, Subject.PHYSICS, Subject.CHEMISTRY, Subject.BUSINESS)) {
+                append(" For actual numeric calculations, optionally include [CALC] Arithmetic check, then one to five expression | claimed decimal result rows, then [/CALC]. Use only decimal numbers, + - * / and parentheses. Do not invent numbers or claim that a check establishes the source values or interpretation. ")
+            }
             append(" ")
             append(when(visual) {
                 Visual.AUTO -> "Prefer concise prose. Include a relevant visual when the app supplies an appropriate visual contract; avoid decorative diagrams."

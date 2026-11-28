@@ -175,6 +175,7 @@ internal fun AuTimeline(data: AuTimelineData) {
 
 @Composable
 internal fun AuLearningSimulation(kind: AuSimulationKind) {
+    if(kind==AuSimulationKind.UNIT_CIRCLE) { AuUnitCircleSimulation(); return }
     var a by remember(kind) { mutableFloatStateOf(1f) }
     var b by remember(kind) { mutableFloatStateOf(0f) }
     var c by remember(kind) { mutableFloatStateOf(0f) }
@@ -182,6 +183,7 @@ internal fun AuLearningSimulation(kind: AuSimulationKind) {
     var gravity by remember(kind) { mutableFloatStateOf(9.81f) }
     val plot=remember(kind,a,b,c,length,gravity) {
         when(kind) {
+            AuSimulationKind.UNIT_CIRCLE -> error("Unit circle uses its own renderer")
             AuSimulationKind.QUADRATIC -> AuQuadratic(a.toDouble(),b.toDouble(),c.toDouble()).plot()
             AuSimulationKind.PENDULUM -> AuPendulum(length.toDouble(),gravity.toDouble()).plot()
         }
@@ -192,6 +194,7 @@ internal fun AuLearningSimulation(kind: AuSimulationKind) {
         Text("Illustrative adjustable model · not measured source data",style=MaterialTheme.typography.labelSmall)
         AuDiagramInspector(kind.title) { AuNumericPlot(plot) }
         when(kind) {
+            AuSimulationKind.UNIT_CIRCLE -> Unit
             AuSimulationKind.QUADRATIC -> {
                 Parameter("a",a,-3f..3f,{a=it})
                 Parameter("b",b,-4f..4f,{b=it})
@@ -213,4 +216,50 @@ internal fun AuLearningSimulation(kind: AuSimulationKind) {
 private fun Parameter(label:String,value:Float,range:ClosedFloatingPointRange<Float>,change:(Float)->Unit) {
     Text(label+": "+number(value.toDouble()),style=MaterialTheme.typography.labelMedium)
     Slider(value=value,onValueChange=change,valueRange=range)
+}
+
+@Composable
+private fun AuUnitCircleSimulation() {
+    var degrees by remember { mutableFloatStateOf(45f) }
+    val circle=AuUnitCircle(degrees.toDouble())
+    Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        Text("Unit circle",style=MaterialTheme.typography.titleMedium)
+        Text("The radius is one. Its horizontal and vertical projections are cosine and sine.",style=MaterialTheme.typography.bodySmall)
+        AuDiagramInspector("Unit circle") { UnitCircleDrawing(circle) }
+        Parameter("Angle (degrees)",degrees,0f..360f,{degrees=it})
+        Text("cos θ = "+number(circle.x)+"   sin θ = "+number(circle.y),style=MaterialTheme.typography.bodyMedium)
+        Text("tan θ = "+(circle.tangent?.let { number(it) } ?: "undefined"),style=MaterialTheme.typography.bodyMedium)
+        Text("sin² θ + cos² θ = 1",style=MaterialTheme.typography.bodySmall)
+        TextButton(onClick={degrees=45f}) { Text("Reset simulation") }
+    }
+}
+
+@Composable
+private fun UnitCircleDrawing(circle: AuUnitCircle) {
+    val ink=MaterialTheme.colorScheme.onSurface
+    val accent=MaterialTheme.colorScheme.primary
+    val secondary=MaterialTheme.colorScheme.tertiary
+    val grid=MaterialTheme.colorScheme.outlineVariant
+    Canvas(Modifier.fillMaxWidth().aspectRatio(1.15f).semantics {
+        contentDescription="Angle "+number(circle.degrees)+" degrees. Cosine "+number(circle.x)+", sine "+number(circle.y)+"."
+    }) {
+        val center=Offset(size.width/2,size.height/2)
+        val radius=(minOf(size.width,size.height)/2-28.dp.toPx()).coerceAtLeast(1f)
+        val point=center+Offset(circle.x.toFloat()*radius,-circle.y.toFloat()*radius)
+        val projection=Offset(point.x,center.y)
+        drawCircle(grid,radius,center,style=Stroke(1.5.dp.toPx()))
+        drawLine(grid,Offset(center.x-radius-12.dp.toPx(),center.y),Offset(center.x+radius+12.dp.toPx(),center.y),1.dp.toPx())
+        drawLine(grid,Offset(center.x,center.y-radius-12.dp.toPx()),Offset(center.x,center.y+radius+12.dp.toPx()),1.dp.toPx())
+        val triangle=androidx.compose.ui.graphics.Path().apply { moveTo(center.x,center.y);lineTo(projection.x,projection.y);lineTo(point.x,point.y);close() }
+        drawPath(triangle,accent.copy(alpha=.12f))
+        drawLine(accent,center,projection,3.dp.toPx())
+        drawLine(secondary,projection,point,3.dp.toPx())
+        drawLine(ink,center,point,2.dp.toPx())
+        drawArc(accent,0f,-circle.degrees.toFloat(),false,center-Offset(radius*.24f,radius*.24f),Size(radius*.48f,radius*.48f),style=Stroke(2.dp.toPx()))
+        drawCircle(accent,4.dp.toPx(),point)
+        val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply { color=ink.toArgb();textSize=11.dp.toPx() }
+        val label="("+number(circle.x)+", "+number(circle.y)+")"
+        val x=(point.x-paint.measureText(label)/2).coerceIn(0f,(size.width-paint.measureText(label)).coerceAtLeast(0f))
+        drawContext.canvas.nativeCanvas.drawText(label,x,(point.y-10.dp.toPx()).coerceAtLeast(12.dp.toPx()),paint)
+    }
 }

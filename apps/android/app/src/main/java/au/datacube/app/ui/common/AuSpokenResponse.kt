@@ -98,6 +98,13 @@ internal object AuSpokenResponse {
                         add(plain(block.scene.title))
                         add(plain(block.scene.description))
                     }
+                    is AuResponseBlock.Calculation -> {
+                        add(plain(block.title))
+                        block.checks.forEach { check ->
+                            add(check.expression+" equals "+check.display(check.calculated)+
+                                if(check.agrees) ". Local arithmetic agrees within precision." else ". The model claim disagrees; check the surrounding explanation.")
+                        }
+                    }
                     is AuResponseBlock.People -> {
                         add(plain(block.scene.title))
                         block.scene.figures.forEach { figure -> add(plain(figure.label) + ": " + plain(figure.explanation)) }

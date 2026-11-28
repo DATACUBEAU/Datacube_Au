@@ -5,6 +5,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AuStreamingAnswerTest {
+    @Test fun plainFastPathMatchesFullCleanerAndTransitionsToNativeBlocks() = runBlocking {
+        var now=0L
+        val shown=mutableListOf<String>()
+        val stream=AuStreamingAnswer(0,{now}) { shown+=it }
+        var raw=""
+        val parts=listOf("Ordinary"," text.","\n","Another paragraph.","\n[CALC] Arithmetic check\n","2+3 | 5","\n[/CALC]")
+        parts.forEach { part ->
+            now+=100
+            raw+=part
+            stream.append(part)
+            assertEquals(au.datacube.app.data.rag.ModelOutputCleaner.streamingVisible(raw,0),shown.lastOrNull().orEmpty())
+        }
+        assertEquals(au.datacube.app.data.rag.ModelOutputCleaner.streamingVisible(raw,0,final=true).trim(),stream.finish())
+    }
+
     @Test fun firstVisibleTextIsNotDelayedByHiddenChunkThrottle() = runBlocking {
         var now=0L
         val shown=mutableListOf<String>()

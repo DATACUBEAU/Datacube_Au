@@ -25,7 +25,7 @@ object ModelOutputCleaner {
 
     private val visualTags = AuVisualProtocol.visualTags
     private val openVisual = AuVisualProtocol.open
-    private val repairable = setOf("MAP", "PLOT", "SCATTER", "TIMELINE", "PEOPLE", "TREE", "SKETCH", "BAR", "PIE", "FLOW", "WORKFLOW", "FORMULA")
+    private val repairable = setOf("MAP", "PLOT", "SCATTER", "TIMELINE", "PEOPLE", "TREE", "SKETCH", "BAR", "PIE", "FLOW", "WORKFLOW", "FORMULA", "CALC")
     private val markerCase = Regex("^\\[(/?)([A-Za-z]+)](.*)$")
 
     private fun normalizeMarker(line: String): String {

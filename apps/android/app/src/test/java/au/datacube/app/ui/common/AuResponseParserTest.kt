@@ -7,6 +7,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AuResponseParserTest {
+    @Test fun arithmeticBlockShowsIndependentResultNotFalseModelClaim() {
+        val raw="[CALC] Check\n6*7 | 43\n[/CALC]"
+        val result=AuResponseParser.parse(raw).single() as AuResponseBlock.Calculation
+        assertFalse(result.checks.single().agrees)
+        assertEquals("42",result.checks.single().let { it.display(it.calculated) })
+        assertTrue(AuSpokenResponse.format(raw).contains("disagrees"))
+        assertTrue(AuResponseParser.parse("[CALC] Check\n1/0 | 1\n[/CALC]").none { it is AuResponseBlock.Calculation })
+    }
+
     @Test fun repairsVisualTagCasingAndBlankRowsWithoutChangingNumbers() {
         val raw="Explanation.\n[plot] Position\nAXES | Time | Position\n\n0 | -3.25\n\n1 | 2.75\n[/plot]\nAfter."
         val cleaned=au.datacube.app.data.rag.ModelOutputCleaner.streamingVisible(raw,0,final=true)

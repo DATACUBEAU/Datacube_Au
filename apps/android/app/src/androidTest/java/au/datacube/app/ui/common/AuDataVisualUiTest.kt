@@ -16,6 +16,14 @@ import org.junit.Rule
 import org.junit.Test
 
 class AuDataVisualUiTest {
+    @Test fun unitCircleDisplaysCalculatedRatiosAndReset() {
+        rule.setContent { DataCubeTheme { Column(Modifier.verticalScroll(rememberScrollState())) { AuLearningSimulation(AuSimulationKind.UNIT_CIRCLE) } } }
+        rule.onNodeWithText("Angle (degrees): 45").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("tan θ = 1").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Reset simulation").performScrollTo().performClick()
+        rule.onNodeWithText("Angle (degrees): 45").performScrollTo().assertIsDisplayed()
+    }
+
     @get:Rule val rule=createComposeRule()
     @Test fun relationshipMapCanExpandAndClose() {
         val data=AuVisualData.map("Data relationships",listOf("NODE | a | Source","NODE | b | Target","EDGE | a | b | sends"))!!

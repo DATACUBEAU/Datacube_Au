@@ -288,6 +288,13 @@ fun DiscsScreen(
                     turns.add(ChatMessage(question, emptyList(), false, answer = reply, steps = events.toList()))
                     return@launch
                 }
+                if (collectionId == null) {
+                    au.datacube.app.data.rag.AuMathCheck.directReply(question)?.let { reply ->
+                        events += "Calculated arithmetic locally without model inference"
+                        turns.add(ChatMessage(question, emptyList(), false, answer = reply, steps = events.toList()))
+                        return@launch
+                    }
+                }
                 val completedTurns = turns.dropLast(1).filter {
                     !it.isUser && !it.generating && it.generationError == null && it.answer.isNotBlank() &&
                         au.datacube.app.data.rag.AuMemoryCommand.parse(it.question) == null

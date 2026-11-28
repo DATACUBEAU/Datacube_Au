@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal sealed interface AuResponseBlock {
+    data class Calculation(val title: String, val checks: List<au.datacube.app.data.rag.AuCheckedCalculation>) : AuResponseBlock
     data class People(val scene: au.datacube.app.data.rag.AuPeopleScene) : AuResponseBlock
     data class Timeline(val data: au.datacube.app.data.rag.AuTimelineData) : AuResponseBlock
     data class RelationshipMap(val data: au.datacube.app.data.rag.AuMapData) : AuResponseBlock
@@ -64,6 +65,22 @@ internal object AuResponseParser {
         while (i < lines.size) {
             val line = lines[i].trim()
             if (line.isBlank()) { i++; continue }
+            if (line.startsWith("[CALC] ")) {
+                val end=(i+1 until minOf(lines.size,i+8)).firstOrNull { lines[it].trim()=="[/CALC]" }
+                if(end!=null) {
+                    val title=line.removePrefix("[CALC] ").trim()
+                    val rows=lines.subList(i+1,end)
+                    val checks=rows.mapNotNull { row ->
+                        val p=row.split('|').map(String::trim)
+                        if(p.size==2) au.datacube.app.data.rag.AuMathCheck.check(p[0],p[1]) else null
+                    }
+                    result += if(title.length in 1..100 && rows.size in 1..5 && checks.size==rows.size)
+                        AuResponseBlock.Calculation(title,checks)
+                    else AuResponseBlock.Prose("This calculation could not be independently checked.")
+                    i=end+1
+                    continue
+                }
+            }
             if (line.startsWith("[SIM]")) {
                 val kind = au.datacube.app.data.rag.AuSimulationKind.fromKey(line.removePrefix("[SIM]").trim())
                 result += if (kind == null) AuResponseBlock.Prose("This simulation is unavailable.") else AuResponseBlock.Simulation(kind)
@@ -547,6 +564,17 @@ internal fun AuRichResponse(answer: String, streaming: Boolean = false, onTextCl
                             }
                         }
                     }
+                }
+                is AuResponseBlock.Calculation -> Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+                    Text(block.title,style=MaterialTheme.typography.titleMedium)
+                    block.checks.forEach { check ->
+                        Text(check.expression+" = "+check.display(check.calculated),style=MaterialTheme.typography.bodyLarge)
+                        Text(if(check.agrees) "Local arithmetic check: agrees within precision."
+                            else "Local arithmetic disagrees with model claim ("+check.display(check.claimed)+"). Check the surrounding explanation.",
+                            style=MaterialTheme.typography.bodySmall,
+                            color=if(check.agrees) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
+                    }
+                    Text("Checks the supplied expression only, not its interpretation or source values.",style=MaterialTheme.typography.labelSmall)
                 }
                 is AuResponseBlock.People -> AuDiagramInspector(block.scene.title) { AuPeopleIllustration(block.scene) }
                 is AuResponseBlock.Timeline -> AuDiagramInspector(block.data.title) { AuTimeline(block.data) }
