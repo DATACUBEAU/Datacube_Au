@@ -33,7 +33,8 @@ internal object AuVisualPlan {
     fun kind(question: String): Kind {
         val latest=question.substringAfter("\nCurrent request: ",question).substringBefore("\nAdapt the previous explanation")
         val requested=classify(latest)
-        return if(requested != Kind.AUTO || latest == question) requested else classify(question)
+        // Do not reuse a prior format when the learner asks for a generic new visual.
+        return if(requested != Kind.AUTO || latest != question) requested else classify(question)
     }
     private fun classify(question: String): Kind = when {
         people.containsMatchIn(question) -> Kind.PEOPLE
