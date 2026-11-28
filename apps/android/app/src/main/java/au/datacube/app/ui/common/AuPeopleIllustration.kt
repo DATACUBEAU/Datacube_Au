@@ -5,7 +5,12 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import kotlin.math.PI
+import kotlin.math.sin
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Offset
@@ -30,7 +35,7 @@ internal fun AuPeopleIllustration(scene: AuPeopleScene) {
                         border=BorderStroke(1.dp,MaterialTheme.colorScheme.outlineVariant),
                         color=MaterialTheme.colorScheme.surfaceVariant.copy(alpha=.35f)) {
                         Column(Modifier.padding(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                            FigureCanvas(figure)
+                            AnimatedFigure(figure)
                             Text(figure.label,style=MaterialTheme.typography.titleSmall)
                             Text(figure.explanation,style=MaterialTheme.typography.bodySmall)
                         }
@@ -43,7 +48,28 @@ internal fun AuPeopleIllustration(scene: AuPeopleScene) {
 }
 
 @Composable
-private fun FigureCanvas(figure: AuFigure) {
+private fun AnimatedFigure(figure: AuFigure) {
+    val canAnimate=figure.pose==AuFigurePose.WALK || figure.pose==AuFigurePose.RAISE_HAND
+    val progress=remember(figure) { Animatable(0f) }
+    var playing by remember(figure) { mutableStateOf(false) }
+    LaunchedEffect(playing,figure) {
+        if(playing) {
+            progress.snapTo(0f)
+            progress.animateTo(1f,tween(durationMillis=2200,easing=LinearEasing))
+            playing=false
+        }
+    }
+    FigureCanvas(figure,progress.value)
+    if(canAnimate) {
+        TextButton(onClick={playing=!playing},modifier=Modifier.fillMaxWidth()) {
+            Text(if(playing) "Stop motion" else "Play demonstration")
+        }
+        Text("Illustrative motion",style=MaterialTheme.typography.labelSmall)
+    }
+}
+
+@Composable
+private fun FigureCanvas(figure: AuFigure, phase: Float = 0f) {
     val ink=MaterialTheme.colorScheme.onSurface
     val accent=MaterialTheme.colorScheme.primary
     val soft=MaterialTheme.colorScheme.primaryContainer
@@ -70,9 +96,26 @@ private fun FigureCanvas(figure: AuFigure) {
         drawLine(accent,p(hx,shoulder),p(hipX,hip),9*scale,StrokeCap.Round)
         when(figure.pose) {
             AuFigurePose.STAND -> { limb(hx,shoulder,40f,63f);limb(hx,shoulder,76f,63f);limb(hipX,hip,45f,116f);limb(hipX,hip,72f,116f) }
-            AuFigurePose.WALK -> { limb(hx,shoulder,40f,55f);limb(40f,55f,33f,72f);limb(hx,shoulder,77f,53f);limb(77f,53f,88f,45f);limb(hipX,hip,35f,114f);limb(hipX,hip,81f,100f);limb(81f,100f,97f,113f) }
+            AuFigurePose.WALK -> {
+                val swing=sin(phase*2*PI).toFloat()
+                limb(hx,shoulder,40f+12*swing,56f)
+                limb(40f+12*swing,56f,36f+20*swing,71f)
+                limb(hx,shoulder,76f-12*swing,56f)
+                limb(76f-12*swing,56f,80f-20*swing,71f)
+                limb(hipX,hip,46f-16*swing,96f)
+                limb(46f-16*swing,96f,45f-27*swing,116f)
+                limb(hipX,hip,70f+16*swing,96f)
+                limb(70f+16*swing,96f,71f+27*swing,116f)
+            }
             AuFigurePose.POINT -> { limb(hx,shoulder,38f,65f);limb(hx,shoulder,83f,40f);limb(83f,40f,105f,34f);limb(hipX,hip,45f,116f);limb(hipX,hip,72f,116f) }
-            AuFigurePose.RAISE_HAND -> { limb(hx,shoulder,37f,65f);limb(hx,shoulder,79f,27f);limb(79f,27f,79f,8f);limb(hipX,hip,45f,116f);limb(hipX,hip,72f,116f) }
+            AuFigurePose.RAISE_HAND -> {
+                val lift=if(phase==0f || phase==1f) 1f else (1f+ kotlin.math.cos(phase*2*PI).toFloat())/2f
+                val elbowY=63f-36f*lift
+                limb(hx,shoulder,37f,65f)
+                limb(hx,shoulder,79f,elbowY)
+                limb(79f,elbowY,79f,82f-74f*lift)
+                limb(hipX,hip,45f,116f);limb(hipX,hip,72f,116f)
+            }
             AuFigurePose.SIT -> {
                 drawLine(muted,p(27f,83f),p(85f,83f),5*scale)
                 limb(31f,86f,31f,116f);limb(81f,86f,81f,116f)
