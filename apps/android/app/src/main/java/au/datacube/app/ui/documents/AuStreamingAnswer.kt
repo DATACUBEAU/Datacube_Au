@@ -22,8 +22,10 @@ internal class AuStreamingAnswer(
         val now = clock()
         val previous = lastUpdate
         // While the answer is still hidden, check more frequently for the first visible text.
-        val interval = if (lastVisible.isBlank()) 25L else 80L
-        if (previous != null && now - previous < interval) return
+        // Never throttle discovery of the first actual visible answer. Once text
+        // is displayed, publish completed paragraphs promptly and coalesce other chunks.
+        val interval = 80L
+        if (lastVisible.isNotBlank() && previous != null && now - previous < interval && !part.contains('\n')) return
         emit(ModelOutputCleaner.streamingVisible(raw.toString(), sourceCount))
         lastUpdate = now
     }

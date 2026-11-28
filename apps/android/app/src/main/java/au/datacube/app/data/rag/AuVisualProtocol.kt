@@ -2,7 +2,7 @@ package au.datacube.app.data.rag
 
 /** One registry for streaming, rendering and general-answer visual completion. */
 internal object AuVisualProtocol {
-    val blockTags = listOf("DIAGRAM","SKETCH","WORKFLOW","FLOW","BOX","BAR","PIE","FORMULA","TREE","STEPS","MAP","PLOT","SCATTER","TIMELINE")
+    val blockTags = listOf("DIAGRAM","SKETCH","WORKFLOW","FLOW","BOX","BAR","PIE","FORMULA","TREE","STEPS","MAP","PLOT","SCATTER","TIMELINE","PEOPLE")
     val singleTags = listOf("SCIENCE","SIM")
     val visualTags = blockTags + singleTags
     private val alternatives = blockTags.joinToString("|")

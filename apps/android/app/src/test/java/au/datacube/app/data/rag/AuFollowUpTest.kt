@@ -4,6 +4,29 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AuFollowUpTest {
+    @Test fun revisionRetainsPriorTopicAndHonorsLatestVisualRequest() {
+        val history=listOf(RagTurn("Explain the water cycle without diagrams", "Water evaporates and condenses."))
+        val follow=AuFollowUp.resolve("Show me a diagram",history,false)
+        assertTrue(follow.contextual)
+        assertTrue(follow.query.contains("water cycle"))
+        assertTrue(follow.query.contains("Show me a diagram"))
+        assertEquals(AuTeachingPolicy.Visual.REQUESTED,AuTeachingPolicy.plan(follow.query).visual)
+        assertEquals(AuScienceTemplate.WATER_CYCLE,AuScienceTemplate.select(follow.query))
+        val simple=AuFollowUp.resolve("Explain it simply",history,false)
+        assertEquals(AuTeachingPolicy.Level.SIMPLE,AuTeachingPolicy.plan(simple.query).level)
+        assertEquals("What is gravity?",AuFollowUp.resolve("What is gravity?",history,false).query)
+    }
+
+    @Test fun humanFigureRevisionKeepsSubjectAndDoesNotNestContextForever() {
+        val first=AuFollowUp.resolve("Use a stick figure",listOf(RagTurn("Explain classroom participation","Raise your hand to request a turn.")),false)
+        assertEquals(AuVisualPlan.Kind.PEOPLE,AuVisualPlan.kind(first.query))
+        val next=AuFollowUp.resolve("Make it shorter",listOf(RagTurn(first.query,"A demonstration")),false)
+        assertTrue(next.query.contains("classroom participation"))
+        assertEquals(1,Regex("Current request:").findAll(next.query).count())
+        assertEquals(AuTeachingPolicy.Level.BRIEF,AuTeachingPolicy.plan(next.query).level)
+        assertNotNull(AuFollowUp.resolve("Show me a diagram",emptyList(),false).reply)
+    }
+
     @Test fun ambiguousContinuationRetainsActualOptions() {
         val turns = listOf(RagTurn("What is this document about?", "Biology overview."),
             RagTurn("Is that it?", "Which would help?\nA. Cells\nB. Genetics"))

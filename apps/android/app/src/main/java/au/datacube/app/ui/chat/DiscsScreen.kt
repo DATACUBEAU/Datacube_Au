@@ -375,8 +375,8 @@ fun DiscsScreen(
                         val raw = session.streamingAnswer(answerIndex, matches.size)
                         try {
                             LocalGenerativeEngine.generate(context, input + personalization.contextFor(question, requestEffort), allowGeneral = !searchDocuments,
-                                generalOnly = !searchDocuments, effort = generationEffort, question = question,
-                                visualRequested = au.datacube.app.data.rag.AuTeachingPolicy.plan(question).visual == au.datacube.app.data.rag.AuTeachingPolicy.Visual.REQUESTED) { text ->
+                                generalOnly = !searchDocuments, effort = generationEffort, question = followUp.query,
+                                visualRequested = au.datacube.app.data.rag.AuTeachingPolicy.plan(followUp.query).visual == au.datacube.app.data.rag.AuTeachingPolicy.Visual.REQUESTED) { text ->
                                 raw.append(text)
                             }
                             events += if (searchDocuments)

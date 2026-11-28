@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal sealed interface AuResponseBlock {
+    data class People(val scene: au.datacube.app.data.rag.AuPeopleScene) : AuResponseBlock
     data class Timeline(val data: au.datacube.app.data.rag.AuTimelineData) : AuResponseBlock
     data class RelationshipMap(val data: au.datacube.app.data.rag.AuMapData) : AuResponseBlock
     data class NumericPlot(val data: au.datacube.app.data.rag.AuPlotData) : AuResponseBlock
@@ -69,13 +70,15 @@ internal object AuResponseParser {
                 i++
                 continue
             }
-            val dataTag = listOf("MAP", "PLOT", "SCATTER", "TIMELINE").firstOrNull { line.startsWith("[" + it + "] ") }
+            val dataTag = listOf("MAP", "PLOT", "SCATTER", "TIMELINE", "PEOPLE").firstOrNull { line.startsWith("[" + it + "] ") }
             if (dataTag != null) {
                 val end = (i + 1 until minOf(lines.size, i + 36)).firstOrNull { lines[it].trim() == "[/" + dataTag + "]" }
                 if (end != null) {
                     val title = line.substringAfter(']').trim()
                     val rows = lines.subList(i + 1,end)
-                    val block = if (dataTag == "TIMELINE")
+                    val block = if (dataTag == "PEOPLE")
+                        au.datacube.app.data.rag.AuPeopleParser.parse(title,rows)?.let { AuResponseBlock.People(it) }
+                    else if (dataTag == "TIMELINE")
                         au.datacube.app.data.rag.AuVisualData.timeline(title,rows)?.let { AuResponseBlock.Timeline(it) }
                     else if (dataTag == "MAP")
                         au.datacube.app.data.rag.AuVisualData.map(title,rows)?.let { AuResponseBlock.RelationshipMap(it) }
@@ -93,7 +96,7 @@ internal object AuResponseParser {
                 continue
             }
             // Unambiguous orphan drawing commands are never rendered as prose.
-            if (line.matches(Regex("""^(?:ALT|LINE|ARROW|CIRCLE|RECT|ELLIPSE|CURVE|LABEL|NODE|EDGE|AXES)\s*\|.*$""")) ||
+            if (line.matches(Regex("""^(?:ALT|LINE|ARROW|CIRCLE|RECT|ELLIPSE|CURVE|LABEL|NODE|EDGE|AXES|PERSON)\s*\|.*$""")) ||
                 line == "[/SCIENCE]") { i++; continue }
             if (line.startsWith("\u0060\u0060\u0060")) {
                 val code = mutableListOf<String>()
@@ -545,6 +548,7 @@ internal fun AuRichResponse(answer: String, streaming: Boolean = false, onTextCl
                         }
                     }
                 }
+                is AuResponseBlock.People -> AuDiagramInspector(block.scene.title) { AuPeopleIllustration(block.scene) }
                 is AuResponseBlock.Timeline -> AuDiagramInspector(block.data.title) { AuTimeline(block.data) }
                 is AuResponseBlock.RelationshipMap -> AuDiagramInspector(block.data.title) { AuRelationshipMap(block.data) }
                 is AuResponseBlock.NumericPlot -> AuDiagramInspector(block.data.title) { AuNumericPlot(block.data) }

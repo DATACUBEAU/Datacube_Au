@@ -5,6 +5,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AuStreamingAnswerTest {
+    @Test fun firstVisibleTextIsNotDelayedByHiddenChunkThrottle() = runBlocking {
+        var now=0L
+        val shown=mutableListOf<String>()
+        val stream=AuStreamingAnswer(0,{now}) { shown+=it }
+        stream.append("<think>hidden")
+        now=1L
+        stream.append("</think>Answer")
+        assertEquals(listOf("Answer"),shown)
+        now=2L
+        stream.append(" first.")
+        now=3L
+        stream.append("\nNext paragraph.")
+        assertEquals("Answer first.\nNext paragraph.",shown.last())
+    }
+
     @Test fun hiddenReasoningDoesNotPublishAndFinalTailAlwaysFlushes() = runBlocking {
         var now = 0L
         val shown = mutableListOf<String>()

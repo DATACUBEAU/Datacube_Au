@@ -16,8 +16,9 @@ internal data class AuAnswerPlan(
         fun build(question: String?, effort: AuEffort, modelId: String,
             lowRam: Boolean, visual: Boolean, multimodal: Boolean): AuAnswerPlan {
             val q = question.orEmpty().trim()
-            val detailed = longRequest.containsMatchIn(q)
-            val brief = q.isNotEmpty() && shortRequest.containsMatchIn(q) && !detailed && !visual
+            val latestRequest = q.substringAfter("\nCurrent request: ", q).substringBefore("\nAdapt the previous explanation")
+            val detailed = longRequest.containsMatchIn(latestRequest)
+            val brief = q.isNotEmpty() && shortRequest.containsMatchIn(latestRequest) && !detailed && !visual
             val simple = q.isNotEmpty() && !detailed && !visual && !multimodal &&
                 definition.matches(q) && !dependent.containsMatchIn(q) && effort.ordinal <= AuEffort.BALANCED.ordinal
             val budget = when {
@@ -31,7 +32,7 @@ internal data class AuAnswerPlan(
             val shape = when {
                 brief -> "Give the direct answer in a short paragraph. Follow explicit length instructions."
                 simple -> "Start with the definition. Add only the essential explanation or example; no forced headings."
-                visual -> "Give the key explanation first, then the requested complete visual block and its interpretation."
+                visual -> "Lead with the key idea. Place the complete visual near the concept it illustrates, then explain what the learner should notice. Do not repeat the diagram labels as a long paragraph."
                 detailed -> "Start with the answer or conclusion. Develop the explanation in ordered sections or numbered steps; include relevant evidence and examples."
                 else -> "Start with the direct answer. Add supporting explanation in logical order. Use headings or numbered steps only when they improve readability."
             }
