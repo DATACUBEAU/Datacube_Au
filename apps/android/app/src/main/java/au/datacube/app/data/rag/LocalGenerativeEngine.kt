@@ -227,9 +227,10 @@ object LocalGenerativeEngine {
                 throw DeviceComputePressure("Not enough memory remains after loading the model. Select a smaller model.")
             }
             val effectiveEffort = effort.forMemory(memory.totalMem, memory.availMem, lowRam || memory.lowMemory)
-            val autoTemplate = if (!studyTask && image == null) AuScienceTemplate.select(question) else null
+            val selection = AuVisualPlan.select(question)
+            val autoTemplate = if (!studyTask && image == null) selection.template else null
             val textOnly = question != null && AuTeachingPolicy.plan(question).visual == AuTeachingPolicy.Visual.TEXT_ONLY
-            val simulation = if (!studyTask && image == null) AuSimulationKind.select(question) else null
+            val simulation = if (!studyTask && image == null) selection.simulation else null
             val useVisual = !textOnly && (visualRequested || autoTemplate != null || simulation != null ||
                 (!studyTask && question != null && AuTeachingPolicy.plan(question).visual == AuTeachingPolicy.Visual.REQUESTED))
             val optionalVisual = if (!studyTask && image == null && !textOnly && !useVisual)
@@ -282,7 +283,7 @@ object LocalGenerativeEngine {
                                 ""
                         } + " " + AuTeachingPolicy.LANGUAGE +
                             (if (studyVisuals || (!studyTask && useVisual))
-                                " " + AuVisualPlan.instruction(question) else optionalVisual?.let { " " + it }.orEmpty()) +
+                                " " + AuVisualPlan.instruction(question, selection) else optionalVisual?.let { " " + it }.orEmpty()) +
                             (if (!studyTask) " " + effectiveEffort.instruction + " " + answerPlan?.instruction.orEmpty() else "")
                     ),
                     samplerConfig = SamplerConfig(topK = 20, topP = 0.9, temperature = 0.35),
@@ -295,7 +296,7 @@ object LocalGenerativeEngine {
             var chunks = 0
             var outputChars = 0L
             var success = false
-            val templateAnswer = if (generalOnly && (autoTemplate != null || simulation != null)) StringBuilder() else null
+            val templateAnswer = if (generalOnly && !textOnly && (autoTemplate != null || simulation != null)) StringBuilder() else null
             try {
                 val contents = if (image == null) Contents.of(groundedPrompt)
                     else Contents.of(Content.ImageBytes(image), Content.Text(groundedPrompt))
