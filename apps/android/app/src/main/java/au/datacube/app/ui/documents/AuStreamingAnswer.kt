@@ -13,11 +13,22 @@ internal class AuStreamingAnswer(
     private val raw = StringBuilder()
     private var lastUpdate: Long? = null
     private var lastVisible = ""
+    private var plainOnly = true
+
+    // A conservative fast path: ordinary letters and prose punctuation cannot
+    // introduce hidden thought tags, citations, list markers or native blocks.
+    // Once any structural character arrives, use the full cleaner for this request.
+    private fun snapshot(): String {
+        if (!plainOnly) return ModelOutputCleaner.streamingVisible(raw.toString(), sourceCount)
+        check(raw.length <= 12_000) { "Response exceeds the saved-answer limit. Ask for a shorter response." }
+        return raw.toString()
+    }
     suspend fun append(part: String) {
         if (part.isEmpty()) return
         // Keep existing bounded history contract; report overflow rather than
         // passing off a silently truncated reply as a successful answer.
         check(raw.length + part.length <= 64_000) { "Response exceeds the local output safety limit." }
+        plainOnly = plainOnly && part.all { it.isLetter() || it in " .,!?:;\n\t" }
         raw.append(part)
         val now = clock()
         val previous = lastUpdate
@@ -26,7 +37,7 @@ internal class AuStreamingAnswer(
         // is displayed, publish completed paragraphs promptly and coalesce other chunks.
         val interval = 80L
         if (lastVisible.isNotBlank() && previous != null && now - previous < interval && !part.contains('\n')) return
-        emit(ModelOutputCleaner.streamingVisible(raw.toString(), sourceCount))
+        emit(snapshot())
         lastUpdate = now
     }
 
