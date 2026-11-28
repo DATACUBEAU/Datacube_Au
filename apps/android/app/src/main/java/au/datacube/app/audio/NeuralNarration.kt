@@ -112,11 +112,11 @@ object NeuralNarration {
     suspend fun playAndCacheReadAloud(context: Context, text: String, voice: String, speed: Float,
         destination: File, onStage: suspend (String) -> Unit,
         onProgress: suspend (Long, Long) -> Unit, onStarted: suspend () -> Unit,
-        isPaused: () -> Boolean) {
+        isPaused: () -> Boolean, takeSeekMs: () -> Long? = { null }) {
         val parts = NeuralTextSegmenter.plan(text, maxChunk = 600, maxText = 12_000)
             .map { SpeechPart(it.text, voice, 0, it.pauseAfterMs) }
         renderAndPlay(context, parts, speed, {}, onStage, onProgress, destination,
-            playWhilePreparing = true, onStarted = onStarted, isPaused = isPaused)
+            playWhilePreparing = true, onStarted = onStarted, isPaused = isPaused, takeSeekMs = takeSeekMs)
     }
 
     private data class PublishedAudio(
@@ -139,7 +139,8 @@ object NeuralNarration {
         playWhilePreparing: Boolean = false,
         onStarted: suspend () -> Unit = {},
         isPaused: () -> Boolean = { false },
-        cacheDirectory: File? = null
+        cacheDirectory: File? = null,
+        takeSeekMs: () -> Long? = { null }
     ) = withContext(speechDispatcher) {
         require(installed(context)) { "Install Kokoro in Models to use neural voices." }
         require(parts.isNotEmpty() && parts.all { it.voice in presetVoices })
@@ -156,13 +157,13 @@ object NeuralNarration {
                 if (cached != null) {
                     published.set(cached)
                     onStage("Opening saved neural audio")
-                    consumeAudio(pcm, published, totalChars, speed, onSpeaker, onStage, onProgress, onStarted, isPaused)
+                    consumeAudio(pcm, published, totalChars, speed, onSpeaker, onStage, onProgress, onStarted, isPaused, takeSeekMs)
                     return@withLock
                 }
                 coroutineScope {
                     val consumer = if (shouldPlay) async(Dispatchers.IO) {
                         consumeAudio(pcm, published, totalChars, speed, onSpeaker, onStage,
-                            onProgress, onStarted, isPaused)
+                            onProgress, onStarted, isPaused, takeSeekMs)
                     } else null
                     var task: TextToSpeech? = null
                     suspend fun prepareAudio() {
@@ -373,7 +374,8 @@ object NeuralNarration {
     private suspend fun consumeAudio(
         pcm: File, published: AtomicReference<PublishedAudio>, totalChars: Int, speed: Float,
         onSpeaker: suspend (Int) -> Unit, onStage: suspend (String) -> Unit,
-        onProgress: suspend (Long, Long) -> Unit, onStarted: suspend () -> Unit, isPaused: () -> Boolean
+        onProgress: suspend (Long, Long) -> Unit, onStarted: suspend () -> Unit, isPaused: () -> Boolean,
+        takeSeekMs: () -> Long?
     ) {
         var snapshot = published.get()
         while (!AdaptiveSpeechBuffer.canStart(
@@ -415,7 +417,10 @@ object NeuralNarration {
             suspend fun stage(value: String) {
                 if (lastStage != value) { lastStage = value; onStage(value) }
             }
-            fun head(): Long = track.playbackHeadPosition.toLong() and 0xffffffffL
+            var seekBase = 0L
+            var hardwareBase = 0L
+            fun rawHead(): Long = track.playbackHeadPosition.toLong() and 0xffffffffL
+            fun head(): Long = seekBase + ((rawHead() - hardwareBase) and 0xffffffffL)
             suspend fun progress(force: Boolean = false) {
                 val now = SystemClock.elapsedRealtime()
                 val current = published.get()
@@ -445,6 +450,18 @@ object NeuralNarration {
                 while (true) {
                     currentCoroutineContext().ensureActive()
                     val current = published.get()
+                    takeSeekMs()?.let { requested ->
+                        val target = (requested.coerceAtLeast(0L) * rate / 1000L).coerceIn(0L, current.samples)
+                        track.pause()
+                        track.flush()
+                        seekBase = target
+                        hardwareBase = rawHead()
+                        submitted = target
+                        input.seek(target * 2)
+                        lastHead = target
+                        lastMovement = SystemClock.elapsedRealtime()
+                        progress(true)
+                    }
                     val played = head()
                     if (current.complete && played >= current.samples) break
                     if (isPaused()) {
