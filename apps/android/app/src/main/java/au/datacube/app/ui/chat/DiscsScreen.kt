@@ -552,8 +552,10 @@ fun DiscsScreen(
                 }
             }
         } else {
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = chatListState, reverseLayout = true,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(Modifier.fillMaxSize(), state = chatListState, reverseLayout = true,
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp,
+                    bottom = if (chatListState.canScrollBackward) 48.dp else 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 itemsIndexed(turns.asReversed(), key = { i, _ -> turns.lastIndex - i }) { reversedIndex, message ->
                     val messageIndex = turns.lastIndex - reversedIndex
@@ -667,15 +669,17 @@ fun DiscsScreen(
                     }
                 }
             }
-        }
-
-        if (turns.isNotEmpty() && chatListState.canScrollBackward) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                FilledTonalIconButton(onClick = { followLatest = true; uiScope.launch { chatListState.scrollToItem(0) } }) {
-                    Icon(Icons.Outlined.ArrowDownward, "Jump to latest message")
+                if (turns.isNotEmpty() && chatListState.canScrollBackward) {
+                    IconButton(onClick = { followLatest = true; uiScope.launch { chatListState.scrollToItem(0) } },
+                        modifier = Modifier.align(Alignment.BottomCenter).size(44.dp)) {
+                        Icon(Icons.Outlined.ArrowDownward, "Jump to latest message",
+                            tint = MaterialTheme.colorScheme.primary)
+                    }
                 }
             }
         }
+
+
         if (session.searching && !turns.any { it.generating }) {
             AuWorkingStatus(stage = session.searchingStage, onStop = { session.activeRequest?.cancel() }, startedAt = session.requestStartedAt, steps = session.activitySteps.toList())
         }
