@@ -64,6 +64,9 @@ internal class AuReadAloudState(private val context: Context, private val scope:
         private set
     @Volatile private var streamPaused = false
     private var playbackSpeed = 1f
+    private val pendingSeek = java.util.concurrent.atomic.AtomicLong(-1L)
+    var notice by mutableStateOf<String?>(null)
+        private set
     private var directTurns = emptyList<au.datacube.app.audio.PodcastTurn>()
     var directIndex by mutableIntStateOf(0)
         private set
@@ -71,10 +74,14 @@ internal class AuReadAloudState(private val context: Context, private val scope:
     val directMode: Boolean get() = directTurns.isNotEmpty()
     val fraction: Float get() = if (directMode) directIndex.toFloat() / directCount.coerceAtLeast(1)
         else if (durationMs > 0) positionMs.toFloat() / durationMs else 0f
-    val canSeek: Boolean get() = directMode || (!preparing && !streaming && durationMs > 0 && parts.isNotEmpty())
+    val canSeek: Boolean get() = directMode || (durationMs > 0 && (streaming || (!preparing && parts.isNotEmpty())))
     fun seekFraction(value: Float) {
         val fraction = value.coerceIn(0f, 1f)
-        if (!directMode) { seekTo((durationMs * fraction).toLong()); return }
+        if (!directMode) {
+            val target = (durationMs * fraction).toLong()
+            if (streaming) pendingSeek.set(target) else seekTo(target)
+            return
+        }
         val resume = playing || job?.isActive == true
         revision++
         job?.cancel()
@@ -102,6 +109,8 @@ internal class AuReadAloudState(private val context: Context, private val scope:
         active = null
         stage = ""
         error = null
+        notice = null
+        pendingSeek.set(-1L)
         preparing = false
         playing = false
         streaming = false
@@ -119,7 +128,7 @@ internal class AuReadAloudState(private val context: Context, private val scope:
 
     fun playPreferred(id: Int, answer: String) {
         val preference = OfflineNarrationPreferences(context)
-        val system = preference.readAloudEngine != "kokoro" || !neuralAvailable
+        val system = preference.readAloudEngine != "kokoro"
         play(id, answer, system, preference.neuralVoice)
     }
 
@@ -139,9 +148,18 @@ internal class AuReadAloudState(private val context: Context, private val scope:
         playbackSpeed = preference.speed
         voiceLabel = if (system) "Offline Android voice" else NeuralNarration.presetVoices[neuralVoice] ?: "Kokoro"
         if (!system && !neuralAvailable) {
-            error = "Install Kokoro in Models or choose Android voice in Settings."
-            stage = "Voice unavailable"
+            play(id, answer, true, neuralVoice)
+            notice = "Kokoro is unavailable · using Android voice"
             return
+        }
+        if (!system) {
+            val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+            val memory = android.app.ActivityManager.MemoryInfo().also { manager?.getMemoryInfo(it) }
+            if (manager?.isLowRamDevice == true || memory.lowMemory) {
+                play(id, answer, true, neuralVoice)
+                notice = "Device memory is constrained · using Android voice"
+                return
+            }
         }
         if (plain.length > 128_000) {
             error = "This response is too long for one audio session. Open a shorter section."
@@ -181,7 +199,7 @@ internal class AuReadAloudState(private val context: Context, private val scope:
                     onStarted = { withContext(Dispatchers.Main.immediate) {
                         if (token == revision) { streaming = true; preparing = false; playing = !streamPaused }
                     } },
-                    isPaused = { streamPaused })
+                    isPaused = { streamPaused }, takeSeekMs = { pendingSeek.getAndSet(-1L).takeIf { it >= 0L } })
                 val files = listOf(output)
                 val ready = withContext(Dispatchers.IO) {
                     check(files.isNotEmpty() && files.sumOf { it.length() } <= 128L * 1024 * 1024)
@@ -212,6 +230,13 @@ internal class AuReadAloudState(private val context: Context, private val scope:
                 throw cancelled
             } catch (_: Exception) {
                 if (token == revision) error = "Could not prepare or play this voice. Check Voice in Settings."
+            }
+        }
+        scope.launch {
+            delay(15_000L)
+            if (token == revision && preparing && !streaming && active == id) {
+                play(id, answer, true, neuralVoice)
+                notice = "Kokoro startup was slow · switched to Android voice"
             }
         }
     }
@@ -465,6 +490,7 @@ internal fun AuReadAloudBar(speech: AuReadAloudState) {
             }
             if (speech.preparing || speech.streaming) Text(speech.stage,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+            speech.notice?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
             speech.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         }
     }
