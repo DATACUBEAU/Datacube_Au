@@ -7,6 +7,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AuResponseParserTest {
+    @Test fun repairsVisualTagCasingAndBlankRowsWithoutChangingNumbers() {
+        val raw="Explanation.\n[plot] Position\nAXES | Time | Position\n\n0 | -3.25\n\n1 | 2.75\n[/plot]\nAfter."
+        val cleaned=au.datacube.app.data.rag.ModelOutputCleaner.streamingVisible(raw,0,final=true)
+        val blocks=AuResponseParser.parse(cleaned)
+        val plot=(blocks[1] as AuResponseBlock.NumericPlot).data
+        assertEquals(listOf(-3.25,2.75),plot.series.map { it.y })
+        assertTrue(blocks.last() is AuResponseBlock.Prose)
+        assertFalse(au.datacube.app.data.rag.ModelOutputCleaner.streamingVisible(raw.substringBefore("[/plot]"),0).contains("-3.25"))
+        val invalid=raw.replace("1 | 2.75","1 | NaN")
+        assertTrue(AuResponseParser.parse(au.datacube.app.data.rag.ModelOutputCleaner.streamingVisible(invalid,0,final=true)).none { it is AuResponseBlock.NumericPlot })
+    }
+
     @Test fun peopleIllustrationsAreValidatedAndHiddenUntilComplete() {
         val text="[PEOPLE] Communication\nPERSON | RAISE_HAND | Learner | Requests a turn.\nPERSON | POINT | Teacher | Directs attention.\n[/PEOPLE]"
         val cleaner=au.datacube.app.data.rag.ModelOutputCleaner
