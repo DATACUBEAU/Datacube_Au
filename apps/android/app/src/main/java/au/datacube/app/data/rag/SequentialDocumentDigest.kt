@@ -17,7 +17,7 @@ import org.json.JSONObject
 
 /** Sequential map/reduce over the complete extracted text, with bounded memory and durable progress. */
 internal object SequentialDocumentDigest {
-    private const val BLOCK_CHARS = 7000
+    internal const val BLOCK_CHARS = 10_000
     private const val FANOUT = 5
     private const val MAX_DIGEST_CHARS = 2200
     private const val VERSION = 1
