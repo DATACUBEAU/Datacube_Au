@@ -7,6 +7,7 @@ object AuFollowUp {
     data class Resolution(val query: String, val contextual: Boolean = false, val reply: String? = null)
     private val continuation = setOf("go on","continue","carry on","okay go on","ok go on","yes go on","proceed","yes","okay","ok","sure","tell me more","more","explain more","and then","what next","guide me","guide me through","guide me through it","show me how","help me understand")
     private val delegated = Regex("""^(?:(?:okay|ok|yes)\s+)?(?:you (?:choose|decide|pick)|(?:just )?(?:go with|choose|pick|select|do) (?:any(?:one|thing)?|whichever|whatever|what) (?:you think (?:is )?(?:best|better)|you (?:prefer|recommend)|is best)|(?:whatever|whichever) (?:you think is best|you recommend)|(?:just )?(?:choose|pick) (?:the best|for me))$""")
+    private val revision = Regex("""^(?:please\s+)?(?:explain (?:it|this|that) (?:more simply|in simple terms|simply|again|in more detail)|simplify (?:it|this|that)|make (?:it|this|that) (?:simpler|shorter|clearer)|(?:show|give|draw|create|use|add) (?:me )?(?:a |an )?(?:diagram|visual|illustration|stick figure|human figure|example|worked example)(?: (?:of|for|to explain) (?:it|this|that))?|(?:explain|illustrate) (?:it|this|that) (?:with|using) (?:a |an )?(?:diagram|visual|example|stick figure|person))$""")
     private val completeness = setOf("is that it","is that all","anything else","is there more")
     private val choiceLine = Regex("""^\s*(?:#{1,6}\s+)?(?:[-*]\s+)?(?:\*\*)?(?:(?:section|option|part)\s+)?([A-Da-d]|[1-4])[.)\s:–-]+(.{3,100})$""")
     private val selection = Regex("""^(?:(?:okay|ok|yes)\s+)?(?:(?:go on with|continue with|explain|choose)\s+)?(?:section|option|part)\s+([a-d1-4])$""")
@@ -44,6 +45,13 @@ object AuFollowUp {
         if (q in completeness && last != null) return Resolution(question,true,reply=if (documentScope)
             "There may be more to explore. What would help you most?\nA. Key concepts\nB. Section-by-section explanation\nC. Practice questions"
             else "We can explore this further. What would help you most?\nA. Examples\nB. A deeper explanation\nC. Practical applications")
+        if (last != null && revision.matches(q)) {
+            // The saved assistant turn already carries the contextualized question.
+            // Bound older context, but always retain the user's latest instruction.
+            return Resolution("Previous topic: " + last.question.take(1600) +
+                "\nCurrent request: " + question.trim() +
+                "\nAdapt the previous explanation to the current request; do not repeat unrelated material.",true)
+        }
         if (q !in continuation) return Resolution(question)
         if (last == null) return Resolution(question,reply="What would you like me to continue with?")
         if (options.size > 1 && (last.answer.contains('?') || last.answer.contains("choose",true) || last.answer.contains("would you like",true))) {
