@@ -297,7 +297,7 @@ internal object AuResponseParser {
                 i = close + 1
                 continue
             }
-            if (line.matches(Regex("^\\[/?(?:DIAGRAM|SKETCH|WORKFLOW|FLOW|BOX|BAR|PIE|FORMULA|TREE|STEPS|MAP|PLOT|SCATTER|TIMELINE|STEP)](?:.*)$"))) {
+            if (au.datacube.app.data.rag.AuVisualProtocol.marker.matches(line)) {
                 i++
                 continue
             }
@@ -522,7 +522,6 @@ internal fun AuRichResponse(answer: String, streaming: Boolean = false, onTextCl
                 }
                 }
                 is AuResponseBlock.PieChart -> AuDiagramInspector(block.title) {
-                    {
                     val colors = listOf(Color(0xFF2563EB), Color(0xFF0891B2), Color(0xFF64748B),
                         Color(0xFF0F766E), Color(0xFF93C5FD), Color(0xFF475569), Color(0xFF60A5FA), Color(0xFF334155))
                     val total = block.rows.sumOf { it.second }
@@ -545,7 +544,6 @@ internal fun AuRichResponse(answer: String, streaming: Boolean = false, onTextCl
                             }
                         }
                     }
-                }
                 }
                 is AuResponseBlock.Timeline -> AuDiagramInspector(block.data.title) { AuTimeline(block.data) }
                 is AuResponseBlock.RelationshipMap -> AuDiagramInspector(block.data.title) { AuRelationshipMap(block.data) }
