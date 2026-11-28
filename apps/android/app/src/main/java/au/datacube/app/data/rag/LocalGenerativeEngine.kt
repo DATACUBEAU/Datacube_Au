@@ -169,15 +169,18 @@ object LocalGenerativeEngine {
         visualRequested: Boolean = false,
         studyOutputTokens: Int? = null,
         question: String? = null,
+        onStage: suspend (String) -> Unit = {},
         onText: suspend (String) -> Unit
     ) {
         val submittedAt = android.os.SystemClock.elapsedRealtime()
+        onStage("Waiting for local AI compute")
         withContext(dispatcher) {
         val queuedAt = android.os.SystemClock.elapsedRealtime()
         require(groundedPrompt.isNotBlank() && groundedPrompt.length <= 18_000) {
             "The document context is empty or too long."
         }
         LocalComputeGate.admit(interactive = !studyTask) {
+            onStage("Checking available device memory")
             val priorPriority = android.os.Process.getThreadPriority(android.os.Process.myTid())
             try {
             runCatching { android.os.Process.setThreadPriority(if (studyTask) android.os.Process.THREAD_PRIORITY_BACKGROUND else android.os.Process.THREAD_PRIORITY_DEFAULT) }
@@ -198,6 +201,7 @@ object LocalGenerativeEngine {
             check(!memory.lowMemory) { "Device memory is critically low. Close other apps or select a smaller local model before retrying." }
             val coldLoad = !matchesLoadedFile(file) || engine == null || (image != null && !loadedWithVision)
             if (coldLoad) {
+                onStage("Verifying installed model integrity")
                 engine?.close()
                 engine = null
                 loadedPath = null
@@ -206,6 +210,7 @@ object LocalGenerativeEngine {
                 check(sha256(file) == artifact.sha256) {
                     "The local chat model failed publisher integrity verification. Re-download it."
                 }
+                onStage("Loading local model into memory")
                 val candidate = Engine(EngineConfig(
                     modelPath = file.absolutePath,
                     backend = Backend.CPU(),
@@ -238,6 +243,7 @@ object LocalGenerativeEngine {
             val answerPlan = if (studyTask) null else AuAnswerPlan.build(question, effectiveEffort, modelId,
                 lowRam, useVisual || optionalVisual != null, image != null)
             val thinkingBudget = answerPlan?.thinkingTokens
+            onStage("Preparing model context")
             val conversation = checkNotNull(engine).createConversation(
                 ConversationConfig(
                     systemInstruction = Contents.of(
@@ -288,7 +294,8 @@ object LocalGenerativeEngine {
                     ),
                     samplerConfig = SamplerConfig(topK = 20, topP = 0.9, temperature = 0.35),
                     maxOutputToken = if (studyTask) studyOutputTokens?.coerceIn(128, 3072) else answerPlan?.outputTokens,
-                    thinkingConfig = thinkingBudget?.let { ThinkingConfig(enableThinking = it > 0, thinkingTokenBudget = it) }
+                    thinkingConfig = if (studyTask) ThinkingConfig(enableThinking = false, thinkingTokenBudget = 0)
+                        else thinkingBudget?.let { ThinkingConfig(enableThinking = it > 0, thinkingTokenBudget = it) }
                 )
             )
             val startedAt = android.os.SystemClock.elapsedRealtime()
@@ -300,10 +307,14 @@ object LocalGenerativeEngine {
             try {
                 val contents = if (image == null) Contents.of(groundedPrompt)
                     else Contents.of(Content.ImageBytes(image), Content.Text(groundedPrompt))
+                onStage("Processing prompt · waiting for first output")
                 orderedText(conversation, contents).collect { part ->
                     currentCoroutineContext().ensureActive()
                     if (part.isNotEmpty()) {
-                        if (firstChunkAt == null) firstChunkAt = android.os.SystemClock.elapsedRealtime()
+                        if (firstChunkAt == null) {
+                            firstChunkAt = android.os.SystemClock.elapsedRealtime()
+                            onStage("Streaming generated content")
+                        }
                         chunks++
                         outputChars += part.length
                     }
