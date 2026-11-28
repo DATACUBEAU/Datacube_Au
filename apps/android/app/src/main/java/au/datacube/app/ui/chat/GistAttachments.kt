@@ -18,9 +18,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
-import au.datacube.app.ui.common.DataCubeDialog
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -96,18 +98,17 @@ internal fun GistAttachmentMenu(
         IconButton(onClick = { expanded = true }, enabled = enabled && !busy) {
             Icon(Icons.Outlined.Add, contentDescription = "Add attachment")
         }
-        if (expanded) DataCubeDialog(onDismissRequest = { expanded = false },
-            title = { Text("Add attachment") }, text = { Column {
-            DropdownMenuItem(text = { Text("Attach file") }, onClick = {
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(text = { Text("Files") }, leadingIcon = { Icon(Icons.Outlined.AttachFile, null) }, onClick = {
                 expanded = false
                 try { document.launch(arrayOf("application/pdf", "text/plain", "text/markdown")) }
                 catch (_: Exception) { latestError("No file picker available.") }
             })
-            DropdownMenuItem(text = { Text("Choose image") }, enabled = supportsImages, onClick = {
+            DropdownMenuItem(text = { Text("Photos") }, leadingIcon = { Icon(Icons.Outlined.Image, null) }, enabled = supportsImages, onClick = {
                 expanded = false
                 try { image.launch("image/*") } catch (_: Exception) { latestError("No image picker available.") }
             })
-            DropdownMenuItem(text = { Text("Take photo (preview)") }, enabled = supportsImages, onClick = {
+            DropdownMenuItem(text = { Text("Camera") }, leadingIcon = { Icon(Icons.Outlined.PhotoCamera, null) }, enabled = supportsImages, onClick = {
                 expanded = false
                 try { camera.launch(null) } catch (_: Exception) { latestError("Camera unavailable. Choose an image instead.") }
             })
@@ -115,7 +116,7 @@ internal fun GistAttachmentMenu(
                 Text("Images require Gemma 4 E2B or E4B", style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.padding(12.dp))
             }
-        } }, confirmButton = { TextButton(onClick = { expanded = false }) { Text("Cancel") } })
+        }
     }
 }
 
