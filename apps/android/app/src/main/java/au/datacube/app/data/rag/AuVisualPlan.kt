@@ -67,16 +67,31 @@ internal object AuVisualPlan {
         return "If a visual materially clarifies the explanation, include one complete native block after the key idea. Avoid decoration and invented source facts. " + contract
     }
 
-    fun instruction(question: String?): String {
-        if (question != null && kind(question) == Kind.PEOPLE) return BASE + " " + PEOPLE
-        AuSimulationKind.select(question)?.let { simulation ->
+    data class Selection(val kind: Kind, val template: AuScienceTemplate? = null,
+        val simulation: AuSimulationKind? = null)
+
+    /** Prompt contract and completion fallback use the exact same decision. */
+    fun select(question: String?): Selection {
+        val q = question.orEmpty()
+        if (AuTeachingPolicy.plan(q).visual == AuTeachingPolicy.Visual.TEXT_ONLY) return Selection(Kind.AUTO)
+        val requested = kind(q)
+        // A named structured representation takes precedence over a topic template.
+        val compatible = requested == Kind.AUTO || requested == Kind.SKETCH
+        if (!compatible) return Selection(requested)
+        val simulation = AuSimulationKind.select(q)
+        if (simulation != null) return Selection(requested, simulation = simulation)
+        return Selection(requested, template = AuScienceTemplate.select(q))
+    }
+
+    fun instruction(question: String?, selected: Selection = select(question)): String {
+        selected.simulation?.let { simulation ->
             return BASE + " Add exactly [SIM] " + simulation.key + " on its own line for the adjustable educational model. Explain the equation and assumptions. Starting values are illustrative, not source measurements or values provided by the user."
         }
-        AuScienceTemplate.select(question)?.let { template ->
+        selected.template?.let { template ->
             return BASE + " For this topic use the built-in general educational illustration. On its own line emit exactly [SCIENCE] " + template.key + ". Do not draw raw commands or invent labels; explain how the illustration relates to the question. In document chat distinguish general illustrations from retrieved evidence."
         }
         if (question.isNullOrBlank()) return AuTeachingPolicy.VISUALS + " " + TREE + " " + MAP + " " + PLOT + " " + SCATTER + " " + TIMELINE + " " + PEOPLE
-        return BASE + " " + when (kind(question)) {
+        return BASE + " " + when (selected.kind) {
             Kind.TREE -> TREE
             Kind.FLOW -> FLOW
             Kind.WORKFLOW -> WORKFLOW
