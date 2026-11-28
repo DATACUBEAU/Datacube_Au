@@ -32,7 +32,7 @@ internal object AuTeachingPolicy {
             append(" ")
             append(when(subject) {
                 Subject.GENERAL -> "Explain the concept directly; do not assume the user is teaching."
-                Subject.MATHEMATICS -> "Show the given values, symbol meanings, each essential algebraic step and a check."
+                Subject.MATHEMATICS -> "Show given values, symbol meanings and essential algebraic steps. For numeric arithmetic, use a [CALC] Arithmetic check block after the explanation: one to five expression | claimed decimal result rows, then [/CALC]. Expressions support only decimal numbers, + - * / and parentheses. Do not claim a check for unsupported expressions."
                 Subject.PHYSICS -> "Connect equations to physical intuition; state units, directions and assumptions."
                 Subject.BIOLOGY -> "Connect structures to functions; show stages or labelled anatomy where helpful."
                 Subject.CHEMISTRY -> "Explain particles, bonds, quantities and reaction conditions; conserve atoms and charge."
