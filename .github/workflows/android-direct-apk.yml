@@ -52,6 +52,9 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
 
+      - name: Test signer report compatibility
+        run: python3 -m unittest discover -s scripts -p test_verify_apk_signer.py
+
       - name: Set deterministic release version
         shell: bash
         run: |
@@ -128,13 +131,9 @@ jobs:
           fi
           test -n "${ANDROID_PERSONAL_DEBUG_KEYSTORE_PATH:-}"
           certs=$("$signer" verify --verbose --print-certs "$apk")
-          actual_sha1=$(sed -nE '/^Signer #[0-9]+ certificate SHA-1 digest:/s/^.*digest:[[:space:]]*([[:xdigit:]:]+)[[:space:]]*$/\1/p' <<< "$certs" | tr '[:lower:]' '[:upper:]' | tr -d ':')
-          actual_sha256=$(sed -nE '/^Signer #[0-9]+ certificate SHA-256 digest:/s/^.*digest:[[:space:]]*([[:xdigit:]:]+)[[:space:]]*$/\1/p' <<< "$certs" | tr '[:lower:]' '[:upper:]' | tr -d ':')
-          if [[ "$actual_sha1" != "DF81CB825B6FA1C414A74AAFC4199E0C9BB704FC" ||
-                "$actual_sha256" != "1E2A1F7FB9B83C7FF55D264C795ABB69645DF4250501E7F31D8A712C0BCB5AB9" ]]; then
-            echo "::error::Built APK is not signed by the original registered certificate."
-            exit 1
-          fi
+          actual_sha256=$(printf '%s\n' "$certs" | python3 scripts/verify_apk_signer.py \
+            --expected-sha1 DF81CB825B6FA1C414A74AAFC4199E0C9BB704FC \
+            --expected-sha256 1E2A1F7FB9B83C7FF55D264C795ABB69645DF4250501E7F31D8A712C0BCB5AB9)
           badging=$("$(dirname "$signer")/aapt" dump badging "$apk")
           grep -q "^package: name='au.datacube.app' versionCode='$DATACUBE_VERSION_CODE' " <<< "$badging" || {
             echo "::error::Package identity or release version did not match."
