@@ -113,9 +113,9 @@ internal fun thoughtLabel(ms: Long): String = when {
 
 /** Elapsed time is a liveness indicator, not a fabricated completion percentage. */
 @Composable
-fun AuElapsedFeedback(stage: String) {
-    var elapsed by remember(stage) { mutableIntStateOf(0) }
-    LaunchedEffect(stage) {
+fun AuElapsedFeedback(@Suppress("UNUSED_PARAMETER") stage: String) {
+    var elapsed by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
         val started = android.os.SystemClock.elapsedRealtime()
         while (true) {
             delay(1000)
