@@ -5,6 +5,7 @@ on:
     paths:
       - "apps/android/**"
       - ".github/workflows/android-native.yml"
+      - ".github/workflows/android-direct-apk.yml"
       - "tests/mobile-auth-handoff.unit.test.ts"
       - "public/.well-known/assetlinks.json"
   push:
@@ -12,6 +13,7 @@ on:
     paths:
       - "apps/android/**"
       - ".github/workflows/android-native.yml"
+      - ".github/workflows/android-direct-apk.yml"
       - "tests/mobile-auth-handoff.unit.test.ts"
       - "public/.well-known/assetlinks.json"
   workflow_dispatch:
@@ -97,6 +99,9 @@ jobs:
           if [ -n "$AUTH_WEBSITE_URL" ]; then
             echo "AUTH_WEBSITE_URL=$AUTH_WEBSITE_URL" >> local.properties
           fi
+
+      - name: Test APK signer report compatibility
+        run: python3 -m unittest discover -s scripts -p test_verify_apk_signer.py
 
       - name: Run unit tests
         run: bash ./gradlew :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin --no-daemon --stacktrace --info
