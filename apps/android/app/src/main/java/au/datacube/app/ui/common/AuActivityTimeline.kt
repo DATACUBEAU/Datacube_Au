@@ -84,7 +84,7 @@ fun AuWorkingStatus(
             TextButton(onClick = { expanded = !expanded }, enabled = steps.isNotEmpty() || stage.isNotBlank(),
                 contentPadding = PaddingValues(0.dp)) {
                 Text(if (hasAnswer && firstVisibleMs != null) thoughtLabel(firstVisibleMs)
-                    else if (hasAnswer) "Responding" else "Thinking" + ".".repeat(pulse + 1),
+                    else if (hasAnswer) "Responding" else stage.ifBlank { "Thinking" } + ".".repeat(pulse + 1),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (steps.isNotEmpty() || stage.isNotBlank()) Icon(
