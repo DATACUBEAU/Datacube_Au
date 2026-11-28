@@ -30,7 +30,12 @@ internal object AuVisualPlan {
     private const val PLOT = "Use [PLOT] Title, AXES | horizontal axis and units | vertical axis and units, then 2 to 32 x | y rows in strictly increasing x order, then [/PLOT]. Signed finite values permitted. Use actual supplied or correctly derived values; do not invent observations. Explain if values are illustrative."
     private const val SCATTER = "Use [SCATTER] Title, AXES | horizontal axis and units | vertical axis and units, then 2 to 32 x | y rows, then [/SCATTER]. Signed finite values permitted. Use actual supplied values; do not invent observations or infer causation from correlation."
     private const val STEPS = "Use [STEPS] Title, 2 to 6 [STEP] Title lines each followed by a short explanation, then [/STEPS]. No nested step decks."
-    fun kind(question: String): Kind = when {
+    fun kind(question: String): Kind {
+        val latest=question.substringAfter("\nCurrent request: ",question).substringBefore("\nAdapt the previous explanation")
+        val requested=classify(latest)
+        return if(requested != Kind.AUTO || latest == question) requested else classify(question)
+    }
+    private fun classify(question: String): Kind = when {
         people.containsMatchIn(question) -> Kind.PEOPLE
         timeline.containsMatchIn(question) -> Kind.TIMELINE
         map.containsMatchIn(question) -> Kind.MAP
