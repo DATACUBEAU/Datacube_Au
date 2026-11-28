@@ -467,7 +467,15 @@ internal fun AuReadAloudBar(speech: AuReadAloudState) {
             val accent = MaterialTheme.colorScheme.primary
             val unplayed = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .32f)
             val levels = speech.waveform
-            Box(Modifier.fillMaxWidth().height(44.dp), contentAlignment = Alignment.Center) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = speech::toggle, enabled = speech.canToggle,
+                    modifier = Modifier.size(44.dp)) {
+                    Icon(if (speech.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                        contentDescription = if (speech.playing) "Pause read aloud" else "Resume read aloud",
+                        tint = if (speech.canToggle) accent else unplayed,
+                        modifier = Modifier.size(20.dp))
+                }
+                Box(Modifier.weight(1f).height(44.dp), contentAlignment = Alignment.Center) {
                 Canvas(Modifier.fillMaxWidth().height(24.dp).padding(horizontal = 10.dp)) {
                     // Real PCM levels when available. Otherwise a uniform timeline,
                     // never invented speech amplitudes.
@@ -487,6 +495,7 @@ internal fun AuReadAloudBar(speech: AuReadAloudState) {
                     modifier = Modifier.fillMaxWidth(),
                     colors = SliderDefaults.colors(thumbColor = Color.Transparent,
                         activeTrackColor = Color.Transparent, inactiveTrackColor = Color.Transparent))
+            }
             }
             if (speech.preparing || speech.streaming) Text(speech.stage,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
