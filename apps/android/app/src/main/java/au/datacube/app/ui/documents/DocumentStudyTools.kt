@@ -1489,7 +1489,8 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
                 if (!ready) StudyModelSetup(onOpenModels)
                 if (session.working) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text("AI is preparing your questions", style = MaterialTheme.typography.bodySmall)
+                    Text(session.stage.ifBlank { "Preparing practice questions" }, style = MaterialTheme.typography.bodySmall)
+                    au.datacube.app.ui.common.AuElapsedFeedback(session.stage)
                     TextButton(onClick = { requested = false; session.stop() }) { Text("Stop") }
                 } else if (!requested && session.error == null && questions.isNotEmpty()) {
                     OutlinedButton(onClick = {
