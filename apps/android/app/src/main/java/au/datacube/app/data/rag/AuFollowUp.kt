@@ -45,10 +45,11 @@ object AuFollowUp {
         if (q in completeness && last != null) return Resolution(question,true,reply=if (documentScope)
             "There may be more to explore. What would help you most?\nA. Key concepts\nB. Section-by-section explanation\nC. Practice questions"
             else "We can explore this further. What would help you most?\nA. Examples\nB. A deeper explanation\nC. Practical applications")
+        if (last == null && revision.matches(q)) return Resolution(question,reply="What topic would you like me to explain or illustrate?")
         if (last != null && revision.matches(q)) {
             // The saved assistant turn already carries the contextualized question.
             // Bound older context, but always retain the user's latest instruction.
-            return Resolution("Previous topic: " + last.question.take(1600) +
+            return Resolution("Previous topic: " + last.question.substringBefore("\nCurrent request: ").removePrefix("Previous topic: ").take(1600) +
                 "\nCurrent request: " + question.trim() +
                 "\nAdapt the previous explanation to the current request; do not repeat unrelated material.",true)
         }
