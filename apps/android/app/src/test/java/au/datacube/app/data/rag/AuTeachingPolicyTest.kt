@@ -3,6 +3,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AuTeachingPolicyTest {
+    @Test fun explicitFigureContractCannotFallBackToUnrelatedTemplate() {
+        val q="Explain the water cycle using a stick figure"
+        val selection=AuVisualPlan.select(q)
+        assertEquals(AuVisualPlan.Kind.PEOPLE,selection.kind)
+        assertEquals(null,selection.template)
+        assertEquals(null,selection.simulation)
+        assertTrue(AuVisualPlan.instruction(q,selection).contains("[PEOPLE]"))
+        assertEquals(null,AuVisualPlan.select("Explain a plant cell without diagrams").template)
+        assertEquals(AuScienceTemplate.PLANT_CELL,AuVisualPlan.select("Draw a plant cell").template)
+    }
+
     @Test fun visualPlannerSelectsRelevantSchemaAndHonorsTextOnly() {
         assertEquals(AuVisualPlan.Kind.TREE, AuVisualPlan.kind("Create a concept map of cells"))
         assertEquals(AuVisualPlan.Kind.FLOW, AuVisualPlan.kind("Make a flowchart for photosynthesis"))
