@@ -13,6 +13,12 @@ internal object AuIntelligenceRouter {
     internal fun terms(text: String): Set<String> = Regex("""[\p{L}\p{N}][\p{L}\p{N}-]*""")
         .findAll(text.lowercase(Locale.ROOT)).map { it.value }.filter { it.length >= 2 && it !in fillers }.take(80).toSet()
 
+    fun libraryIntent(question: String): GistIntent = GistRequestRouter.classify(question)
+    fun documentGreeting(question: String): Boolean = DocumentChatIntent.isGreeting(question)
+    fun shouldSearchLibrary(question: String, intent: GistIntent, inCollection: Boolean, groundedFollowUp: Boolean): Boolean =
+        if (inCollection) !ScopedChatRouting.isSocialGreeting(question) && !documentGreeting(question)
+        else intent == GistIntent.DOCUMENT_SEARCH || groundedFollowUp
+
     fun plan(question: String, retrievalQuery: String, grounded: Boolean, overview: Boolean = false,
         effort: AuEffort = AuEffort.BALANCED): Plan {
         val visual = AuTeachingPolicy.plan(question).visual == AuTeachingPolicy.Visual.REQUESTED
