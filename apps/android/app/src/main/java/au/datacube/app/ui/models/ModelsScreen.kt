@@ -289,7 +289,7 @@ private fun ModelCard(
                 when {
                     working && complete -> "Installed · saving external backup"
                     complete -> when (model.role) {
-                        ModelRole.EMBEDDING -> "Ready for local indexing"
+                        ModelRole.EMBEDDING -> if (model.id == au.datacube.app.data.rag.LocalEmbeddingRuntime.MODEL_ID) "Installed · runtime verified during indexing" else "Installed · adapter not enabled"
                         ModelRole.VOICE -> "Ready for Podcast"
                         ModelRole.GENERATION -> if (isActive) "Active chat model" else "Installed"
                     }
