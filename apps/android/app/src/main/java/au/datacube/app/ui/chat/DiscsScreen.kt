@@ -259,6 +259,7 @@ fun DiscsScreen(
         if (audioPath == null && !alreadyAdded) prompt = ""
         if (!alreadyAdded) turns.add(ChatMessage(label, emptyList(), true, audioPath = audioPath))
         val requestEffort = effort.forDevice(context)
+        val retrievalLimit = au.datacube.app.data.rag.AuRuntimePreferences(context).retrievalLimit(requestEffort)
         session.searching = true
         session.activitySteps.clear()
         session.searchingStage = "Understanding your question"
@@ -326,7 +327,7 @@ fun DiscsScreen(
                     else followUp.query
                     session.searchingStage = if (searchDocuments) "Searching your documents" else "Preparing a reply"
                     val sourceResults = if (searchDocuments) {
-                        CrossDocumentSearch(context).search(library, retrievalQuestion, limit = requestEffort.sourceLimit)
+                        CrossDocumentSearch(context).search(library, retrievalQuestion, limit = retrievalLimit)
                     } else emptyList()
                     if (searchDocuments) {
                         events += "Searched extracted text across ${library.size} document(s)"
@@ -368,7 +369,7 @@ fun DiscsScreen(
                                 retrievalQuestion, contextPairs.map { au.datacube.app.data.rag.RagTurn(it.first, it.second) },
                                 matches.map { au.datacube.app.data.rag.RagEvidence(it.text,it.page,it.documentId,it.documentName) },
                                 compact = AuConversationContext.compactModel(ActiveLocalChatModel(context).selected()),
-                                effort = requestEffort)
+                                effort = requestEffort, retrievalLimit = retrievalLimit)
                             matches = grounded.evidence.map { SourceSnippet(it.text,it.page,it.documentId,it.documentName) }
                             turns[answerIndex] = turns[answerIndex].copy(matches = matches)
                             grounded.value
