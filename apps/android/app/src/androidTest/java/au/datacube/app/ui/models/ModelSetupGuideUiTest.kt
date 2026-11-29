@@ -29,7 +29,7 @@ class ModelSetupGuideUiTest {
         composeRule.runOnIdle { assertEquals(1,skipped) }
     }
 
-    @Test fun missingModelsDialogOffersDirectSetupAndPreservesImportChoice() {
+    @Test fun missingSearchModelRequiresSetupBeforeImport() {
         var opened = 0
         var imported = 0
         composeRule.setContent {
@@ -39,8 +39,8 @@ class ModelSetupGuideUiTest {
             }
         }
         composeRule.onNodeWithText("Open Models").assertIsDisplayed().performClick()
-        composeRule.onNodeWithText("Import anyway").assertIsDisplayed().performClick()
-        composeRule.runOnIdle { assertEquals(1,opened);assertEquals(1,imported) }
+        composeRule.onNodeWithText("Import anyway").assertDoesNotExist()
+        composeRule.runOnIdle { assertEquals(1,opened);assertEquals(0,imported) }
     }
 
     @Test fun communityInvitationRequiresExplicitChoice() {
