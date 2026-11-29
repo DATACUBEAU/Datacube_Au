@@ -30,9 +30,10 @@ object GroundedRagPlanner {
             .take(limit.coerceIn(1, 8)).map { it.first }
     }
 
-    fun build(question: String, history: List<RagTurn>, passages: List<RagEvidence>, compact: Boolean = false, effort: AuEffort = AuEffort.BALANCED): RagPrompt {
+    fun build(question: String, history: List<RagTurn>, passages: List<RagEvidence>, compact: Boolean = false, effort: AuEffort = AuEffort.BALANCED, retrievalLimit: Int = effort.sourceLimit): RagPrompt {
         AuChatInputLimits.requireQuestion(question)
-        val limit = if (compact) minOf(effort.sourceLimit, 5) else effort.sourceLimit
+        val requested = retrievalLimit.coerceIn(1, 8)
+        val limit = if (compact) minOf(requested, 5) else requested
         val candidates = passages.filter { it.text.isNotBlank() }.take(limit)
         require(candidates.isNotEmpty()) { "No supporting document text was retrieved." }
         val budget = if (limit > 5) 16_500 else 12_500
