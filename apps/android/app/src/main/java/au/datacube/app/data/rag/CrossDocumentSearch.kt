@@ -123,7 +123,7 @@ class CrossDocumentSearch(
         if (rankedVectors.isEmpty()) return@withContext keyword
         val selected = if (mode == AuRetrievalMode.VECTOR) rankedVectors.take(limit) else {
             fun evidence(hit: CrossDocumentEvidence) = RagEvidence(hit.text, hit.page, hit.documentId, hit.documentName)
-            val fused = GroundedRagPlanner.fuse(keyword.map(::evidence), rankedVectors.take(limit * 2).map(::evidence), limit)
+            val fused = GroundedRagPlanner.fuse(keyword.map(::evidence), rankedVectors.take(limit * 2).map(::evidence), limit, query)
             fused.mapIndexedNotNull { i, item ->
                 val id = item.documentId ?: return@mapIndexedNotNull null
                 CrossDocumentEvidence(id, item.documentName ?: id, item.page, item.text, limit - i)
