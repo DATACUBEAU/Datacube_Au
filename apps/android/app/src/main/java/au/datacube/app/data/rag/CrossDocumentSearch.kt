@@ -41,7 +41,8 @@ class CrossDocumentSearch(
         val result = mutableListOf<CrossDocumentEvidence>()
         val tokens = query.lowercase(Locale.ROOT).split(Regex("""[^\p{L}\p{N}]+"""))
             .filter { it.length >= 2 && it !in STOP_WORDS }.distinct()
-        if (tokens.isEmpty()) return@withContext emptyList()
+        val mode = appContext?.let { AuRuntimePreferences(it).retrievalMode() } ?: AuRetrievalMode.KEYWORD
+        if (tokens.isEmpty() && mode == AuRetrievalMode.KEYWORD) return@withContext emptyList()
 
         val persistent = appContext?.let { LocalPassageIndex(it) }
         try {
@@ -99,7 +100,36 @@ class CrossDocumentSearch(
                 )
             }
         }
-        rankEvidence(result, limit, tokens)
+        val keyword = rankEvidence(result, limit, tokens)
+        val context = appContext
+        if (mode == AuRetrievalMode.KEYWORD || context == null) return@withContext keyword
+        val semantic = LocalSemanticSearch(context)
+        val vector = try {
+            if (!semantic.supported() || documents.none { semantic.hasIndexed(it.id) }) null
+            else LocalEmbeddingRuntime.embed(context, query.take(6_000))
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        if (vector == null) return@withContext keyword
+        val vectorHits = mutableListOf<Pair<CrossDocumentEvidence, Double>>()
+        for (document in documents) {
+            currentCoroutineContext().ensureActive()
+            val hits = try {
+                semantic.search(document.id, query, maxResults = limit, preparedQuery = vector)
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+            hits.forEach { hit ->
+                vectorHits += CrossDocumentEvidence(document.id, document.name, hit.page, hit.text, 0) to hit.score
+            }
+        }
+        val rankedVectors = vectorHits.sortedByDescending { it.second }.map { it.first }
+        if (rankedVectors.isEmpty()) return@withContext keyword
+        val selected = if (mode == AuRetrievalMode.VECTOR) rankedVectors.take(limit) else {
+            fun evidence(hit: CrossDocumentEvidence) = RagEvidence(hit.text, hit.page, hit.documentId, hit.documentName)
+            val fused = GroundedRagPlanner.fuse(keyword.map(::evidence), rankedVectors.take(limit * 2).map(::evidence), limit)
+            fused.mapIndexedNotNull { i, item ->
+                val id = item.documentId ?: return@mapIndexedNotNull null
+                CrossDocumentEvidence(id, item.documentName ?: id, item.page, item.text, limit - i)
+            }
+        }
+        selected
 
         } finally {
             persistent?.close()
