@@ -18,6 +18,7 @@ internal fun AuRuntimeSettingsDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember(context) { AuRuntimePreferences(context) }
     val recommended = remember { prefs.recommended() }
+    val autoDefault = remember { prefs.initialEffort() }
     var settings by remember { mutableStateOf(prefs.read()) }
     val manual = !settings.automatic
     val aboveRecommended = manual && (settings.chunks > recommended.sourceLimit ||
@@ -28,7 +29,7 @@ internal fun AuRuntimeSettingsDialog(onDismiss: () -> Unit) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(Modifier.weight(1f)) {
                     Text("Automatic device tuning")
-                    Text("Recommended: ${recommended.label}", style = MaterialTheme.typography.bodySmall)
+                    Text("Automatic starts at ${autoDefault.label}; device ceiling: ${recommended.label}", style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(checked = settings.automatic, onCheckedChange = { settings = settings.copy(automatic = it) })
             }
@@ -43,8 +44,8 @@ internal fun AuRuntimeSettingsDialog(onDismiss: () -> Unit) {
                         label = { Text(when (mode) { AuRetrievalMode.HYBRID -> "Hybrid"; AuRetrievalMode.KEYWORD -> "BM25"; AuRetrievalMode.VECTOR -> "Vector" }) })
                 }
             }
-            Text("Maximum passages: ${if (manual) settings.chunks else recommended.sourceLimit}")
-            Slider(value = (if (manual) settings.chunks else recommended.sourceLimit).toFloat(),
+            Text("Maximum passages: ${if (manual) settings.chunks else autoDefault.sourceLimit}")
+            Slider(value = (if (manual) settings.chunks else autoDefault.sourceLimit).toFloat(),
                 onValueChange = { settings = settings.copy(chunks = it.roundToInt()) },
                 valueRange = 1f..8f, steps = 6, enabled = manual)
             HorizontalDivider()
@@ -56,8 +57,8 @@ internal fun AuRuntimeSettingsDialog(onDismiss: () -> Unit) {
             Text("Top-K: ${if (manual) settings.topK else 20}")
             Slider(value = (if (manual) settings.topK else 20).toFloat(), onValueChange = { settings = settings.copy(topK = it.roundToInt()) },
                 valueRange = 1f..64f, enabled = manual)
-            Text("Chat output ceiling: ${if (manual) settings.outputCap else recommended.outputTokens} tokens")
-            Slider(value = (if (manual) settings.outputCap else recommended.outputTokens).toFloat(),
+            Text("Chat output ceiling: ${if (manual) settings.outputCap else autoDefault.outputTokens} tokens")
+            Slider(value = (if (manual) settings.outputCap else autoDefault.outputTokens).toFloat(),
                 onValueChange = { settings = settings.copy(outputCap = (it / 128).roundToInt() * 128) },
                 valueRange = 256f..3072f, steps = 21, enabled = manual)
             Text("The current question and chat effort may use less than this ceiling. Study generation retains its own limits.",
