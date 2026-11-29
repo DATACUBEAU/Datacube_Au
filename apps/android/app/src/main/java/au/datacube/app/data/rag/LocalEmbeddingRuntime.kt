@@ -67,19 +67,40 @@ object LocalEmbeddingRuntime {
                     cacheDir = context.cacheDir.absolutePath
                 ))
                 candidate.initialize()
+                try {
+                    val first = compute(candidate, "A textbook explains concepts and definitions.")
+                    val repeated = compute(candidate, "A textbook explains concepts and definitions.")
+                    val different = compute(candidate, "Ocean tides follow gravitational forces.")
+                    check(first.size == repeated.size && first.size == different.size &&
+                        DenseVectorCodec.cosine(first, repeated) >= .99 && DenseVectorCodec.cosine(first, different) < .99999) {
+                        "Search model failed the real-vector activation health check."
+                    }
+                } catch (failure: Exception) {
+                    runCatching { candidate.close() }
+                    throw failure
+                }
                 active = candidate
                 activePath = model.absolutePath
                 activeBytes = model.length()
                 activeModified = model.lastModified()
             }
-            val vector = checkNotNull(active).computeEmbedding(
-                listOf(InputData.Text(text)), EmbeddingOptions(normalize = true)
-            ).embedding.copyOf()
-            require(vector.size in 128..4096 && vector.all { it.isFinite() }) {
-                "Embedding output is invalid."
-            }
-            vector
+            compute(checkNotNull(active), text)
         }
+    }
+
+    /** Explicit diagnostic uses the same verified production path as retrieval. */
+    suspend fun healthCheck(context: Context): Int =
+        embed(context, "Document search runtime health check.").size
+
+    private fun compute(engine: EmbeddingEngine, text: String): FloatArray {
+        val vector = engine.computeEmbedding(
+            listOf(InputData.Text(text)), EmbeddingOptions(normalize = true)
+        ).embedding.copyOf()
+        require(vector.size in 128..4096 && vector.all { it.isFinite() } &&
+            vector.sumOf { it.toDouble() * it.toDouble() } > 1e-8) {
+            "Embedding output is invalid or empty."
+        }
+        return vector
     }
 
     private suspend fun sha256(file: File): String {
