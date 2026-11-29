@@ -399,7 +399,10 @@ fun DiscsScreen(
                             events += if (searchDocuments)
                                 "AU generated a document-grounded response"
                             else "AU generated a general-knowledge response"
-                            val completedAnswer = raw.finish()
+                            val draft = raw.finish()
+                            val completedAnswer = if (searchDocuments) au.datacube.app.data.rag.AuConditionalReview.review(
+                                context, followUp.query, draft, input, matches.size, requestEffort,
+                                report = { event -> session.searchingStage = event; events += event }) else draft
                             turns[answerIndex] = turns[answerIndex].copy(
                                 answer = completedAnswer,
                                 generating = false,
