@@ -1,7 +1,6 @@
 package au.datacube.app.data.rag
 
 import java.util.Locale
-import kotlinx.coroutines.CancellationException
 
 /** Policy only: side effects remain with the existing authorized app controllers. */
 internal object AuIntelligenceRouter {
@@ -41,13 +40,19 @@ internal object AuIntelligenceRouter {
         val ranked = mutableListOf<List<T>>()
         for ((index, query) in plan.queries.withIndex()) {
             if (index > 0) report("Searching related part ${index + 1} of ${plan.queries.size}")
-            ranked += search(query)
+            ranked.add(search(query))
         }
-        if (ranked.all { it.isEmpty() }) {
-            val retry = terms(original).take(8).joinToString(" ")
-            if (retry.isNotBlank() && retry != original.trim()) {
-                report("No passages found · retrying with focused terms")
-                ranked += search(retry)
+        val missing = ranked.indexOfFirst { it.isEmpty() }
+        val retryTarget = when {
+            ranked.all { it.isEmpty() } -> original
+            plan.route == Route.MULTI_HOP && missing > 0 -> plan.queries[missing]
+            else -> null
+        }
+        if (retryTarget != null) {
+            val retry = terms(retryTarget).take(8).joinToString(" ")
+            if (retry.isNotBlank() && plan.queries.none { it.trim().equals(retry, ignoreCase = true) }) {
+                report("Some evidence missing · retrying with focused terms")
+                ranked.add(search(retry))
             }
         }
         // Reserve a result from each successful search before filling remaining slots.
