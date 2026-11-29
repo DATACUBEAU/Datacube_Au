@@ -54,7 +54,11 @@ class LocalSemanticSearch(private val context: Context) {
     fun observeIndex(documentId: String): Flow<List<WorkInfo>> =
         work.getWorkInfosForUniqueWorkFlow(workName(documentId))
 
-    suspend fun search(documentId: String, query: String, maxResults: Int = 4): List<SemanticSearchHit> =
+    internal suspend fun hasIndexed(documentId: String): Boolean = withContext(Dispatchers.IO) {
+        supported() && database.semanticChunks().sourceHash(documentId, LocalEmbeddingRuntime.INDEX_ID) != null
+    }
+
+    suspend fun search(documentId: String, query: String, maxResults: Int = 4, preparedQuery: FloatArray? = null): List<SemanticSearchHit> =
         withContext(Dispatchers.IO) {
             if (!supported() || query.isBlank()) return@withContext emptyList()
             // Do not load/run the embedding model when this document has no vector index.
@@ -73,7 +77,7 @@ class LocalSemanticSearch(private val context: Context) {
                 }
             }
             if (indexedHash != digest.digest().joinToString("") { "%02x".format(it) }) return@withContext emptyList()
-            val queryVector = LocalEmbeddingRuntime.embed(app, query.take(6_000))
+            val queryVector = preparedQuery ?: LocalEmbeddingRuntime.embed(app, query.take(6_000))
             val count = maxResults.coerceIn(1, 12)
             val best = PriorityQueue<SemanticSearchHit>(compareBy { it.score })
             var after = -1
