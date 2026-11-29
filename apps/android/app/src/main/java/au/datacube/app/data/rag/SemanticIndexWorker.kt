@@ -24,7 +24,7 @@ class SemanticIndexWorker(context: Context, params: WorkerParameters) : Coroutin
             return@withContext Result.failure(workDataOf(KEY_ERROR to "Download the EmbeddingGemma 2 search model."))
         val db = DataCubeDatabase.get(applicationContext)
         val dao = db.semanticChunks()
-        val model = LocalEmbeddingRuntime.MODEL_ID
+        val model = LocalEmbeddingRuntime.INDEX_ID
         val staging = "$model:staging"
         val notifications = LocalNotificationService(applicationContext)
         val index = LocalPassageIndex(applicationContext)
