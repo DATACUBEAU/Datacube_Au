@@ -3,9 +3,11 @@ package au.datacube.app.data.rag
 import android.content.Context
 import android.os.Build
 import au.datacube.app.models.VerifiedModelDownloads
-import com.google.mediapipe.tasks.core.BaseOptions
-import com.google.mediapipe.tasks.retrieval.universalembedder.UniversalEmbedder
-import com.google.mediapipe.tasks.retrieval.universalembedder.UniversalEmbedderOptions
+import com.google.ai.edge.litertlm.Backend
+import com.google.ai.edge.litertlm.EmbeddingEngine
+import com.google.ai.edge.litertlm.EmbeddingEngineConfig
+import com.google.ai.edge.litertlm.EmbeddingOptions
+import com.google.ai.edge.litertlm.InputData
 import java.io.File
 import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
@@ -22,8 +24,12 @@ import kotlinx.coroutines.withContext
 object LocalEmbeddingRuntime {
     const val MODEL_ID = "embeddinggemma-2-270m"
     private val mutex = LocalComputeGate.mutex
-    private var active: UniversalEmbedder? = null
+    // Runtime version is part of the vector namespace; never mix previous vectors.
+    const val INDEX_ID = "$MODEL_ID:litert-text-v1"
+    private var active: EmbeddingEngine? = null
     private var activePath: String? = null
+    private var activeBytes = -1L
+    private var activeModified = -1L
 
     fun available(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
@@ -44,7 +50,8 @@ object LocalEmbeddingRuntime {
             val artifact = requireNotNull(VerifiedModelDownloads.find(MODEL_ID))
             val model = File(context.filesDir, "models/installed/$MODEL_ID/${artifact.fileName}")
             check(model.isFile) { "Download the EmbeddingGemma 2 search model first." }
-            if (activePath != model.absolutePath || active == null) {
+            if (activePath != model.absolutePath || activeBytes != model.length() ||
+                activeModified != model.lastModified() || active == null) {
                 active?.close()
                 active = null
                 // Check the full publisher digest when loading, even if files were imported manually.
@@ -52,17 +59,22 @@ object LocalEmbeddingRuntime {
                 check(actual == artifact.sha256) {
                     "Search model failed publisher checksum verification. Re-download it."
                 }
-                val options = UniversalEmbedderOptions.builder()
-                    .setBaseOptions(
-                        BaseOptions.builder().setModelAssetPath(model.absolutePath).build()
-                    )
-                    .setL2Normalize(true)
-                    .build()
-                active = UniversalEmbedder.createFromOptions(context.applicationContext, options)
+                val candidate = EmbeddingEngine(EmbeddingEngineConfig(
+                    modelPath = model.absolutePath,
+                    backend = Backend.CPU(),
+                    visionBackend = null,
+                    audioBackend = null,
+                    cacheDir = context.cacheDir.absolutePath
+                ))
+                candidate.initialize()
+                active = candidate
                 activePath = model.absolutePath
+                activeBytes = model.length()
+                activeModified = model.lastModified()
             }
-            val vector = checkNotNull(active).embedText(text).embeddings().firstOrNull()
-                ?.floatEmbedding()?.copyOf() ?: error("Embedding model returned no vector.")
+            val vector = checkNotNull(active).computeEmbedding(
+                listOf(InputData.Text(text)), EmbeddingOptions(normalize = true)
+            ).embedding.copyOf()
             require(vector.size in 128..4096 && vector.all { it.isFinite() }) {
                 "Embedding output is invalid."
             }
@@ -90,5 +102,7 @@ object LocalEmbeddingRuntime {
         active?.close()
         active = null
         activePath = null
+        activeBytes = -1L
+        activeModified = -1L
     }
 }
