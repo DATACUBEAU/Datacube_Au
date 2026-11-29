@@ -30,6 +30,7 @@ object LocalEmbeddingRuntime {
     private var activePath: String? = null
     private var activeBytes = -1L
     private var activeModified = -1L
+    private var healthVerifiedStamp: String? = null
 
     fun available(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
@@ -67,13 +68,17 @@ object LocalEmbeddingRuntime {
                     cacheDir = context.cacheDir.absolutePath
                 ))
                 candidate.initialize()
+                val stamp = model.absolutePath + ":" + model.length() + ":" + model.lastModified() + ":" + actual
                 try {
+                    if (healthVerifiedStamp != stamp) {
                     val first = compute(candidate, "A textbook explains concepts and definitions.")
                     val repeated = compute(candidate, "A textbook explains concepts and definitions.")
                     val different = compute(candidate, "Ocean tides follow gravitational forces.")
                     check(first.size == repeated.size && first.size == different.size &&
                         DenseVectorCodec.cosine(first, repeated) >= .99 && DenseVectorCodec.cosine(first, different) < .99999) {
                         "Search model failed the real-vector activation health check."
+                    }
+                    healthVerifiedStamp = stamp
                     }
                 } catch (failure: Exception) {
                     runCatching { candidate.close() }
