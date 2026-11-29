@@ -39,10 +39,10 @@ internal object AuContextBudget {
     fun reduce(question: String, text: String, tokens: Int, chars: Int): String {
         val body = text.trim()
         if (body.length <= chars && estimate(body) <= tokens) return body
-        if (body.contains('|') || body.contains('\n') || body.contains('='))
+        if (body.contains('|') || body.contains('='))
             return clip(body, tokens, chars) // keep the prefix/header of structured content intact
         val terms = AuIntelligenceRouter.terms(question)
-        val sentences = Regex("""[^.!?]+(?:[.!?]+|$)""").findAll(body).toList()
+        val sentences = Regex("""[^.!?\n]+(?:[.!?]+|$|(?=\n))""").findAll(body).toList()
         val best = sentences.maxByOrNull { sentence ->
             AuIntelligenceRouter.terms(sentence.value).count { it in terms }
         }
