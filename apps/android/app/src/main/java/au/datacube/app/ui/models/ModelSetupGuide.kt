@@ -29,14 +29,15 @@ internal object ModelSetupGuide {
     const val FIND_MODELS = "Find best models"
     const val COMMUNITY_URL = "https://chat.whatsapp.com/DpSUsodSKvi4xcF1lpwdbN"
     data class Readiness(val chat: Boolean,val search: Boolean,val searchSupported: Boolean) {
-        val needsSetup get() = !chat || (searchSupported && !search)
+        val searchRequired get() = searchSupported && !search
+        val needsSetup get() = !chat || searchRequired
     }
     fun readiness(context:Context) = Readiness(LocalGenerativeEngine.installed(context),
         LocalEmbeddingRuntime.available(context),android.os.Build.VERSION.SDK_INT >= 28)
     fun missingText(state:Readiness):String = when {
-        !state.chat && state.searchSupported && !state.search -> "Download a chat model for explanations and a search model to find related passages."
+        !state.chat && state.searchSupported && !state.search -> "Install the required search model to index new documents. A chat model is also recommended for explanations."
         !state.chat -> "Download a chat model to ask questions and create study notes."
-        state.searchSupported && !state.search -> "Download the search model for semantic document search."
+        state.searchSupported && !state.search -> "Install the required search model before importing new documents."
         else -> "Your models are ready."
     }
     fun openCommunity(context:Context):Boolean = runCatching {
@@ -67,7 +68,7 @@ internal fun ModelSetupTour(onDismiss:()->Unit,onOpenModels:()->Unit) {
                             1 -> {
                                 Text("Tap Find best models to check your phone's memory and available storage. No personal files are scanned.")
                                 GuideStep("1","Chat","Explains, reasons and creates notes.")
-                                GuideStep("2","Search","Finds related document passages.")
+                                GuideStep("2","Search (required for imports)","Creates a persistent semantic index so AU can retrieve related passages.")
                                 GuideStep("3","Voice (optional)","Natural read-aloud and podcasts.")
                                 GuideStep("4","Choose a backup folder","Select Documents or an SD card. Then tap Download on each recommended model.")
                                 Text("Review the download sizes. Choose Wi-Fi or mobile data before confirming.",
@@ -119,13 +120,13 @@ private fun GuideStep(number:String,title:String,detail:String) {
 @Composable
 internal fun MissingModelPrompt(state:ModelSetupGuide.Readiness,onDismiss:()->Unit,
                                 onOpenModels:()->Unit,onImportAnyway:()->Unit) {
-    DataCubeDialog(onDismissRequest=onDismiss,title={Text("Set up AU first?")},
+    DataCubeDialog(onDismissRequest=onDismiss,title={Text(if (state.searchRequired) "Search model required" else "Set up AU first?")},
         text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
             Text(ModelSetupGuide.missingText(state))
-            Text("You can still import and read documents without AI. Return here when your models are ready.",style=MaterialTheme.typography.bodySmall)
+            Text(if (state.searchRequired) "Download the search model in Models. Existing documents remain available; keyword search is still a recovery path." else "You can import and read documents without a chat model.",style=MaterialTheme.typography.bodySmall)
         }},
         confirmButton={Button(onClick=onOpenModels){Text(ModelSetupGuide.OPEN_MODELS)}},
-        dismissButton={TextButton(onClick=onImportAnyway){Text("Import anyway")}})
+        dismissButton={if (state.searchRequired) TextButton(onClick=onDismiss){Text("Cancel")} else TextButton(onClick=onImportAnyway){Text("Import anyway")}})
 }
 
 @Composable
