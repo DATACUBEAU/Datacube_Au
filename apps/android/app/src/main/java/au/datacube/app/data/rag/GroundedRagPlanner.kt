@@ -63,13 +63,19 @@ object GroundedRagPlanner {
             (budget - fixed).coerceAtLeast(0))
         val recent = AuConversationContext.select(question, history, if (compact) minOf(effort.historyLimit, 3) else effort.historyLimit)
         val historyBudget = (budget - fixed - evidenceReserve - 100).coerceAtLeast(0)
+        val tokenBudget = AuContextBudget.inputTokens(effort, compact)
+        val fixedTokens = AuContextBudget.estimate(prefix + evidenceHeading + headers.joinToString("") + rules)
+        val historyTokenBudget = minOf(512, ((tokenBudget - fixedTokens) / 4 - 32).coerceAtLeast(0))
+        var historyTokens = 0
         val selected = mutableListOf<RagTurn>()
         var historyChars = 0
         for (turn in recent.asReversed()) {
             val clipped = RagTurn(AuChatInputLimits.boundedExcerpt(turn.question, if (compact || effort == AuEffort.FAST) 180 else 240),
                 AuChatInputLimits.boundedExcerpt(turn.answer, if (compact || effort == AuEffort.FAST) 240 else 360))
             val cost = clipped.question.length + clipped.answer.length + 48
-            if (historyChars + cost > historyBudget) break
+            val tokenCost = AuContextBudget.estimate(clipped.question + " " + clipped.answer) + 16
+            if (historyChars + cost > historyBudget || historyTokens + tokenCost > historyTokenBudget) break
+            historyTokens += tokenCost
             selected.add(0, clipped)
             historyChars += cost
         }
@@ -85,7 +91,6 @@ object GroundedRagPlanner {
         }
         val perPassage = minOf(maxPassageChars, (budget - fixed - context.length) / candidates.size)
         require(perPassage >= 128) { "Question and evidence exceed the local context budget. Split the question." }
-        val tokenBudget = AuContextBudget.inputTokens(effort, compact)
         val baseTokens = AuContextBudget.estimate(prefix + context + evidenceHeading + headers.joinToString("") + rules)
         val perTokens = ((tokenBudget - baseTokens) / candidates.size).coerceAtLeast(0)
         require(perTokens >= 32) { "Question and evidence exceed the estimated local token budget. Split the question." }
