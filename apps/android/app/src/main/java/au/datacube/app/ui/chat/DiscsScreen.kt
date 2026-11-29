@@ -326,8 +326,15 @@ fun DiscsScreen(
                         followUp.query + " " + previousGrounded.question.take(350)
                     else followUp.query
                     session.searchingStage = if (searchDocuments) "Searching your documents" else "Preparing a reply"
+                    val intelligence = au.datacube.app.data.rag.AuIntelligenceRouter.plan(
+                        followUp.query, retrievalQuestion, searchDocuments, effort = requestEffort)
                     val sourceResults = if (searchDocuments) {
-                        CrossDocumentSearch(context).search(library, retrievalQuestion, limit = retrievalLimit)
+                        val searcher = CrossDocumentSearch(context)
+                        events += if (intelligence.queries.size > 1) "Planned ${intelligence.queries.size} focused searches" else "Selected a single retrieval"
+                        au.datacube.app.data.rag.AuIntelligenceRouter.retrieve(intelligence, retrievalLimit,
+                            search = { query -> searcher.search(library, query, limit = retrievalLimit) },
+                            key = { Triple(it.documentId, it.page, it.text) },
+                            report = { event -> session.searchingStage = event; events += event })
                     } else emptyList()
                     if (searchDocuments) {
                         events += "Searched extracted text across ${library.size} document(s)"
@@ -384,7 +391,8 @@ fun DiscsScreen(
                         try {
                             LocalGenerativeEngine.generate(context, input + personalization.contextFor(question, requestEffort), allowGeneral = !searchDocuments,
                                 generalOnly = !searchDocuments, effort = generationEffort, question = followUp.query,
-                                visualRequested = au.datacube.app.data.rag.AuTeachingPolicy.plan(followUp.query).visual == au.datacube.app.data.rag.AuTeachingPolicy.Visual.REQUESTED) { text ->
+                                visualRequested = intelligence.visual,
+                                onStage = { event -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { session.searchingStage = event; events += event } }) { text ->
                                 raw.append(text)
                             }
                             events += if (searchDocuments)
