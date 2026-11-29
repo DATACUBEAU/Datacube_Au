@@ -49,9 +49,20 @@ class DataCubeViewModel(app: Application) : AndroidViewModel(app) {
             emptyList()
         )
 
+    private fun requireSearchModelForImport() {
+        val app = getApplication<Application>()
+        // Preserve basic document reading for legacy Android devices which cannot
+        // initialize the semantic runtime. Supported devices require the model.
+        check(android.os.Build.VERSION.SDK_INT < 28 ||
+            au.datacube.app.data.rag.LocalEmbeddingRuntime.available(app)) {
+            "Install the required search model in Models before importing documents."
+        }
+    }
+
     fun import(uri: Uri, name: String, done: (Result<Unit>) -> Unit) {
         viewModelScope.launch {
             try {
+                requireSearchModelForImport()
                 val imported = repository.import(
                     uri,
                     getApplication<Application>().contentResolver,
@@ -79,6 +90,7 @@ class DataCubeViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             var importedCount = 0
             try {
+                requireSearchModelForImport()
                 val resolver = getApplication<Application>().contentResolver
                 for (uri in uris) {
                     val displayName = withContext(Dispatchers.IO) {
@@ -171,6 +183,7 @@ class DataCubeViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             var importedCount = 0
             try {
+                requireSearchModelForImport()
                 // Copy and enqueue sequentially: large batches never fan out dozens
                 // of simultaneous file streams or database writes on the UI thread.
                 for (uri in uris) {
