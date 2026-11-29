@@ -111,7 +111,7 @@ class LocalSemanticSearch(private val context: Context) {
         // Conservative initial threshold; tune with labelled retrieval benchmarks.
         // Similarity is not evidence verification or a probability of correctness.
         internal fun acceptScore(score: Double): Boolean = score.isFinite() && score >= 0.65 && score <= 1.0
-        private const val RUNTIME_TAG = "au-semantic-litert-text-v1"
+        private const val RUNTIME_TAG = "au-semantic-litert-text-v2-structured"
         private fun workName(documentId: String): String = "datacube-semantic-index-$documentId"
     }
 }
