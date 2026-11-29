@@ -25,7 +25,7 @@ object LocalEmbeddingRuntime {
     const val MODEL_ID = "embeddinggemma-2-270m"
     private val mutex = LocalComputeGate.mutex
     // Runtime version is part of the vector namespace; never mix previous vectors.
-    const val INDEX_ID = "$MODEL_ID:litert-text-v1"
+    const val INDEX_ID = "$MODEL_ID:litert-text-v2-structured"
     private var active: EmbeddingEngine? = null
     private var activePath: String? = null
     private var activeBytes = -1L
