@@ -546,7 +546,7 @@ fun DocumentChatWorkspace(
                                         messages.add(ChatMessage(cleanPrompt, emptyList(), false, answer = reply, steps = events.toList()))
                                         return@launch
                                     }
-                                    if (DocumentChatIntent.isGreeting(cleanPrompt)) {
+                                    if (au.datacube.app.data.rag.AuIntelligenceRouter.documentGreeting(cleanPrompt)) {
                                         events += "Identified a conversational greeting"
                                         val answerIndex = messages.size
                                         messages.add(ChatMessage(
