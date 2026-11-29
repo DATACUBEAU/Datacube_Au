@@ -509,6 +509,9 @@ fun DocumentChatWorkspace(
         }
                         if (llmInstalled && cleanPrompt.isNotEmpty() && !textPreview.isNullOrBlank() && !session.searching && (alreadyAdded || userTurns < ConversationWindow.MAX_USER_TURNS)) {
                             val requestEffort = effort.forDevice(context)
+                            val runtimePrefs = au.datacube.app.data.rag.AuRuntimePreferences(context)
+                            val retrievalLimit = runtimePrefs.retrievalLimit(requestEffort)
+                            val retrievalMode = runtimePrefs.retrievalMode()
                             if (!alreadyAdded) messages.add(ChatMessage(displayQuestion, emptyList(), true, audioPath = audioPath))
                             if (audioPath == null && !alreadyAdded) prompt = ""
                             session.searching = true
@@ -649,7 +652,7 @@ fun DocumentChatWorkspace(
                                                 try {
                                                     val source = ExtractedTextStore.fileFor(context.filesDir, documentId)
                                                     if (index.hasCurrent(documentId, source)) {
-                                                        index.search(documentId, plan.retrievalQuery, source, limit = requestEffort.sourceLimit)
+                                                        index.search(documentId, plan.retrievalQuery, source, limit = retrievalLimit)
                                                     } else null
                                                 } finally {
                                                     index.close()
@@ -662,33 +665,36 @@ fun DocumentChatWorkspace(
                                         events += if (indexedMatches != null)
                                             "Searched and ranked full-document passages"
                                         else "Ranked available preview excerpts using BM25"
-                                        val lexicalFastPath = indexedMatches != null &&
+                                        val lexicalFastPath = retrievalMode == au.datacube.app.data.rag.AuRetrievalMode.HYBRID && indexedMatches != null &&
                                             au.datacube.app.data.rag.AuInteractiveLatency.canUseLexicalOnly(
                                                 plan.retrievalQuery, requestEffort, keywordMatches.firstOrNull()?.text)
                                         if (lexicalFastPath) events += "Used exact-term keyword retrieval in Fast mode"
-                                        val vectorMatches = if (semanticSupported && !indexing && !lexicalFastPath) {
+                                        val vectorMatches = if (retrievalMode != au.datacube.app.data.rag.AuRetrievalMode.KEYWORD && semanticSupported && !indexing && !lexicalFastPath) {
                                             session.searchingStage = "Checking semantic matches"
-                                            events += "Queried the on-device vector index"
                                             try {
-                                                semanticSearch.search(documentId, plan.retrievalQuery, requestEffort.sourceLimit)
+                                                val hits = semanticSearch.search(documentId, plan.retrievalQuery, retrievalLimit)
+                                                events += "Semantic retrieval returned ${hits.size} passages"
+                                                hits
                                             } catch (cancelled: CancellationException) {
                                                 throw cancelled
                                             } catch (_: Exception) {
+                                                events += "Semantic retrieval unavailable; used keyword recovery"
                                                 emptyList()
                                             }
                                         } else emptyList()
                                         usedSemantic = vectorMatches.isNotEmpty()
                                         matches = GroundedRagPlanner.fuse(
-                                            keywordMatches.map { RagEvidence(it.text, it.page) },
+                                            (if (retrievalMode == au.datacube.app.data.rag.AuRetrievalMode.VECTOR && usedSemantic) emptyList() else keywordMatches).map { RagEvidence(it.text, it.page) },
                                             vectorMatches.map { RagEvidence(it.text, it.page) },
                                             limit = requestEffort.sourceLimit
                                         ).map { SourceSnippet(it.text, it.page) }
-                                        if (usedSemantic) events += "Combined keyword and vector results"
+                                        if (usedSemantic) events += if (retrievalMode == au.datacube.app.data.rag.AuRetrievalMode.VECTOR) "Selected vector results" else "Combined keyword and vector results"
+                                        else if (retrievalMode == au.datacube.app.data.rag.AuRetrievalMode.VECTOR) events += "No usable vector results; used keyword recovery"
                                     }
                                     if (collectionId != null && !plan.overview) {
                                         session.searchingStage = "Searching collection"
                                         val other = au.datacube.app.data.rag.CrossDocumentSearch(context).search(
-                                            collectionDocuments.filter { it.id != documentId }, plan.retrievalQuery, requestEffort.sourceLimit)
+                                            collectionDocuments.filter { it.id != documentId }, plan.retrievalQuery, retrievalLimit)
                                         val local = matches.map { it.copy(documentId = documentId, documentName = documentName) }
                                         val related = other.map { SourceSnippet(it.text,it.page,it.documentId,it.documentName) }
                                         // Interleave so neither the open file nor its collection peers crowd out all evidence.
@@ -697,7 +703,7 @@ fun DocumentChatWorkspace(
                                                 local.getOrNull(i)?.let { add(it) }
                                                 related.getOrNull(i)?.let { add(it) }
                                             }
-                                        }.distinctBy { Triple(it.documentId,it.page,it.text) }.take(requestEffort.sourceLimit)
+                                        }.distinctBy { Triple(it.documentId,it.page,it.text) }.take(retrievalLimit)
                                         events += "Searched readable documents in this collection"
                                     } else {
                                         matches = matches.map { it.copy(documentId = documentId, documentName = documentName) }
@@ -750,7 +756,7 @@ fun DocumentChatWorkspace(
                                             plan.contextualQuestion ?: cleanPrompt, previous,
                                             matches.map { RagEvidence(it.text, it.page,it.documentId,it.documentName) },
                                             compact = AuConversationContext.compactModel(ActiveLocalChatModel(context).selected()),
-                                            effort = requestEffort
+                                            effort = requestEffort, retrievalLimit = retrievalLimit
                                         )
                                         events += "Built context from ${grounded.evidence.size} source passages"
                                         matches = grounded.evidence.map { SourceSnippet(it.text, it.page,it.documentId,it.documentName) }
