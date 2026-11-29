@@ -12,7 +12,9 @@ internal data class AuRuntimeSettings(
     val chunks: Int = 5,
     val temperature: Float = .35f,
     val topK: Int = 20,
-    val outputCap: Int = 1536
+    val outputCap: Int = 1536,
+    val nativeTools: Boolean = false,
+    val reviewAnswers: Boolean = true
 ) {
     fun bounded() = copy(
         chunks = chunks.coerceIn(1, 8),
@@ -43,7 +45,9 @@ internal class AuRuntimePreferences(context: Context) {
         chunks = prefs.getInt("chunks", 5),
         temperature = prefs.getFloat("temperature", .35f),
         topK = prefs.getInt("top_k", 20),
-        outputCap = prefs.getInt("output_cap", 1536)
+        outputCap = prefs.getInt("output_cap", 1536),
+        nativeTools = prefs.getBoolean("native_tools", false),
+        reviewAnswers = prefs.getBoolean("review_answers", true)
     ).bounded()
 
     fun save(value: AuRuntimeSettings) {
@@ -51,7 +55,8 @@ internal class AuRuntimePreferences(context: Context) {
         prefs.edit().putBoolean("automatic", s.automatic)
             .putString("retrieval", s.retrieval.name).putInt("chunks", s.chunks)
             .putFloat("temperature", s.temperature).putInt("top_k", s.topK)
-            .putInt("output_cap", s.outputCap).apply()
+            .putInt("output_cap", s.outputCap).putBoolean("native_tools", s.nativeTools)
+            .putBoolean("review_answers", s.reviewAnswers).apply()
     }
     fun reset() = prefs.edit().clear().apply()
 
