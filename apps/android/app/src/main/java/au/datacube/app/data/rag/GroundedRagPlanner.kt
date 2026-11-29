@@ -13,9 +13,11 @@ object GroundedRagPlanner {
     private fun key(item: RagEvidence) =
         Triple(item.documentId, item.page, item.text.trim().replace(whitespace, " ").lowercase(Locale.ROOT))
 
-    fun fuse(keyword: List<RagEvidence>, semantic: List<RagEvidence>, limit: Int = 4): List<RagEvidence> {
+    fun fuse(keyword: List<RagEvidence>, semantic: List<RagEvidence>, limit: Int = 4, query: String = ""): List<RagEvidence> {
         val scores = linkedMapOf<Triple<String?, Int?, String>, Pair<RagEvidence, Double>>()
-        listOf(keyword, semantic).forEach { ranked ->
+        val exact = Regex("""\b(?:table|row|column|equation|formula|value|total|percentage|code|syntax)\b|\d""", RegexOption.IGNORE_CASE).containsMatchIn(query)
+        val keywordWeight = if (query.isBlank()) .5 else if (exact) .60 else .35
+        listOf(keyword to keywordWeight, semantic to (1.0 - keywordWeight)).forEach { (ranked, weight) ->
             // A passage can contribute at most one vote per retrieval method.
             // Keep the page in the identity so identical text on distinct pages
             // does not silently erase citation provenance.
@@ -23,7 +25,7 @@ object GroundedRagPlanner {
             unique.forEachIndexed { index, item ->
                 val identity = key(item)
                 val old = scores[identity]
-                scores[identity] = (old?.first ?: item) to ((old?.second ?: 0.0) + 1.0 / (60 + index + 1))
+                scores[identity] = (old?.first ?: item) to ((old?.second ?: 0.0) + weight / (60 + index + 1))
             }
         }
         return scores.values.sortedByDescending { it.second }
@@ -83,7 +85,12 @@ object GroundedRagPlanner {
         }
         val perPassage = minOf(maxPassageChars, (budget - fixed - context.length) / candidates.size)
         require(perPassage >= 128) { "Question and evidence exceed the local context budget. Split the question." }
-        val usable = candidates.map { it.copy(text = AuChatInputLimits.boundedExcerpt(it.text.trim(), perPassage)) }
+        val tokenBudget = AuContextBudget.inputTokens(effort, compact)
+        val baseTokens = AuContextBudget.estimate(prefix + context + evidenceHeading + headers.joinToString("") + rules)
+        val perTokens = ((tokenBudget - baseTokens) / candidates.size).coerceAtLeast(0)
+        require(perTokens >= 32) { "Question and evidence exceed the estimated local token budget. Split the question." }
+        val usable = candidates.map { it.copy(text = AuContextBudget.reduce(question, it.text, perTokens, perPassage)) }
+        require(usable.all { it.text.isNotBlank() }) { "No readable evidence fits the local context budget." }
         val prompt = buildString {
             append(prefix)
             append(context)
@@ -95,7 +102,7 @@ object GroundedRagPlanner {
             }
             append(rules)
         }
-        check(prompt.length <= budget) { "Document context exceeds its prompt budget." }
+        check(prompt.length <= budget && AuContextBudget.estimate(prompt) <= tokenBudget) { "Document context exceeds its estimated prompt budget." }
         return RagPrompt(prompt, usable)
     }
 }
