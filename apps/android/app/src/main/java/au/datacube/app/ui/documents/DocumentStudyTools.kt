@@ -782,8 +782,10 @@ fun DocumentChatWorkspace(
                                                   onStage = { event -> withContext(Dispatchers.Main) { session.searchingStage = event; events += event } }) { part ->
                                                 generated.append(part)
                                             }
-                                            val completed = generated.finish()
-                                            // Never replace text the user has already read with a second ungrounded generation.
+                                            val draft = generated.finish()
+                                            val completed = au.datacube.app.data.rag.AuConditionalReview.review(
+                                                context, followUp.query, draft, grounded.value, grounded.evidence.size, requestEffort,
+                                                report = { event -> session.searchingStage = event; events += event })
                                             if (completed.startsWith("I could not verify that in the available document passages", ignoreCase = true)) {
                                                 events += "Available evidence did not establish the answer"
                                             } else events += "AU generated an answer using the selected evidence"
