@@ -98,10 +98,13 @@ class LocalPassageIndex(context: Context) :
             var page: Int? = null
             var ordinal = 0
             var overlapPrefix = 0
+            var sectionHeading = ""
 
             fun publish(text: String) {
-                val cleaned = text.trim()
-                if (cleaned.isBlank()) return
+                val body = text.trim()
+                val cleaned = if (sectionHeading.isNotBlank() && !body.startsWith(sectionHeading))
+                    "$sectionHeading\n$body" else body
+                if (body.isBlank()) return
                 check(ordinal < MAX_PASSAGES) {
                     "This document exceeds the local search-index passage limit."
                 }
@@ -120,10 +123,9 @@ class LocalPassageIndex(context: Context) :
             }
 
             fun flush(finishPage: Boolean) {
-                while (buffer.length >= TARGET_CHARS) {
-                    var end = TARGET_CHARS
-                    val space = buffer.lastIndexOf(' ', TARGET_CHARS)
-                    if (space > TARGET_CHARS / 2) end = space
+                val target = (TARGET_CHARS - sectionHeading.length - 1).coerceAtLeast(600)
+                while (buffer.length >= target) {
+                    val end = AuTextbookBoundaries.end(buffer.toString(), target)
                     publish(buffer.substring(0, end))
                     buffer.delete(0, (end - OVERLAP_CHARS).coerceAtLeast(1))
                     overlapPrefix = minOf(OVERLAP_CHARS, buffer.length)
@@ -143,10 +145,18 @@ class LocalPassageIndex(context: Context) :
                 if (found != null) {
                     flush(true)
                     page = found.groupValues[1].toIntOrNull()
+                    sectionHeading = ""
                     return
                 }
-                if (text.isBlank()) return
-                if (buffer.isNotEmpty()) buffer.append(' ')
+                if (text.isBlank()) {
+                    if (buffer.isNotEmpty() && !buffer.endsWith("\n\n")) buffer.append("\n\n")
+                    return
+                }
+                if (AuTextbookBoundaries.isHeading(text)) {
+                    flush(true)
+                    sectionHeading = text.take(120)
+                }
+                if (buffer.isNotEmpty() && !buffer.endsWith("\n")) buffer.append('\n')
                 buffer.append(text.replace(whitespace, " "))
                 flush(false)
             }
@@ -339,7 +349,7 @@ class LocalPassageIndex(context: Context) :
 
     companion object {
         private const val DB_NAME = "datacube-passages.db"
-        private const val INDEX_VERSION = 2
+        private const val INDEX_VERSION = 3
         private const val TARGET_CHARS = 800
         private const val OVERLAP_CHARS = 120
         private const val MAX_PASSAGES = 400_000
