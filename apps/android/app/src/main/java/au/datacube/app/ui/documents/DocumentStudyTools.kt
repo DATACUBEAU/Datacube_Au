@@ -740,7 +740,6 @@ fun DocumentChatWorkspace(
                                                     followUp.query,
                                                 allowGeneral = true, generalOnly = true, effort = requestEffort, question = followUp.query,
                                                  visualRequested = au.datacube.app.data.rag.AuTeachingPolicy.plan(followUp.query).visual == au.datacube.app.data.rag.AuTeachingPolicy.Visual.REQUESTED,
-                                                 sourceEvidence = grounded.evidence,
                                                  onStage = { event -> withContext(Dispatchers.Main) { session.searchingStage = event; events += event } }) { part ->
                                                 raw.append(part)
                                             }
@@ -778,7 +777,9 @@ fun DocumentChatWorkspace(
                                         try {
                                             session.searchingStage = "AU is thinking"
                                             LocalGenerativeEngine.generate(context, grounded.value + personalization?.contextFor(cleanPrompt, requestEffort).orEmpty(), effort = requestEffort, question = followUp.query,
-                                                 visualRequested = au.datacube.app.data.rag.AuTeachingPolicy.plan(followUp.query).visual == au.datacube.app.data.rag.AuTeachingPolicy.Visual.REQUESTED) { part ->
+                                                 visualRequested = au.datacube.app.data.rag.AuTeachingPolicy.plan(followUp.query).visual == au.datacube.app.data.rag.AuTeachingPolicy.Visual.REQUESTED,
+                                                  sourceEvidence = grounded.evidence,
+                                                  onStage = { event -> withContext(Dispatchers.Main) { session.searchingStage = event; events += event } }) { part ->
                                                 generated.append(part)
                                             }
                                             val completed = generated.finish()
