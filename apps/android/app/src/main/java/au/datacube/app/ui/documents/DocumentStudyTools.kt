@@ -740,6 +740,7 @@ fun DocumentChatWorkspace(
                                                     followUp.query,
                                                 allowGeneral = true, generalOnly = true, effort = requestEffort, question = followUp.query,
                                                  visualRequested = au.datacube.app.data.rag.AuTeachingPolicy.plan(followUp.query).visual == au.datacube.app.data.rag.AuTeachingPolicy.Visual.REQUESTED,
+                                                 sourceEvidence = grounded.evidence,
                                                  onStage = { event -> withContext(Dispatchers.Main) { session.searchingStage = event; events += event } }) { part ->
                                                 raw.append(part)
                                             }
