@@ -125,7 +125,7 @@ class LocalPassageIndex(context: Context) :
                 insert.bindString(4, cleaned)
                 insert.executeInsert()
                 val path = hierarchy.value()
-                if (path.isNotBlank()) db.execSQL("INSERT INTO passage_structure(documentId, ordinal, sectionPath) VALUES (?, ?, ?)", arrayOf(documentId, ordinal, path))
+                if (path.isNotBlank()) db.execSQL("INSERT INTO passage_structure(documentId, ordinal, sectionPath) VALUES (?, ?, ?)", arrayOf<Any>(documentId, ordinal, path))
                 ordinal += 1
                 if (ordinal % 100 == 0) {
                     indexingContext.ensureActive()
