@@ -305,7 +305,7 @@ fun DiscsScreen(
                     turns.add(ChatMessage(question,emptyList(),false,answer=it))
                     return@launch
                 }
-                val intent = GistRequestRouter.classify(followUp.query)
+                val intent = au.datacube.app.data.rag.AuIntelligenceRouter.libraryIntent(followUp.query)
                 if (intent == GistIntent.LIBRARY_COUNT || intent == GistIntent.LIBRARY_LIST) {
                     events += "Checked local document library"
                     turns.add(ChatMessage(question, emptyList(), false,
@@ -319,9 +319,8 @@ fun DiscsScreen(
                         ?.takeIf { it.matches.isNotEmpty() }
                     val groundedFollowUp = previousGrounded != null &&
                         (followUp.contextual || DocumentQueryInterpreter.isReferentialFollowUp(question))
-                    val searchDocuments = if (collectionId != null) {
-                        !ScopedChatRouting.isSocialGreeting(question)
-                    } else intent == GistIntent.DOCUMENT_SEARCH || groundedFollowUp
+                    val searchDocuments = au.datacube.app.data.rag.AuIntelligenceRouter.shouldSearchLibrary(
+                        question, intent, collectionId != null, groundedFollowUp)
                     val retrievalQuestion = if (groundedFollowUp && previousGrounded != null)
                         followUp.query + " " + previousGrounded.question.take(350)
                     else followUp.query
