@@ -51,6 +51,20 @@ internal fun AuRuntimeSettingsDialog(onDismiss: () -> Unit) {
             HorizontalDivider()
             Text("Generation parameters")
             Text("Accelerator: CPU (stable)")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f)) {
+                    Text("Conditional answer review")
+                    Text("Check suspicious citations for complex Deep/Maximum requests.", style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(checked = settings.reviewAnswers, onCheckedChange = { settings = settings.copy(reviewAnswers = it) })
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f)) {
+                    Text("Native evidence tools (experimental)")
+                    Text("Gemma 4 · Deep/Maximum only. May increase latency.", style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(checked = settings.nativeTools, onCheckedChange = { settings = settings.copy(nativeTools = it) })
+            }
             Text("Temperature: " + String.format(java.util.Locale.ROOT, "%.2f", if (manual) settings.temperature else .35f))
             Slider(value = if (manual) settings.temperature else .35f, onValueChange = { settings = settings.copy(temperature = it) },
                 valueRange = .05f..1.2f, enabled = manual)
