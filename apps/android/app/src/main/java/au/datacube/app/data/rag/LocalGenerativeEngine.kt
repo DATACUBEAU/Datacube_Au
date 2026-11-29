@@ -242,6 +242,9 @@ object LocalGenerativeEngine {
                 AuVisualPlan.optionalInstruction(question) else null
             val answerPlan = if (studyTask) null else AuAnswerPlan.build(question, effectiveEffort, modelId,
                 lowRam, useVisual || optionalVisual != null, image != null)
+            val runtime = AuRuntimePreferences(context).read()
+            val manual = !studyTask && !runtime.automatic
+            val constrained = memory.lowMemory || manager?.isLowRamDevice == true || memory.availMem < 1024L * 1024 * 1024
             val thinkingBudget = answerPlan?.thinkingTokens
             onStage("Preparing model context")
             val conversation = checkNotNull(engine).createConversation(
@@ -292,8 +295,10 @@ object LocalGenerativeEngine {
                                 " " + AuVisualPlan.instruction(question, selection) else optionalVisual?.let { " " + it }.orEmpty()) +
                             (if (!studyTask) " " + effectiveEffort.instruction + " " + answerPlan?.instruction.orEmpty() else "")
                     ),
-                    samplerConfig = SamplerConfig(topK = 20, topP = 0.9, temperature = 0.35),
-                    maxOutputToken = if (studyTask) studyOutputTokens?.coerceIn(128, 3072) else answerPlan?.outputTokens,
+                    samplerConfig = SamplerConfig(topK = if (manual) runtime.topK else 20, topP = 0.9,
+                        temperature = if (manual) runtime.temperature.toDouble() else 0.35),
+                    maxOutputToken = if (studyTask) studyOutputTokens?.coerceIn(128, 3072)
+                        else runtime.outputLimit(answerPlan?.outputTokens, effectiveEffort.outputTokens, constrained),
                     thinkingConfig = if (studyTask) ThinkingConfig(enableThinking = false, thinkingTokenBudget = 0)
                         else thinkingBudget?.let { ThinkingConfig(enableThinking = it > 0, thinkingTokenBudget = it) }
                 )
