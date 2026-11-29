@@ -21,6 +21,8 @@ internal data class AuRuntimeSettings(
         outputCap = outputCap.coerceIn(256, 3072)
     )
 
+    fun retrievalMode(): AuRetrievalMode = if (automatic) AuRetrievalMode.HYBRID else retrieval
+
     fun retrievalLimit(effort: AuEffort, criticallyConstrained: Boolean): Int =
         if (automatic) effort.sourceLimit
         else if (criticallyConstrained) minOf(chunks, 3) else chunks
@@ -61,4 +63,5 @@ internal class AuRuntimePreferences(context: Context) {
         return manager.isLowRamDevice || m.lowMemory || m.availMem < 1024L * 1024 * 1024
     }
     fun retrievalLimit(effort: AuEffort): Int = read().retrievalLimit(effort, constrained())
+    fun retrievalMode(): AuRetrievalMode = read().retrievalMode()
 }
