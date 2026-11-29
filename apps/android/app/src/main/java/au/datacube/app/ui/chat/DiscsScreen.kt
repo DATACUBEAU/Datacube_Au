@@ -392,6 +392,7 @@ fun DiscsScreen(
                             LocalGenerativeEngine.generate(context, input + personalization.contextFor(question, requestEffort), allowGeneral = !searchDocuments,
                                 generalOnly = !searchDocuments, effort = generationEffort, question = followUp.query,
                                 visualRequested = intelligence.visual,
+                                sourceEvidence = matches.map { au.datacube.app.data.rag.RagEvidence(it.text,it.page,it.documentId,it.documentName) },
                                 onStage = { event -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { session.searchingStage = event; events += event } }) { text ->
                                 raw.append(text)
                             }
