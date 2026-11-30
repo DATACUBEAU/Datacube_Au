@@ -1,4 +1,8 @@
 export const PWA_CACHE_EXCLUDED_PREFIXES = [
+  '/api',
+  '/auth',
+  '/mobile-auth',
+  '/login',
   '/conex',
   '/dashboard',
   '/api/account',
