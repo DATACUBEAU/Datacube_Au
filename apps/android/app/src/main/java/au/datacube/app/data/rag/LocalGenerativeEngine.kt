@@ -85,7 +85,6 @@ object LocalGenerativeEngine {
                 canonical.isFile && canonical.length() in 16044L..1_500_000L
             ) { "Voice note is missing or not a supported private WAV recording." }
             LocalComputeGate.admit(interactive = true) {
-                LocalComputeGate.prepare(context, LocalComputeGate.Engine.CHAT)
                 val selectedId = requireNotNull(ActiveLocalChatModel(context).selected()) {
                     "Select a Gemma 4 model to understand a voice note."
                 }
@@ -96,6 +95,8 @@ object LocalGenerativeEngine {
                 val source = File(context.filesDir,
                     "models/installed/$selectedId/${artifact.fileName}")
                 check(source.isFile) { "Restore the selected Gemma 4 model in Models." }
+                LocalComputeGate.prepare(context, LocalComputeGate.Engine.CHAT,
+                    engine != null && matchesLoadedFile(source) && loadedWithAudio, source.length())
                 val memory = ActivityManager.MemoryInfo().also {
                     (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.getMemoryInfo(it)
                 }
@@ -187,7 +188,6 @@ object LocalGenerativeEngine {
             val priorPriority = android.os.Process.getThreadPriority(android.os.Process.myTid())
             try {
             runCatching { android.os.Process.setThreadPriority(if (studyTask) android.os.Process.THREAD_PRIORITY_BACKGROUND else android.os.Process.THREAD_PRIORITY_DEFAULT) }
-            LocalComputeGate.prepare(context, LocalComputeGate.Engine.CHAT)
             val acquiredAt = android.os.SystemClock.elapsedRealtime()
             val modelId = requireNotNull(ActiveLocalChatModel(context).selected()) {
                 "Download and select a compatible chat model in Models."
@@ -201,10 +201,10 @@ object LocalGenerativeEngine {
             val memory = ActivityManager.MemoryInfo().also { manager?.getMemoryInfo(it) }
             val lowRam = manager?.isLowRamDevice == true || (memory.totalMem in 1L..(6L * 1024 * 1024 * 1024)) ||
                 (memory.availMem in 1L..(1024L * 1024 * 1024))
-            check(!memory.lowMemory) { "Device memory is critically low. Close other apps or select a smaller local model before retrying." }
             val runtime = AuRuntimePreferences(context).read()
             val requestedWindow = runtime.explicitContextWindow(groundedPrompt, effort, image != null, studyTask || reviewTask || runtime.nativeTools || visualRequested || AuVisualPlan.select(question).template != null || AuVisualPlan.select(question).simulation != null)
             val coldLoad = loadedContextWindow != requestedWindow || !matchesLoadedFile(file) || engine == null || (image != null && !loadedWithVision)
+            LocalComputeGate.prepare(context, LocalComputeGate.Engine.CHAT, !coldLoad, file.length())
             if (coldLoad) {
                 onStage("Verifying installed model integrity")
                 engine?.close()
