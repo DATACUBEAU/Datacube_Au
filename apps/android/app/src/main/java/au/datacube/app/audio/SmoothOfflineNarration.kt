@@ -33,7 +33,7 @@ object SmoothOfflineNarration {
         warmEngine?.let { if (warmPackage == enginePackage) return it }
         closeWarmEngine()
         val ready = CompletableDeferred<Boolean>()
-        val tts = withContext(Dispatchers.Main.immediate) {
+        val tts = withContext(Dispatchers.IO) {
             if (enginePackage == null) TextToSpeech(context.applicationContext) { status ->
                 ready.complete(status == TextToSpeech.SUCCESS)
             } else TextToSpeech(context.applicationContext, { status ->
@@ -46,7 +46,7 @@ object SmoothOfflineNarration {
             warmPackage = enginePackage
             return tts
         } catch (failure: Throwable) {
-            withContext(NonCancellable + Dispatchers.Main.immediate) { tts.shutdown() }
+            withContext(NonCancellable + Dispatchers.IO) { tts.shutdown() }
             if (failure is TimeoutCancellationException) {
                 throw IllegalStateException("Android offline speech initialization timed out.", failure)
             }
@@ -58,7 +58,7 @@ object SmoothOfflineNarration {
         val old = warmEngine
         warmEngine = null
         warmPackage = null
-        withContext(NonCancellable + Dispatchers.Main.immediate) { old?.shutdown() }
+        withContext(NonCancellable + Dispatchers.IO) { old?.shutdown() }
     }
 
     /** Preconnect only, never synthesize or play unrequested speech. */
@@ -87,7 +87,8 @@ object SmoothOfflineNarration {
         onStage: suspend (String) -> Unit,
         distinguishSpeakers: Boolean = false,
         enginePackage: String? = null,
-        renderDirectory: java.io.File? = null
+        renderDirectory: java.io.File? = null,
+        onRendered: suspend (java.io.File, Int) -> Unit = { _, _ -> }
     ) = mutex.withLock {
         require(turns.isNotEmpty()) { "Create an audio conversation first." }
         val app = context.applicationContext
@@ -104,6 +105,7 @@ object SmoothOfflineNarration {
         val session = UUID.randomUUID().toString()
         fun id(index: Int) = "$session-$index"
         var failed = false
+        var renderedBytes = 0L
         try {
             val offline = tts.voices.orEmpty()
                 .filter { !it.isNetworkConnectionRequired }
@@ -173,9 +175,11 @@ object SmoothOfflineNarration {
                     val destination = java.io.File(renderDirectory, "part-$index.wav")
                     withContext(Dispatchers.IO) {
                         check(destination.length() > 44L) { "Android voice did not produce playable audio." }
-                        check(renderDirectory.listFiles().orEmpty().sumOf { it.length() } <= 128L * 1024 * 1024)
+                        renderedBytes += destination.length()
+                        check(renderedBytes <= 128L * 1024 * 1024)
                     }
                     if (index + 1 < spoken.size) queue(index + 1)
+                    onRendered(destination, entry.first)
                 }
             }
         } catch (timeout: TimeoutCancellationException) {
@@ -187,7 +191,7 @@ object SmoothOfflineNarration {
             failed = true
             throw failure
         } finally {
-            withContext(NonCancellable + Dispatchers.Main.immediate) {
+            withContext(NonCancellable + Dispatchers.IO) {
                 tts.stop()
                 pending.clear()
                 if (active === tts) active = null

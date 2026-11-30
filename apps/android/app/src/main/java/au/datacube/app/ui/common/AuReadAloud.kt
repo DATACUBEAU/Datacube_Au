@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.Role
 import au.datacube.app.audio.SpeechWaveform
+import au.datacube.app.audio.ProgressiveAndroidSpeech
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -75,11 +76,16 @@ internal class AuReadAloudState(private val context: Context, private val scope:
     val fraction: Float get() = if (directMode) directIndex.toFloat() / directCount.coerceAtLeast(1)
         else if (durationMs > 0) positionMs.toFloat() / durationMs else 0f
     val canSeek: Boolean get() = directMode || (durationMs > 0 && (streaming || (!preparing && parts.isNotEmpty())))
+    fun seekPosition(targetMs: Long) {
+        val target = targetMs.coerceIn(0L,durationMs)
+        if (streaming) { pendingSeek.set(target); positionMs = target }
+        else seekTo(target)
+    }
     fun seekFraction(value: Float) {
         val fraction = value.coerceIn(0f, 1f)
         if (!directMode) {
             val target = (durationMs * fraction).toLong()
-            if (streaming) pendingSeek.set(target) else seekTo(target)
+            if (streaming) { pendingSeek.set(target); positionMs = target } else seekTo(target)
             return
         }
         val resume = playing || job?.isActive == true
@@ -167,9 +173,40 @@ internal class AuReadAloudState(private val context: Context, private val scope:
             return
         }
         if (system) {
-            directTurns = au.datacube.app.audio.NeuralTextSegmenter.split(plain, maxChunk = 220, maxText = 12_000)
+            val target = File(context.cacheDir, "au-read-aloud/" + UUID.randomUUID().toString())
+            directory = target
+            preparing = true
+            stage = "Preparing Android audio"
+            val token = ++revision
+            val turns = au.datacube.app.audio.NeuralTextSegmenter.split(plain, maxChunk = 320, maxText = 12_000)
                 .map { au.datacube.app.audio.PodcastTurn(au.datacube.app.audio.PodcastSpeaker.GUIDE, it) }
-            startDirect()
+            // Android synthesizes at the selected rate; cached playback must not apply it twice.
+            playbackSpeed = 1f
+            job = AuAudioPlayback.launch(context, "Reading response aloud", onFinished = { finish(token) }) {
+                try {
+                    val ready = ProgressiveAndroidSpeech.play(context, turns, preference.speed, target,
+                        isPaused = { streamPaused },
+                        takeSeekMs = { pendingSeek.getAndSet(-1L).takeIf { it >= 0L } },
+                        onProgress = { position, duration ->
+                            if (token == revision) {
+                                positionMs = position; durationMs = duration
+                                if (duration > 0L) { streaming = true; preparing = false }
+                            }
+                        },
+                        onWaveform = { if (token == revision) waveform = it },
+                        onStage = { if (token == revision) stage = it },
+                        onStarted = { if (token == revision) playing = !streamPaused })
+                    if (token == revision) {
+                        parts = ready.map { PreparedSpeechPart(it.file, it.durationMs) }
+                        durationMs = parts.sumOf { it.durationMs }
+                        positionMs = durationMs
+                        streaming = false
+                    }
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (failure: Exception) {
+                    if (token == revision) error = failure.message ?: "Android offline voice could not prepare audio."
+                }
+            }
             return
         }
         val target = File(context.cacheDir, "au-read-aloud/" + UUID.randomUUID().toString())
@@ -199,7 +236,8 @@ internal class AuReadAloudState(private val context: Context, private val scope:
                     onStarted = { withContext(Dispatchers.Main.immediate) {
                         if (token == revision) { streaming = true; preparing = false; playing = !streamPaused }
                     } },
-                    isPaused = { streamPaused }, takeSeekMs = { pendingSeek.getAndSet(-1L).takeIf { it >= 0L } })
+                    isPaused = { streamPaused }, takeSeekMs = { pendingSeek.getAndSet(-1L).takeIf { it >= 0L } },
+                    onWaveform = { levels -> withContext(Dispatchers.Main.immediate) { if (token == revision) waveform = levels } })
                 val files = listOf(output)
                 val ready = withContext(Dispatchers.IO) {
                     check(files.isNotEmpty() && files.sumOf { it.length() } <= 128L * 1024 * 1024)
@@ -412,12 +450,12 @@ internal fun rememberAuReadAloud(key: String): AuReadAloudState {
 internal fun AuReadAloudAction(speech: AuReadAloudState, id: Int, answer: String) {
     val context = LocalContext.current
     var choosing by remember(id, answer) { mutableStateOf(false) }
-    var selected by remember(id, answer) { mutableStateOf("kokoro") }
+    var selected by remember(id, answer) { mutableStateOf("android") }
     IconButton(onClick = {
         if (speech.active == id && speech.canToggle) speech.toggle()
         else if (speech.active == id && speech.preparing) speech.stop()
         else if (OfflineNarrationPreferences(context).readAloudEngine == "ask" && speech.neuralAvailable) {
-            selected = "kokoro"; choosing = true
+            selected = "android"; choosing = true
         } else speech.playPreferred(id, answer)
     }) {
         Icon(if (speech.active == id && speech.playing) Icons.Outlined.Pause else Icons.Outlined.VolumeUp,
@@ -429,7 +467,7 @@ internal fun AuReadAloudAction(speech: AuReadAloudState, id: Int, answer: String
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     listOf(Triple("kokoro", "Kokoro", "Natural local AI voice · prepares audio first"),
-                        Triple("android", "Android", "Speak immediately using installed voice")).forEach { (engine, label, description) ->
+                        Triple("android", "Android", "Fast offline voice · streams real audio as it is prepared")).forEach { (engine, label, description) ->
                         Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
                             color = if (selected == engine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                             contentColor = if (selected == engine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant) {
@@ -462,40 +500,18 @@ private fun timeLabel(ms: Long): String {
 internal fun AuReadAloudBar(speech: AuReadAloudState) {
     AnimatedVisibility(visible = speech.active != null) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            var scrub by remember(speech.active) { mutableStateOf<Float?>(null) }
-            val fraction = (scrub ?: speech.fraction).coerceIn(0f, 1f)
-            val accent = MaterialTheme.colorScheme.primary
-            val unplayed = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .32f)
-            val levels = speech.waveform
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = speech::toggle, enabled = speech.canToggle,
                     modifier = Modifier.size(44.dp)) {
                     Icon(if (speech.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
                         contentDescription = if (speech.playing) "Pause read aloud" else "Resume read aloud",
-                        tint = if (speech.canToggle) accent else unplayed,
-                        modifier = Modifier.size(20.dp))
+                        modifier = Modifier.size(22.dp))
                 }
-                Box(Modifier.weight(1f).height(44.dp), contentAlignment = Alignment.Center) {
-                Canvas(Modifier.fillMaxWidth().height(24.dp).padding(horizontal = 10.dp)) {
-                    // Real PCM levels when available. Otherwise a uniform timeline,
-                    // never invented speech amplitudes.
-                    val count = if (levels.isEmpty()) 64 else levels.size
-                    val spacing = size.width / count
-                    repeat(count) { index ->
-                        val level = levels.getOrNull(index) ?: .48f
-                        val x = (index + .5f) * spacing
-                        val h = size.height * level.coerceIn(.10f, 1f)
-                        drawLine(if (index.toFloat() / count < fraction) accent else unplayed,
-                            Offset(x, center.y - h / 2), Offset(x, center.y + h / 2),
-                            strokeWidth = (spacing * .45f).coerceAtLeast(1f), cap = StrokeCap.Round)
-                    }
+                key(speech.active) {
+                    AuSpeechWaveform(speech.waveform, speech.positionMs, speech.durationMs,
+                        enabled = speech.canSeek, modifier = Modifier.weight(1f),
+                        onSeek = speech::seekPosition)
                 }
-                if (speech.canSeek) Slider(value = fraction, onValueChange = { scrub = it },
-                    onValueChangeFinished = { scrub?.let(speech::seekFraction); scrub = null },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = SliderDefaults.colors(thumbColor = Color.Transparent,
-                        activeTrackColor = Color.Transparent, inactiveTrackColor = Color.Transparent))
-            }
             }
             if (speech.preparing || speech.streaming) Text(speech.stage,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)

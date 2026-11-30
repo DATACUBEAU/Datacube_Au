@@ -11,147 +11,130 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.work.WorkInfo
 import au.datacube.app.BuildConfig
 import au.datacube.app.updates.AndroidUpdateManager
 import au.datacube.app.updates.AndroidUpdateRelease
+import au.datacube.app.updates.AndroidUpdateDownloads
 import au.datacube.app.updates.InstallStatus
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-/** Compact user-controlled update surface, not a modal overlay or silent installer. */
+/** WorkManager owns transfer lifetime; reopening this screen restores the saved request. */
 @Composable
 fun UpdateSettingsCard() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var release by remember { mutableStateOf<AndroidUpdateRelease?>(null) }
+    val downloads = remember(context) { AndroidUpdateDownloads(context) }
+    val workFlow = remember(downloads) { downloads.observe() }
+    val works by workFlow.collectAsState(initial = emptyList())
+    var release by remember { mutableStateOf(downloads.selected()) }
     var checking by remember { mutableStateOf(false) }
-    var downloading by remember { mutableStateOf(false) }
-    var percent by remember { mutableIntStateOf(0) }
+    var submitting by remember { mutableStateOf(false) }
+    var installing by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var needsPermission by remember { mutableStateOf(false) }
-    var complete by remember { mutableStateOf(false) }
+    val active = works.firstOrNull { !it.state.isFinished }
+    val downloading = active != null
+    val selected = downloads.selected()
+    val current = selected ?: release
+    val last = works.firstOrNull { it.state == WorkInfo.State.FAILED }
+    // A worker only succeeds after full checksum, version, package and signer verification.
+    val complete = current != null && !downloading &&
+        AndroidUpdateManager.existingDownload(context, current)
+    val percent = active?.progress?.getInt(AndroidUpdateDownloads.KEY_PERCENT, 0) ?: 0
+    val busy = checking || submitting || installing || downloading
 
     fun check() {
-        if (checking || downloading) return
+        if (busy) return
         checking = true
-        status = "Checking for a newer AU version"
         scope.launch {
             try {
-                val found = AndroidUpdateManager.check(context)
-                release = found
-                complete = false
-                needsPermission = false
-                status = if (found == null) "Your version is up to date."
-                    else "Version ${found.versionName} is ready to download."
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                status = error.message ?: "Update check failed. Try again."
-            } finally {
-                checking = false
-            }
+                withContext(Dispatchers.IO) { AndroidUpdateManager.cleanupInstalled(context) }
+                val saved = downloads.selected()
+                // Never replace a requested or downloaded APK with a network response.
+                if (saved != null) {
+                    release = saved
+                    status = ""
+                } else {
+                    release = AndroidUpdateManager.check(context)
+                    status = if (release == null) "Your version is up to date." else ""
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: Exception) { status = error.message ?: "Update check failed. Try again." }
+            finally { checking = false }
         }
     }
-
     LaunchedEffect(Unit) { check() }
 
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
+    Surface(color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shape = RoundedCornerShape(20.dp)
-    ) {
-        Column(
-            Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+        shape = RoundedCornerShape(20.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("App updates", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "Installed: " + BuildConfig.VERSION_NAME +
-                    " · Updates preserve your documents and app settings.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall
-            )
-            if (checking || downloading) {
-                if (downloading) {
-                    LinearProgressIndicator(
-                        progress = { percent / 100f },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text("$percent% downloaded", style = MaterialTheme.typography.labelSmall)
-                } else {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                }
+            Text("Installed: " + BuildConfig.VERSION_NAME + " · Updates preserve your documents and app settings.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            if (downloading) {
+                if (active?.state == WorkInfo.State.RUNNING && percent < 100) {
+                    LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
+                } else LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text(when {
+                    active?.state != WorkInfo.State.RUNNING -> "Queued · waiting for Android or internet"
+                    percent >= 100 -> "Verifying downloaded APK"
+                    else -> "$percent% downloaded · safe to leave this screen"
+                }, style = MaterialTheme.typography.labelSmall)
+            } else if (checking || submitting || installing) LinearProgressIndicator(Modifier.fillMaxWidth())
+            val detail = when {
+                status.isNotBlank() -> status
+                complete -> "Update downloaded. Install whenever you are ready."
+                downloading -> "Download continues independently of this screen."
+                selected != null && last != null -> last.outputData.getString(AndroidUpdateDownloads.KEY_ERROR)
+                    ?: "Download interrupted. Tap Download to retry."
+                current != null -> "Version ${current.versionName} is ready to download."
+                else -> ""
             }
-            if (status.isNotBlank()) {
-                Text(
-                    status,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            val current = release
+            if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (current != null) {
-                Text(
-                    "Full APK · " + (current.sizeBytes / (1024 * 1024)) + " MB",
-                    style = MaterialTheme.typography.labelSmall
-                )
-                Button(
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !checking && !downloading,
-                    onClick = {
-                        scope.launch {
-                            try {
-                                run {
-                                    downloading = true
-                                    percent = 0
-                                    status = "Downloading signed update"
-                                    AndroidUpdateManager.download(context, current) {
-                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { percent = it }
-                                    }
-                                }
-                                downloading = false
+                Text("Version ${current.versionName} · Full APK · " + (current.sizeBytes / (1024 * 1024)) + " MiB",
+                    style = MaterialTheme.typography.labelSmall)
+                Button(modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = {
+                    scope.launch {
+                        try {
+                            status = ""
+                            if (complete) {
+                                installing = true
                                 when (AndroidUpdateManager.launchInstaller(context, current)) {
-                                    InstallStatus.OPENED_INSTALLER -> {
-                                        status = "Approve the update in Android. Reopen AU when installation completes."
-                                        complete = true
-                                    }
+                                    InstallStatus.OPENED_INSTALLER -> status = "Approve installation in Android. The APK is retained until installation."
                                     InstallStatus.PERMISSION_REQUIRED -> {
                                         needsPermission = true
-                                        status = "Android requires your permission to install updates from AU."
+                                        status = "Android requires permission to install updates from AU."
                                     }
                                 }
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (error: Exception) {
-                                status = error.message ?: "The update could not be installed."
-                            } finally {
-                                downloading = false
+                            } else {
+                                submitting = true
+                                downloads.start(current)
+                                release = current
                             }
-                        }
+                        } catch (cancelled: CancellationException) { throw cancelled }
+                        catch (error: Exception) { status = error.message ?: "Update could not be started." }
+                        finally { submitting = false; installing = false }
                     }
-                ) {
-                    Icon(
-                        if (complete) Icons.Outlined.Update else Icons.Outlined.Download,
-                        contentDescription = null
-                    )
+                }) {
+                    Icon(if (complete) Icons.Outlined.Update else Icons.Outlined.Download, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text(if (complete || needsPermission) "Install verified update" else "Download and update")
+                    Text(if (complete) "Install verified update" else if (downloading) "Downloading…" else "Download update")
                 }
             }
-            if (needsPermission) {
-                OutlinedButton(
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { AndroidUpdateManager.openInstallPermissionSettings(context) }
-                ) {
-                    Text("Allow Android installation, then return")
-                }
+            if (needsPermission) OutlinedButton(modifier = Modifier.fillMaxWidth(),
+                onClick = { AndroidUpdateManager.openInstallPermissionSettings(context) }) {
+                Text("Allow Android installation, then return")
             }
-            Text("AU checks for updates automatically. Downloads and installation require your approval.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(
-                onClick = ::check,
-                enabled = !checking && !downloading,
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Check for updates") }
+            Text("Downloads continue in the background. Installation requires your approval.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onClick = ::check, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Check for updates") }
         }
     }
 }

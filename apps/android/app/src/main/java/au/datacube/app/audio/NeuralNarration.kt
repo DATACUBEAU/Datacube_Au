@@ -93,7 +93,11 @@ object NeuralNarration {
         onSpeaker: suspend (Int) -> Unit,
         onStage: suspend (String) -> Unit = {},
         cacheDirectory: File? = null,
-        isPaused: () -> Boolean = { false }
+        isPaused: () -> Boolean = { false },
+        onProgress: suspend (Long, Long) -> Unit = { _, _ -> },
+        onWaveform: suspend (List<Float>) -> Unit = {},
+        onStarted: suspend () -> Unit = {},
+        takeSeekMs: () -> Long? = { null }
     ) {
         require(turns.size in 1..PodcastDialogue.MAX_TURNS) { "Prepare a valid discussion first." }
         val parts = turns.flatMapIndexed { index, turn ->
@@ -105,18 +109,20 @@ object NeuralNarration {
             }
         }
         renderAndPlay(context, parts, speed, onSpeaker, onStage,
-            cacheDirectory = cacheDirectory, isPaused = isPaused)
+            cacheDirectory = cacheDirectory, isPaused = isPaused, onProgress = onProgress,
+            onWaveform = onWaveform, onStarted = onStarted, takeSeekMs = takeSeekMs)
     }
 
     /** Adaptive message playback also writes the finished WAV for subsequent seeks/replays. */
     suspend fun playAndCacheReadAloud(context: Context, text: String, voice: String, speed: Float,
         destination: File, onStage: suspend (String) -> Unit,
         onProgress: suspend (Long, Long) -> Unit, onStarted: suspend () -> Unit,
-        isPaused: () -> Boolean, takeSeekMs: () -> Long? = { null }) {
+        isPaused: () -> Boolean, takeSeekMs: () -> Long? = { null },
+        onWaveform: suspend (List<Float>) -> Unit = {}) {
         val parts = NeuralTextSegmenter.plan(text, maxChunk = 600, maxText = 12_000)
             .map { SpeechPart(it.text, voice, 0, it.pauseAfterMs) }
         renderAndPlay(context, parts, speed, {}, onStage, onProgress, destination,
-            playWhilePreparing = true, onStarted = onStarted, isPaused = isPaused, takeSeekMs = takeSeekMs)
+            playWhilePreparing = true, onStarted = onStarted, isPaused = isPaused, takeSeekMs = takeSeekMs, onWaveform = onWaveform)
     }
 
     private data class PublishedAudio(
@@ -140,7 +146,8 @@ object NeuralNarration {
         onStarted: suspend () -> Unit = {},
         isPaused: () -> Boolean = { false },
         cacheDirectory: File? = null,
-        takeSeekMs: () -> Long? = { null }
+        takeSeekMs: () -> Long? = { null },
+        onWaveform: suspend (List<Float>) -> Unit = {}
     ) = withContext(speechDispatcher) {
         require(installed(context)) { "Install Kokoro in Models to use neural voices." }
         require(parts.isNotEmpty() && parts.all { it.voice in presetVoices })
@@ -157,13 +164,13 @@ object NeuralNarration {
                 if (cached != null) {
                     published.set(cached)
                     onStage("Opening saved neural audio")
-                    consumeAudio(pcm, published, totalChars, speed, onSpeaker, onStage, onProgress, onStarted, isPaused, takeSeekMs)
+                    consumeAudio(pcm, published, totalChars, speed, onSpeaker, onStage, onProgress, onStarted, isPaused, takeSeekMs, onWaveform)
                     return@withLock
                 }
                 coroutineScope {
                     val consumer = if (shouldPlay) async(Dispatchers.IO) {
                         consumeAudio(pcm, published, totalChars, speed, onSpeaker, onStage,
-                            onProgress, onStarted, isPaused, takeSeekMs)
+                            onProgress, onStarted, isPaused, takeSeekMs, onWaveform)
                     } else null
                     var task: TextToSpeech? = null
                     suspend fun prepareAudio() {
@@ -375,7 +382,7 @@ object NeuralNarration {
         pcm: File, published: AtomicReference<PublishedAudio>, totalChars: Int, speed: Float,
         onSpeaker: suspend (Int) -> Unit, onStage: suspend (String) -> Unit,
         onProgress: suspend (Long, Long) -> Unit, onStarted: suspend () -> Unit, isPaused: () -> Boolean,
-        takeSeekMs: () -> Long?
+        takeSeekMs: () -> Long?, onWaveform: suspend (List<Float>) -> Unit
     ) {
         var snapshot = published.get()
         while (!AdaptiveSpeechBuffer.canStart(
@@ -411,6 +418,8 @@ object NeuralNarration {
             var submitted = 0L
             var speaker = -1
             var lastProgress = 0L
+            var lastWaveAt = 0L
+            var lastWaveSamples = -1L
             var lastStage = ""
             var lastHead = 0L
             var lastMovement = SystemClock.elapsedRealtime()
@@ -424,7 +433,11 @@ object NeuralNarration {
             suspend fun progress(force: Boolean = false) {
                 val now = SystemClock.elapsedRealtime()
                 val current = published.get()
-                val position = head().coerceAtMost(current.samples)
+                val position = head().coerceIn(0L,current.samples)
+                if (current.samples != lastWaveSamples && (force || now-lastWaveAt >= 1000L)) {
+                    onWaveform(SpeechWaveform.sampleRawPcm(pcm,current.samples))
+                    lastWaveAt = now; lastWaveSamples = current.samples
+                }
                 if (force || now - lastProgress >= 150L) {
                     onProgress(position * 1000 / rate, current.samples * 1000 / rate)
                     lastProgress = now
@@ -447,6 +460,7 @@ object NeuralNarration {
                 track.play()
                 onStarted()
                 stage("Playing neural audio")
+                progress(true)
                 while (true) {
                     currentCoroutineContext().ensureActive()
                     val current = published.get()
@@ -462,6 +476,7 @@ object NeuralNarration {
                         lastMovement = SystemClock.elapsedRealtime()
                         progress(true)
                     }
+                    progress()
                     val played = head()
                     if (current.complete && played >= current.samples) break
                     if (isPaused()) {
