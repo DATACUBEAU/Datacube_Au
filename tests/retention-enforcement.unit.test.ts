@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { collectAccountFiles, deleteOwnAccount, deletionBillingBlocked } from '../src/lib/server/account-deletion';
+import type { SupabaseClient } from '@supabase/supabase-js';
 
 let failed = 0;
 
@@ -20,6 +22,51 @@ async function run(name: string, fn: () => void | Promise<void>) {
 }
 
 async function main() {
+  await run('account deletion requires confirmed renewal cancellation', () => {
+    assert.equal(deletionBillingBlocked(null), false);
+    assert.equal(deletionBillingBlocked({status:'active'}), true);
+    assert.equal(deletionBillingBlocked({status:'non_renewing',cancel_at_period_end:true,paystack_subscription_code:'test'}), true);
+    assert.equal(deletionBillingBlocked({status:'non_renewing',cancel_at_period_end:true,paystack_subscription_code:'test',metadata:{gateway_cancel_mode:'remote_cancel'}}), false);
+    assert.equal(deletionBillingBlocked({status:'expired'}), false);
+  });
+
+  await run('account storage enumeration traverses nested folders and pages', async () => {
+    const paths = await collectAccountFiles(async (folder,offset) => {
+      if (folder === 'owner' && offset === 0) return Array.from({length:100},(_,i)=>({name:'file'+i,id:String(i)}));
+      if (folder === 'owner' && offset === 100) return [{name:'nested',id:null}];
+      if (folder === 'owner/nested' && offset === 0) return [{name:'final.pdf',id:'file'}];
+      return [];
+    },'owner');
+    assert.equal(paths.length,101);
+    assert.equal(paths[100],'owner/nested/final.pdf');
+    await assert.rejects(collectAccountFiles(async()=>{throw new Error('storage listing failed');},'owner'));
+  });
+
+  await run('account deletion preflights every owner field and never deletes auth on cleanup failure', async () => {
+    const operations: string[] = [];
+    const client = {
+      from(table: string) {
+        return {
+          select() { return {eq() { return {
+            maybeSingle:async()=>({data:null,error:null}),
+            in:()=>({limit:async()=>({data:[],error:null})}),
+            then:(resolve:(value:unknown)=>unknown)=>Promise.resolve(resolve({error:null,count:0})),
+          }; }}; },
+          delete() { return {eq:async()=>{operations.push(table);return {error:table==='au_documents'?new Error('cleanup failed'):null};}}; },
+        };
+      },
+      storage:{listBuckets:async()=>({data:[],error:null})},
+      auth:{admin:{
+        signOut:async()=>{operations.push('signout');return {error:null};},
+        deleteUser:async()=>{operations.push('auth-delete');return {error:null};},
+      }},
+    } as unknown as SupabaseClient;
+    await assert.rejects(deleteOwnAccount(client,'00000000-0000-4000-8000-000000000001','fixture'),/cleanup failed/);
+    assert.ok(operations.includes('au_documents'));
+    assert.ok(!operations.includes('auth-delete'));
+    assert.ok(!operations.includes('signout'));
+  });
+
   await run('cron retention route is server-secret protected and supports aggregate dry-run', () => {
     const route = readRepoFile('src', 'app', 'api', 'cron', 'retention', 'route.ts');
     assert.match(route, /RETENTION_CRON_SECRET/);
