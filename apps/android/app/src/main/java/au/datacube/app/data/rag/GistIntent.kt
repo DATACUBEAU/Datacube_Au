@@ -62,7 +62,9 @@ object GistPrompt {
         val fast = effort == AuEffort.FAST
         return buildString {
             appendLine("Answer directly from general knowledge without searching imported documents. No internet access.")
-            appendLine(AuTeachingPolicy.plan(question).instruction())
+            val teaching = AuTeachingPolicy.plan(question)
+            if (teaching.level != AuTeachingPolicy.Level.AUTO) appendLine(teaching.instruction())
+            appendLine("Answer the current user message, not an earlier request.")
             appendLine("Do not invent facts, citations or access to files.")
             val available = (10_000 - length - question.length - 100).coerceAtLeast(0)
             val rows = history.map { (user, answer) ->
