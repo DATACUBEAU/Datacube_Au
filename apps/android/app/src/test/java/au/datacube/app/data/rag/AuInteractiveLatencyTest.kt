@@ -12,10 +12,11 @@ class AuInteractiveLatencyTest {
         assertEquals(AuEffort.BALANCED, AuInteractiveLatency.generalEffort("Why does gravity affect time?", AuEffort.BALANCED))
     }
 
-    @Test fun fastLexicalPathRequiresAllTopicTermsAndFastMode() {
+    @Test fun lexicalPathRequiresAllTopicTermsAndOrdinaryEffort() {
         assertTrue(AuInteractiveLatency.canUseLexicalOnly("Define kinetic energy", AuEffort.FAST, "Kinetic energy is energy of motion."))
         assertFalse(AuInteractiveLatency.canUseLexicalOnly("Define kinetic energy", AuEffort.FAST, "Potential energy."))
-        assertFalse(AuInteractiveLatency.canUseLexicalOnly("Define kinetic energy", AuEffort.BALANCED, "Kinetic energy is energy of motion."))
+        assertTrue(AuInteractiveLatency.canUseLexicalOnly("Define kinetic energy", AuEffort.BALANCED, "Kinetic energy is energy of motion."))
+        assertFalse(AuInteractiveLatency.canUseLexicalOnly("Define kinetic energy", AuEffort.DEEP, "Kinetic energy is energy of motion."))
         assertFalse(AuInteractiveLatency.canUseLexicalOnly("Compare kinetic and potential energy", AuEffort.FAST, "Kinetic and potential energy"))
     }
 }
