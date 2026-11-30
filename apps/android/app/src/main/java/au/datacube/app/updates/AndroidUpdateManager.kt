@@ -116,7 +116,9 @@ object AndroidUpdateManager {
 
     fun existingDownload(context: Context, release: AndroidUpdateRelease): Boolean {
         val file = updateFile(context, release)
-        return file.isFile && file.length() == release.sizeBytes
+        val verified = context.getSharedPreferences("datacube_updates", Context.MODE_PRIVATE)
+            .getString("verified_apk", null)
+        return verified == "${release.versionCode}:${release.sha256}" && file.isFile && file.length() == release.sizeBytes
     }
 
     /** Full APK download starts only from an explicit user tap. */
@@ -134,6 +136,7 @@ object AndroidUpdateManager {
             if (destination.length() == release.sizeBytes && hashFile(destination) == release.sha256) {
                 try {
                     verifyPackage(context, destination, release.versionCode)
+                    markVerified(context, release)
                     onProgress(100)
                     return@withContext destination
                 } catch (cancelled: CancellationException) { throw cancelled }
@@ -203,7 +206,13 @@ object AndroidUpdateManager {
         check(partial.renameTo(destination)) { "Could not finalize the verified APK." }
         try { verifyPackage(context, destination, release.versionCode) }
         catch (failure: Exception) { destination.delete(); throw failure }
+        markVerified(context, release)
         destination
+    }
+
+    private fun markVerified(context: Context, release: AndroidUpdateRelease) {
+        check(context.getSharedPreferences("datacube_updates", Context.MODE_PRIVATE).edit()
+            .putString("verified_apk", "${release.versionCode}:${release.sha256}").commit()) { "Cannot save verified update state." }
     }
 
     internal fun validResumeRange(header: String?, offset: Long, size: Long): Boolean {
