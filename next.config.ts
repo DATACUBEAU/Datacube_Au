@@ -188,7 +188,8 @@ const apiPostFailurePlugin = {
   },
 };
 
-const matchNextDataRoute = ({ request, url }: { request: Request; url: URL }) => {
+const matchNextDataRoute = ({ request, url, sameOrigin }: WorkboxRouteContext) => {
+  if (!sameOrigin) return false;
   const requestUrl = typeof request.url === 'string' ? request.url.trim() : '';
   if (!requestUrl || !/^https?:/i.test(requestUrl)) return false;
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
@@ -487,6 +488,14 @@ const withPWA = withPWAInit({
         handler: 'StaleWhileRevalidate',
         options: {
           cacheName: PWA_RUNTIME_CACHE_NAMES['next-data'],
+          plugins: [{
+              cacheWillUpdate: async ({ response }: { response: Response }) => {
+                if (!response || response.status !== 200 || response.redirected) return null;
+                const control = response.headers.get('Cache-Control') || '';
+                const vary = response.headers.get('Vary') || '';
+                return /no-store|private/i.test(control) || /cookie|authorization|\*/i.test(vary) ? null : response;
+              },
+            }],
           expiration: {
             maxEntries: 256,
             maxAgeSeconds: 7 * 24 * 60 * 60,
@@ -500,6 +509,14 @@ const withPWA = withPWAInit({
         handler: 'NetworkFirst',
         options: {
           cacheName: PWA_RUNTIME_CACHE_NAMES['pages-rsc-prefetch'],
+          plugins: [{
+              cacheWillUpdate: async ({ response }: { response: Response }) => {
+                if (!response || response.status !== 200 || response.redirected) return null;
+                const control = response.headers.get('Cache-Control') || '';
+                const vary = response.headers.get('Vary') || '';
+                return /no-store|private/i.test(control) || /cookie|authorization|\*/i.test(vary) ? null : response;
+              },
+            }],
           networkTimeoutSeconds: 2,
           expiration: {
             maxEntries: 256,
@@ -513,6 +530,14 @@ const withPWA = withPWAInit({
         handler: 'NetworkFirst',
         options: {
           cacheName: PWA_RUNTIME_CACHE_NAMES['pages-rsc'],
+          plugins: [{
+              cacheWillUpdate: async ({ response }: { response: Response }) => {
+                if (!response || response.status !== 200 || response.redirected) return null;
+                const control = response.headers.get('Cache-Control') || '';
+                const vary = response.headers.get('Vary') || '';
+                return /no-store|private/i.test(control) || /cookie|authorization|\*/i.test(vary) ? null : response;
+              },
+            }],
           networkTimeoutSeconds: 2,
           expiration: {
             maxEntries: 256,
@@ -526,6 +551,14 @@ const withPWA = withPWAInit({
         handler: 'NetworkFirst',
         options: {
           cacheName: PWA_RUNTIME_CACHE_NAMES['pages'],
+          plugins: [{
+              cacheWillUpdate: async ({ response }: { response: Response }) => {
+                if (!response || response.status !== 200 || response.redirected) return null;
+                const control = response.headers.get('Cache-Control') || '';
+                const vary = response.headers.get('Vary') || '';
+                return /no-store|private/i.test(control) || /cookie|authorization|\*/i.test(vary) ? null : response;
+              },
+            }],
           networkTimeoutSeconds: 2,
           expiration: {
             maxEntries: 256,
