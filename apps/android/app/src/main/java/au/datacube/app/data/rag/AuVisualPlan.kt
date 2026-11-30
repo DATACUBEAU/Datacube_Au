@@ -81,7 +81,20 @@ internal object AuVisualPlan {
         if (!compatible) return Selection(requested)
         val simulation = AuSimulationKind.select(q)
         if (simulation != null) return Selection(requested, simulation = simulation)
-        return Selection(requested, template = AuScienceTemplate.select(q))
+        val template = AuScienceTemplate.select(q)
+        if (template != null) return Selection(requested, template = template)
+        if (requested != Kind.AUTO || AuTeachingPolicy.plan(q).visual != AuTeachingPolicy.Visual.REQUESTED)
+            return Selection(requested)
+        // Generic visual requests use one small schema, not the entire visual catalog.
+        // Numeric graphics still require actual data; never substitute invented values.
+        val chosen = when {
+            Regex("""\b(?:graph|chart|plot)\b""", RegexOption.IGNORE_CASE).containsMatchIn(q) ->
+                if (Regex("""\b(?:trend|time series|over time|function|equation)\b""", RegexOption.IGNORE_CASE).containsMatchIn(q)) Kind.PLOT else Kind.BAR
+            Regex("""\b(?:process|steps|stages|cycle|sequence|how .* works?)\b""", RegexOption.IGNORE_CASE).containsMatchIn(q) -> Kind.FLOW
+            Regex("""\b(?:structure|parts|types|classification|categories)\b""", RegexOption.IGNORE_CASE).containsMatchIn(q) -> Kind.TREE
+            else -> Kind.MAP
+        }
+        return Selection(chosen)
     }
 
     fun instruction(question: String?, selected: Selection = select(question)): String {
