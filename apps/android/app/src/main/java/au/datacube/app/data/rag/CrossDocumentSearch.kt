@@ -34,7 +34,8 @@ class CrossDocumentSearch(
     suspend fun search(
         documents: List<LocalDocument>,
         query: String,
-        limit: Int = 5
+        limit: Int = 5,
+        effort: AuEffort = AuEffort.BALANCED
     ): List<CrossDocumentEvidence> = withContext(Dispatchers.IO) {
         if (query.isBlank() || documents.isEmpty()) return@withContext emptyList()
         require(limit in 1..8)
@@ -104,7 +105,7 @@ class CrossDocumentSearch(
         val context = appContext
         if (mode == AuRetrievalMode.KEYWORD || context == null) return@withContext keyword
         if (mode == AuRetrievalMode.HYBRID && AuInteractiveLatency.canUseLexicalOnly(query,
-                AuEffort.BALANCED.forDevice(context), keyword.firstOrNull()?.text)) return@withContext keyword
+                effort.forDevice(context), keyword.firstOrNull()?.text)) return@withContext keyword
         val semantic = LocalSemanticSearch(context)
         val vector = try {
             if (!semantic.supported() || documents.none { semantic.hasIndexed(it.id) }) null
