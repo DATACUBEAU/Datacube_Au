@@ -242,7 +242,7 @@ object LocalGenerativeEngine {
             val useVisual = !reviewTask && !textOnly && (visualRequested || autoTemplate != null || simulation != null ||
                 (!studyTask && question != null && AuTeachingPolicy.plan(question).visual == AuTeachingPolicy.Visual.REQUESTED))
             val optionalVisual = if (!studyTask && !reviewTask && image == null && !textOnly && !useVisual &&
-                effectiveEffort.ordinal >= AuEffort.DEEP.ordinal) AuVisualPlan.optionalInstruction(question) else null
+                effectiveEffort.ordinal >= AuEffort.BALANCED.ordinal) AuVisualPlan.optionalInstruction(question) else null
             val answerPlan = if (studyTask) null else AuAnswerPlan.build(question, effectiveEffort, modelId,
                 lowRam, useVisual || optionalVisual != null, image != null)
             val runtime = AuRuntimePreferences(context).read()
@@ -252,6 +252,8 @@ object LocalGenerativeEngine {
             val evidenceTool = if (!studyTask && !reviewTask && runtime.nativeTools && !constrained &&
                 effectiveEffort.ordinal >= AuEffort.DEEP.ordinal && modelId in setOf("gemma-4-e2b", "gemma-4-e4b") &&
                 sourceEvidence.isNotEmpty() && image == null) AuEvidenceTool(sourceEvidence.take(8)) else null
+            if (!studyTask && !reviewTask && useVisual) onStage("Preparing native visual · " +
+                (selection.template?.title ?: selection.simulation?.key ?: selection.kind.name.lowercase()))
             onStage("Preparing model context")
             val conversation = checkNotNull(engine).createConversation(
                 ConversationConfig(
