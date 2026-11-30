@@ -24,6 +24,16 @@ class AuIntelligenceEngineTest {
         assertEquals(listOf(q,"mitosis","meiosis"),results)
         assertEquals(1, AuIntelligenceRouter.plan(q,q,true,effort = AuEffort.FAST).queries.size)
     }
+    @Test fun balancedComparisonSkipsExtraSearchWhenInitialEvidenceContainsBothTopics() = runBlocking {
+        val q = "Compare mitosis and meiosis"
+        val plan = AuIntelligenceRouter.plan(q,q,true,effort = AuEffort.BALANCED)
+        val calls = mutableListOf<String>()
+        val result = AuIntelligenceRouter.retrieve(plan,3,
+            search = { calls.add(it); listOf("Mitosis and meiosis are forms of cell division.") },
+            key = { it }, coverageText = { it })
+        assertEquals(1,calls.size)
+        assertEquals(1,result.size)
+    }
     @Test fun failedSearchUsesOneFocusedRecovery() = runBlocking {
         val q = "Please explain the photovoltaic inverter"
         val plan = AuIntelligenceRouter.plan(q,q,true)
