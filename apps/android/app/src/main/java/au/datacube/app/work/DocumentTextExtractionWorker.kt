@@ -78,7 +78,7 @@ class DocumentTextExtractionWorker(
 
             val destination = ExtractedTextStore.fileFor(applicationContext.filesDir, documentId)
             var lastNotified = -5
-            val foreground = notifications.startDocumentWorker(this, "Extracting document text · 0%", 0)
+            val foreground = notifications.startDocumentWorker(this, "Extracting document text · 0%", 0, documentId = documentId)
             notifications.updateDocumentWorker(this, documentId, foreground, "Extracting document text · 0%", 0)
             extractor.extract(source, destination) { progress ->
                 val bounded = progress.coerceIn(0.0, 0.95)
