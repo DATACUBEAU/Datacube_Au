@@ -473,7 +473,8 @@ fun DocumentChatWorkspace(
                     visualRequested = au.datacube.app.data.rag.AuTeachingPolicy.plan(question).visual == au.datacube.app.data.rag.AuTeachingPolicy.Visual.REQUESTED) { part ->
                     raw.append(part)
                 }
-                val completedAnswer = raw.finish()
+                val draft = raw.finish()
+                val completedAnswer = withContext(Dispatchers.Default) { au.datacube.app.ui.common.AuVisualController.complete(question, draft).answer }
                 messages[answerIndex] = messages[answerIndex].copy(answer = completedAnswer, generating = false)
             } catch (cancelled: CancellationException) {
                 messages[answerIndex] = messages[answerIndex].copy(answer = raw.partial(), generating = false, generationError = "Reply stopped.")
@@ -668,7 +669,8 @@ fun DocumentChatWorkspace(
                                         val vectorMatches = if (retrievalMode != au.datacube.app.data.rag.AuRetrievalMode.KEYWORD && semanticSupported && !indexing && !lexicalFastPath) {
                                             session.searchingStage = "Checking semantic matches"
                                             try {
-                                                val hits = semanticSearch.search(documentId, query, retrievalLimit)
+                                                val semanticQuery = if (query == plan.retrievalQuery) (plan.contextualQuestion ?: followUp.query) else query
+                                                 val hits = semanticSearch.search(documentId, semanticQuery, retrievalLimit)
                                                 events += "Semantic retrieval returned ${hits.size} passages"
                                                 hits
                                             } catch (cancelled: CancellationException) {
@@ -739,7 +741,9 @@ fun DocumentChatWorkspace(
                                                 raw.append(part)
                                             }
                                             val draft = raw.finish()
-                 val completedAnswer = withContext(Dispatchers.Default) { au.datacube.app.ui.common.AuVisualController.complete(question, draft).answer }
+                                            val visual = withContext(Dispatchers.Default) { au.datacube.app.ui.common.AuVisualController.complete(followUp.query, draft) }
+                                            visual.event?.let { events += it }
+                                            val completedAnswer = visual.answer
                                             messages[resultIndex] = messages[resultIndex].copy(answer = completedAnswer,
                                                 generating = false)
                                         } catch (cancelled: CancellationException) {
