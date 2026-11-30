@@ -9,7 +9,6 @@ import com.google.ai.edge.litertlm.EmbeddingEngineConfig
 import com.google.ai.edge.litertlm.EmbeddingOptions
 import com.google.ai.edge.litertlm.InputData
 import java.io.File
-import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -64,10 +63,8 @@ object LocalEmbeddingRuntime {
                 active?.close()
                 active = null
                 // Check the full publisher digest when loading, even if files were imported manually.
-                val actual = sha256(model)
-                check(actual == artifact.sha256) {
-                    "Search model failed publisher checksum verification. Re-download it."
-                }
+                VerifiedModelActivation.verify(model, artifact.sha256,
+                    "Search model failed publisher checksum verification. Re-download it.")
                 val candidate = EmbeddingEngine(EmbeddingEngineConfig(
                     modelPath = model.absolutePath,
                     backend = Backend.CPU(),
@@ -120,24 +117,12 @@ object LocalEmbeddingRuntime {
         return vector
     }
 
-    private suspend fun sha256(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().buffered().use { input ->
-            val buffer = ByteArray(128 * 1024)
-            while (true) {
-                currentCoroutineContext().ensureActive()
-                val n = input.read(buffer)
-                if (n < 0) break
-                if (n > 0) digest.update(buffer, 0, n)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
-    }
-
     suspend fun close() = mutex.withLock {
         closeAdmitted()
         queryCache.clear()
         queryCacheStamp = null
+        healthVerifiedStamp = null
+        VerifiedModelActivation.clear()
     }
 
     internal fun closeAdmitted() {
