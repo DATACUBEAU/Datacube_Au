@@ -6,9 +6,10 @@ import android.os.Build
 import android.os.PowerManager
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.delay
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Process-wide admission control for heavyweight native model execution.
@@ -17,26 +18,41 @@ import java.util.concurrent.atomic.AtomicLong
  */
 internal object LocalComputeGate {
     val mutex = Mutex()
-    private val foreground = AtomicInteger(0)
-    private val retainChatUntilNanos = AtomicLong(0)
+    private data class Demand(val foreground: Int = 0, val retainUntilNanos: Long? = null)
+    private val demand = MutableStateFlow(Demand())
 
     /** Keep a recently used chat engine warm for follow-ups. Explicit foreground
      * requests are never delayed; background work resumes after a short grace period. */
     fun retainRecentChat() {
-        retainChatUntilNanos.set(System.nanoTime() + 30_000_000_000L)
+        demand.update { it.copy(retainUntilNanos = System.nanoTime() + 30_000_000_000L) }
     }
 
-    private fun graceRemainingMs(): Long {
-        val deadline = retainChatUntilNanos.get()
-        if (deadline == 0L) return 0L
-        return ((deadline - System.nanoTime()) / 1_000_000L).coerceIn(0L, 30_000L)
+    private fun graceRemainingMs(state: Demand): Long {
+        val deadline = state.retainUntilNanos ?: return 0L
+        val remaining = (deadline - System.nanoTime()).coerceIn(0L, 30_000_000_000L)
+        return (remaining + 999_999L) / 1_000_000L
+    }
+
+    // Wait for demand changes or the grace deadline instead of polling the mutex
+    // several times per second per background worker.
+    private suspend fun awaitBackgroundOpportunity() {
+        while (true) {
+            val snapshot = demand.value
+            if (snapshot.foreground > 0) {
+                demand.first { it.foreground == 0 }
+            } else {
+                val remaining = graceRemainingMs(snapshot)
+                if (remaining == 0L) return
+                withTimeoutOrNull(remaining) { demand.first { it != snapshot } }
+            }
+        }
     }
 
     suspend fun trimIdleModels() {
-        if (foreground.get() != 0 || !mutex.tryLock()) return
+        if (demand.value.foreground != 0 || !mutex.tryLock()) return
         try {
-            if (foreground.get() != 0) return
-            retainChatUntilNanos.set(0L)
+            if (demand.value.foreground != 0) return
+            demand.update { it.copy(retainUntilNanos = null) }
             LocalGenerativeEngine.releaseAdmitted()
             LocalEmbeddingRuntime.closeAdmitted()
         } finally { mutex.unlock() }
@@ -45,9 +61,9 @@ internal object LocalComputeGate {
     /** Reserve interactive demand across retrieval, transcription and generation.
      * This is not a lock: nested interactive native admissions remain legal. */
     suspend fun <T> interactiveRequest(operation: suspend () -> T): T {
-        foreground.incrementAndGet()
+        demand.update { it.copy(foreground = it.foreground + 1) }
         try { return operation() }
-        finally { foreground.decrementAndGet() }
+        finally { demand.update { it.copy(foreground = it.foreground - 1) } }
     }
 
     /** Interactive requests take precedence at native operation boundaries.
@@ -57,17 +73,18 @@ internal object LocalComputeGate {
             return interactiveRequest { mutex.withLock { operation() } }
         }
         while (true) {
+            awaitBackgroundOpportunity()
             mutex.lock()
             try {
-                if (foreground.get() == 0 && graceRemainingMs() == 0L) return operation()
+                val snapshot = demand.value
+                if (snapshot.foreground == 0 && graceRemainingMs(snapshot) == 0L) return operation()
             } finally { mutex.unlock() }
-            delay(maxOf(40L, minOf(250L, graceRemainingMs())))
         }
     }
 
     enum class Engine { CHAT, EMBEDDING, SPEECH }
 
-    fun interactivePending(): Boolean = foreground.get() > 0
+    fun interactivePending(): Boolean = demand.value.foreground > 0
 
     /** Conservative headroom heuristic, not a measurement of native allocations.
      * Keep small search and chat caches together only when the OS reports room.
