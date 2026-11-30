@@ -109,7 +109,7 @@ class CrossDocumentSearch(
         val semantic = LocalSemanticSearch(context)
         val vector = try {
             if (!semantic.supported() || documents.none { semantic.hasIndexed(it.id) }) null
-            else LocalEmbeddingRuntime.embed(context, query.take(6_000))
+            else LocalEmbeddingRuntime.embed(context, query.take(6_000), cacheQuery = true)
         } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         if (vector == null) return@withContext keyword
         val vectorHits = mutableListOf<Pair<CrossDocumentEvidence, Double>>()
