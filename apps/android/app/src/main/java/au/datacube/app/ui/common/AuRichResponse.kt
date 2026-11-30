@@ -254,7 +254,7 @@ internal object AuResponseParser {
                 if (end != null) {
                     val title = line.removePrefix("[FLOW]").trim().ifBlank { "Process" }
                     val steps = lines.subList(i + 1, end).map(String::trim).filter(String::isNotBlank)
-                    if (title.length in 1..100 && steps.size in 2..8 && steps.all { it.length in 1..220 && !it.contains("[FLOW]") && !it.contains("[/FLOW]") }) {
+                    if (title.length in 1..100 && steps.size in 2..6 && steps.all { it.length in 1..220 && !it.contains("[FLOW]") && !it.contains("[/FLOW]") }) {
                         result += AuResponseBlock.Flow(title, steps)
                         i = end + 1
                         continue
