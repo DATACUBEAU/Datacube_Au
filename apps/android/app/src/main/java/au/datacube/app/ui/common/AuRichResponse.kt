@@ -429,7 +429,7 @@ internal fun AuRichResponse(answer: String, streaming: Boolean = false, sourceCo
                                             else -> null
                                         }
                                         if (index > 0 && kind != null) StatusText(kind, cell.removeSurrounding("**"))
-                                        else Text(inlineText(cell), style = MaterialTheme.typography.bodySmall,
+                                        else Text(inlineText(cell, sourceCount), style = MaterialTheme.typography.bodySmall,
                                             fontWeight = if (index == 0) FontWeight.Bold else FontWeight.Normal)
                                     }
                                 }
@@ -456,7 +456,7 @@ internal fun AuRichResponse(answer: String, streaming: Boolean = false, sourceCo
                 ) {
                     Column(Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text(inlineText(block.title), style = MaterialTheme.typography.titleSmall,
+                        Text(inlineText(block.title, sourceCount), style = MaterialTheme.typography.titleSmall,
                             modifier = Modifier.fillMaxWidth(), fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(3.dp))
                         block.steps.forEachIndexed { index, step ->
@@ -483,7 +483,7 @@ internal fun AuRichResponse(answer: String, streaming: Boolean = false, sourceCo
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text(inlineText(block.title), style = MaterialTheme.typography.titleMedium,
+                    Text(inlineText(block.title, sourceCount), style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth())
                     block.stages.forEachIndexed { index, stage ->
                         if (index > 0) Text("↓", style = MaterialTheme.typography.titleLarge,
@@ -501,10 +501,10 @@ internal fun AuRichResponse(answer: String, streaming: Boolean = false, sourceCo
                                     Column(Modifier.padding(if (stage.size > 1) 8.dp else 14.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text(inlineText(node.title), fontWeight = FontWeight.SemiBold,
+                                        Text(inlineText(node.title, sourceCount), fontWeight = FontWeight.SemiBold,
                                             style = if (stage.size > 1) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
                                             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                                        if (node.detail.isNotBlank()) Text(inlineText(node.detail),
+                                        if (node.detail.isNotBlank()) Text(inlineText(node.detail, sourceCount),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
@@ -523,7 +523,7 @@ internal fun AuRichResponse(answer: String, streaming: Boolean = false, sourceCo
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(inlineText(block.title), style = MaterialTheme.typography.titleSmall,
+                        Text(inlineText(block.title, sourceCount), style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold)
                         val maximum = block.rows.maxOf { it.second }.coerceAtLeast(0.000000001)
                         block.rows.forEach { (label, value) ->
@@ -545,7 +545,7 @@ internal fun AuRichResponse(answer: String, streaming: Boolean = false, sourceCo
                         Color(0xFF0F766E), Color(0xFF93C5FD), Color(0xFF475569), Color(0xFF60A5FA), Color(0xFF334155))
                     val total = block.rows.sumOf { it.second }
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(inlineText(block.title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(inlineText(block.title, sourceCount), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Canvas(Modifier.size(160.dp).align(Alignment.CenterHorizontally)) {
                             var start = -90f
                             block.rows.forEachIndexed { index, row ->
@@ -609,10 +609,10 @@ internal fun AuRichResponse(answer: String, streaming: Boolean = false, sourceCo
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(inlineText(block.title), style = MaterialTheme.typography.titleMedium,
+                        Text(inlineText(block.title, sourceCount), style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold)
                         SelectionContainer {
-                            Text(inlineText(block.body), style = MaterialTheme.typography.bodyMedium)
+                            Text(inlineText(block.body, sourceCount), style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
