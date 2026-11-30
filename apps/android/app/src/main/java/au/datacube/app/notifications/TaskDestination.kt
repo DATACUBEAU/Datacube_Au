@@ -17,10 +17,32 @@ object TaskDestination {
         if (documentId.matches(id)) "document/$documentId?tab=${tab.coerceIn(0,4)}" else "documents"
     fun gist(collectionId: String? = null): String =
         if (collectionId != null && collectionId.matches(id)) "collection-chat/$collectionId" else "discs"
+    // The account binding is removed before passing the route to NavController.
+    private val chatTask = Regex("chat-task/([A-Za-z0-9_-]{8,64})/(global|collection|document)/([A-Za-z0-9_-]{1,80})/([A-Za-z0-9_-]{1,80})/([A-Za-z0-9_-]{1,80})")
+    fun chat(accountId: String?, threadId: String, collectionId: String? = null, documentId: String? = null): String {
+        val fallback = documentId?.let { document(it) } ?: gist(collectionId)
+        if (accountId == null || !accountId.matches(Regex("[A-Za-z0-9_-]{8,64}")) ||
+            !threadId.matches(id) || (collectionId != null && !collectionId.matches(id)) ||
+            (documentId != null && !documentId.matches(id))) return fallback
+        val type = if (documentId != null) "document" else if (collectionId != null) "collection" else "global"
+        return "chat-task/$accountId/$type/${documentId ?: collectionId ?: "none"}/${collectionId ?: "none"}/$threadId"
+    }
+    fun navigationRoute(route: String?, accountId: String): String? {
+        val safe = validated(route) ?: return null
+        val task = chatTask.matchEntire(safe) ?: return safe
+        val (account, type, workspace, collection, thread) = task.destructured
+        if (account != accountId) return null
+        return when (type) {
+            "global" -> "discs?thread=$thread"
+            "collection" -> "collection-chat/$workspace?thread=$thread"
+            "document" -> document(workspace) + (if (collection != "none") "&collection=$collection" else "") + "&thread=$thread"
+            else -> null
+        }
+    }
     const val UPDATES = "app-updates"
     fun validated(route: String?): String? = route?.takeIf {
         it in setOf("home", "documents", "discs", "models", "model-vault", "settings", UPDATES) ||
-            documentRoute.matches(it) || collectionRoute.matches(it)
+            documentRoute.matches(it) || collectionRoute.matches(it) || chatTask.matches(it)
     }
     fun fromIntent(intent: Intent?): String? =
         if (intent?.action == ACTION) validated(intent.getStringExtra(EXTRA)) else null
