@@ -73,7 +73,7 @@ class LocalSemanticSearch(private val context: Context) {
             if (current == null || indexedHash != current.sourceHash ||
                 database.semanticChunks().count(documentId, LocalEmbeddingRuntime.INDEX_ID) != current.count)
                 return@withContext emptyList()
-            val queryVector = preparedQuery ?: LocalEmbeddingRuntime.embed(app, query.take(6_000))
+            val queryVector = preparedQuery ?: LocalEmbeddingRuntime.embed(app, query.take(6_000), cacheQuery = true)
             val count = maxResults.coerceIn(1, 12)
             val best = PriorityQueue<SemanticSearchHit>(compareBy { it.score })
             var after = -1
