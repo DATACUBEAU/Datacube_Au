@@ -50,7 +50,7 @@ fun AuActivityTimeline(
 ) {
     if (steps.isEmpty()) return
     Column(modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        steps.take(16).forEach { step ->
+        steps.takeLast(24).forEach { step ->
             val failed = classifyAuActivity(step) == AuActivityKind.ERROR
             val tint = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
             Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -67,7 +67,6 @@ fun AuActivityTimeline(
 @Composable
 fun AuWorkingStatus(
     stage: String,
-    onStop: () -> Unit,
     modifier: Modifier = Modifier,
     steps: List<String> = emptyList(),
     startedAt: Long = 0L,
@@ -92,8 +91,6 @@ fun AuWorkingStatus(
                     contentDescription = if (expanded) "Hide AU activity" else "Show AU activity",
                     modifier = Modifier.size(16.dp))
             }
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = onStop) { Text("Stop", style = MaterialTheme.typography.labelMedium) }
         }
         androidx.compose.animation.AnimatedVisibility(expanded) {
             Column {
