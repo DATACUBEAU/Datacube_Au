@@ -32,7 +32,7 @@ class LexicalIndexWorker(context: Context, parameters: WorkerParameters) :
         try {
             checkNotNull(db.documents().find(documentId)) { "Document was deleted." }
             val file = ExtractedTextStore.fileFor(applicationContext.filesDir, documentId)
-            val foreground = notifications.startDocumentWorker(this@LexicalIndexWorker, "Preparing document search")
+            val foreground = notifications.startDocumentWorker(this@LexicalIndexWorker, "Preparing document search", documentId = documentId)
             notifications.updateDocumentWorker(this@LexicalIndexWorker, documentId, foreground, "Preparing document search")
             val count = index.build(documentId, file) { completed ->
                 // Schedule WorkManager persistence without suspending SQLite's
