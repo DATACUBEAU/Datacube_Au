@@ -591,6 +591,7 @@ fun DocumentChatWorkspace(
                                         messages.add(ChatMessage(cleanPrompt,emptyList(),false,answer=it))
                                         return@launch
                                     }
+                                    val retrievalStarted = SystemClock.elapsedRealtime()
                                     val plan = withContext(Dispatchers.Default) {
                                         val understood = DocumentQueryInterpreter.understand(
                                             followUp.query, textPreview.orEmpty(), if (followUp.contextual) null else completed.lastOrNull()?.question
@@ -717,6 +718,7 @@ fun DocumentChatWorkspace(
                                         matches = matches.map { it.copy(documentId = documentId, documentName = documentName) }
                                     }
                                     events += "Linked ${matches.size} source passage(s)"
+                                    events += "Document retrieval and routing · ${SystemClock.elapsedRealtime() - retrievalStarted} ms"
                                     val resultIndex = messages.size
                                     messages.add(ChatMessage(
                                         question = if (followUp.contextual) followUp.query else cleanPrompt, matches = matches, isUser = false,
