@@ -5,7 +5,7 @@ import java.util.Locale
 /** Policy only: side effects remain with the existing authorized app controllers. */
 internal object AuIntelligenceRouter {
     enum class Route { DIRECT, SINGLE_SHOT, MULTI_HOP, OVERVIEW }
-    data class Plan(val route: Route, val queries: List<String>, val visual: Boolean)
+    data class Plan(val route: Route, val queries: List<String>, val visual: Boolean, val preferSinglePass: Boolean = false)
     private val complex = Regex("""\b(compare|contrast|versus|difference|relationship|across|synthesize|evaluate|tradeoffs|pros and cons)\b""", RegexOption.IGNORE_CASE)
     private val split = Regex("""\s+(?:versus|vs\.?|and|with|to)\s+""", RegexOption.IGNORE_CASE)
     private val comparison = Regex("""^(?:please\s+)?(?:compare|contrast)\s+(.+?)[?.!]*$""", RegexOption.IGNORE_CASE)
@@ -34,19 +34,26 @@ internal object AuIntelligenceRouter {
                 ?.split(split, limit = 2)?.map { it.trim() }?.takeIf { it.size == 2 && it.all { s -> s.length >= 2 } }
                 ?.forEach { queries.add(it) }
         }
-        return Plan(route, queries.filter { it.isNotBlank() }.distinct().take(3), visual)
+        return Plan(route, queries.filter { it.isNotBlank() }.distinct().take(3), visual, effort.ordinal <= AuEffort.BALANCED.ordinal)
     }
 
     /** At most three planned queries plus one recovery for a failed/empty result.
      * No inference while holding an embedding or chat engine lock. */
     suspend fun <T> retrieve(plan: Plan, limit: Int, search: suspend (String) -> List<T>,
-        key: (T) -> Any, report: suspend (String) -> Unit = {}): List<T> {
+        key: (T) -> Any, report: suspend (String) -> Unit = {}, coverageText: ((T) -> String)? = null): List<T> {
         val original = plan.queries.firstOrNull() ?: return emptyList()
         if (plan.route == Route.DIRECT) return emptyList()
         val ranked = mutableListOf<List<T>>()
         for ((index, query) in plan.queries.withIndex()) {
             if (index > 0) report("Searching related part ${index + 1} of ${plan.queries.size}")
             ranked.add(search(query))
+            if (index == 0 && plan.preferSinglePass && coverageText != null && plan.queries.size > 1 && ranked.first().isNotEmpty()) {
+                val covered = ranked.first().flatMap { terms(coverageText(it)) }.toSet()
+                if (plan.queries.drop(1).all { sub -> terms(sub).let { it.isNotEmpty() && covered.containsAll(it) } }) {
+                    report("Initial passages cover the requested comparison topics; skipped redundant searches")
+                    break
+                }
+            }
         }
         val missing = ranked.indexOfFirst { it.isEmpty() }
         val retryTarget = when {
