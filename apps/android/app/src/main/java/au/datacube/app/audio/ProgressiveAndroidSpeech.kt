@@ -97,7 +97,7 @@ internal object ProgressiveAndroidSpeech {
                             val error = IllegalStateException("Android audio playback failed.")
                             ready.completeExceptionally(error); completed.completeExceptionally(error); true
                         }
-                        player.setDataSource(part.file.absolutePath)
+                        withContext(Dispatchers.IO) { player.setDataSource(part.file.absolutePath) }
                         player.prepareAsync()
                         withTimeout(10_000L) { ready.await() }
                         val offset = (position-base).coerceIn(0L,part.durationMs-1)
@@ -138,7 +138,7 @@ internal object ProgressiveAndroidSpeech {
                             position = end
                             onProgress(position,total)
                         }
-                    } finally { player.release() }
+                    } finally { withContext(NonCancellable + Dispatchers.IO) { player.release() } }
                 }
                 producer.join()
                 parts.toList()
