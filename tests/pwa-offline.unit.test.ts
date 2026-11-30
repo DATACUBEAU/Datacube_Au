@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { runInNewContext } from 'node:vm';
 import { buildSnapshotFallbackFlags } from '../src/lib/feature-flags/client-fallback.js';
 import {
   normalizePersistedUploadJobs,
@@ -175,4 +176,59 @@ test('persisted upload jobs keep same-user queued metadata across refresh', () =
 
   const serialized = serializePersistedUploadJobs(jobs);
   assert.deepEqual(serialized.jobs.map((job) => job.id), ['job-1']);
+});
+
+
+test('checked-in service worker does not cache new private endpoints or redirected pages', async () => {
+  const source = readFileSync(path.join(process.cwd(), 'public', 'sw.js'), 'utf8');
+  type Strategy = { type: string; options: { plugins?: Array<{ cacheWillUpdate?: (input: { response: Response }) => Promise<Response | null> }> } };
+  type Matcher = string | ((args: { request: { url: string; method: string; mode: string; destination: string; headers: Headers }; url: URL; sameOrigin: boolean }) => boolean);
+  const routes: Array<{ match: Matcher; strategy: Strategy; method: string }> = [];
+  const precache: Array<{ url: string }> = [];
+  function strategy(type: string) {
+    return class {
+      readonly type = type;
+      constructor(readonly options: Strategy['options'] = {}) {}
+    };
+  }
+  const workbox = {
+    NetworkOnly: strategy('NetworkOnly'), NetworkFirst: strategy('NetworkFirst'),
+    StaleWhileRevalidate: strategy('StaleWhileRevalidate'),
+    ExpirationPlugin: class {},
+    registerRoute(match: Matcher, selected: Strategy, method = 'GET') { routes.push({ match, strategy: selected, method }); },
+    precacheAndRoute(entries: Array<{ url: string }>) { precache.push(...entries); },
+    cleanupOutdatedCaches() {},
+  };
+  runInNewContext(source, {
+    self: { define: true, addEventListener() {} },
+    define: (_dependencies: unknown, factory: (api: typeof workbox) => void) => factory(workbox),
+    importScripts() {}, URL, Response, console,
+  });
+  const route = (pathname: string, mode = 'same-origin', destination = '', rsc = false) => {
+    const url = new URL(pathname, 'https://example.test');
+    const request = { url: url.href, method: 'GET', mode, destination,
+      headers: new Headers(rsc ? { RSC: '1' } : {}) };
+    return routes.find(r => r.method === 'GET' && (typeof r.match === 'string'
+      ? r.match === url.pathname : r.match({ request, url, sameOrigin: url.origin === 'https://example.test' })))?.strategy;
+  };
+  for (const privatePath of ['/api/profile/me', '/api/new-private-endpoint', '/api/auth/session', '/api/public/plan-catalog']) {
+    assert.equal(route(privatePath)?.type, 'NetworkOnly');
+  }
+  assert.equal(route('/', 'navigate')?.type, 'NetworkOnly');
+  assert.equal(precache.some(entry => entry.url === '/' || entry.url === '/login'), false);
+  assert.equal(route('/dashboard/private', 'navigate')?.type, undefined);
+  assert.equal(route('/new-private-page', 'navigate')?.type, undefined);
+  assert.equal(route('/new-private-page', 'same-origin', '', true)?.type, undefined);
+  assert.equal(route('/_next/data/build/new-private-page.json')?.type, undefined);
+  assert.equal(route('/private/photo', 'same-origin', 'image')?.type, undefined);
+  assert.equal(route('https://other.test/_next/data/build/about.json')?.type, undefined);
+  const publicPage = route('/about', 'navigate');
+  assert.equal(publicPage?.type, 'NetworkFirst');
+  const guard = publicPage?.options.plugins?.find(p => p.cacheWillUpdate)?.cacheWillUpdate;
+  assert.ok(guard);
+  const privateResponse = new Response('account content', { headers: { 'Cache-Control': 'private, no-store' } });
+  assert.equal(await guard!({response:privateResponse}), null);
+  assert.equal(await guard!({response:new Response('account content',{headers:{Vary:'Cookie'}})}), null);
+  const publicResponse = new Response('public content',{headers:{'Cache-Control':'public, max-age=60'}});
+  assert.equal(await guard!({response:publicResponse}), publicResponse);
 });
