@@ -171,8 +171,9 @@ object AndroidUpdateManager {
                 }
                 when (code) {
                     200 -> received = 0L
-                    206 -> check(validResumeRange(connection.getHeaderField("Content-Range"), received, release.sizeBytes)) {
-                        "Server returned an invalid update byte range."
+                    206 -> if (!validResumeRange(connection.getHeaderField("Content-Range"), received, release.sizeBytes)) {
+                        partial.delete()
+                        throw IOException("Server returned an invalid resume range. Restarting safely.")
                     }
                     else -> error("Could not download the verified update (HTTP $code).")
                 }
