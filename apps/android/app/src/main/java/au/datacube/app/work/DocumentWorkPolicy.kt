@@ -25,12 +25,13 @@ internal object DocumentWorkPolicy {
         .build()
 
     fun request(workerClass: Class<out ListenableWorker>, input: Data,
-        existingId: UUID? = null): OneTimeWorkRequest {
+        existingId: UUID? = null, tag: String? = null): OneTimeWorkRequest {
         val builder = OneTimeWorkRequest.Builder(workerClass)
             .setInputData(input)
             .setConstraints(constraints())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30L, TimeUnit.SECONDS)
         if (existingId != null) builder.setId(existingId)
+        if (tag != null) builder.addTag(tag)
         return builder.build()
     }
 

@@ -156,16 +156,20 @@ class GeneratedStudySession {
         val attached = attachmentText
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
+                withContext(Dispatchers.Main) { stage = "Checking extracted document and saved notes" }
                 val sourceHash = if (mode == GeneratedStudyMode.NOTES) PersistentStudyNotes.sourceHash(app.filesDir,documentId) else null
                 val sourceFile = ExtractedTextStore.fileFor(app.filesDir, documentId)
                 val sequential = if (mode == GeneratedStudyMode.NOTES && sourceFile.isFile) {
                     val hash = requireNotNull(sourceHash) { "The extracted document exceeds the verified local study limit." }
-                    SequentialDocumentDigest.build(app, documentId, sourceFile, hash) { count ->
+                    SequentialDocumentDigest.build(app, documentId, sourceFile, hash,
+                        onStage = { event -> withContext(Dispatchers.Main) { stage = event } }) { count ->
                         withContext(Dispatchers.Main) {
+                            processedBlocks = count
                             stage = "Reading sequentially · $count sections prepared"
                         }
                     }
                 } else null
+                if (sequential == null) withContext(Dispatchers.Main) { stage = "Retrieving relevant source passages" }
                 val excerpts = if (sequential != null) emptyList() else runCatching {
                     val index = LocalPassageIndex(app)
                     try {
@@ -196,13 +200,13 @@ class GeneratedStudySession {
                     // list that might incorrectly imply model-visible citations.
                     sources = prepared.evidence.map { SourceSnippet(it.text, it.page) }
                     processedBlocks = sequential?.blocks ?: 0
-                    stage = "AU is generating"
+                    stage = "Preparing source-grounded study prompt"
                 }
                 val answer = StringBuilder()
                 var last = 0L
-                LocalGenerativeEngine.generate(app, prepared.text, studyTask = true, studyVisuals = mode != GeneratedStudyMode.PRACTICE,
-                    studyOutputTokens = if (sequential != null) 1800 else null,
-                    question = if (mode == GeneratedStudyMode.NOTES) "concept map" else null) { chunk ->
+                LocalGenerativeEngine.generate(app, prepared.text, studyTask = true, studyVisuals = false,
+                    studyOutputTokens = when (mode) { GeneratedStudyMode.NOTES -> 1500; GeneratedStudyMode.REVISION -> 1800; GeneratedStudyMode.PRACTICE -> 3072 },
+                    onStage = { event -> withContext(Dispatchers.Main) { stage = event } }) { chunk ->
                     answer.append(chunk)
                     val now = SystemClock.elapsedRealtime()
                     if (now - last >= 120) {
@@ -211,22 +215,52 @@ class GeneratedStudySession {
                         else ModelOutputCleaner.visible(answer.toString(), prepared.evidence.size)
                         withContext(Dispatchers.Main) {
                             response = shown
-                            stage = if (shown.isBlank()) "AI is preparing your response"
-                                else "Writing study content · ${shown.length} characters"
+                            stage = when {
+                                shown.isBlank() -> "Receiving model output · waiting for readable content"
+                                mode == GeneratedStudyMode.NOTES && (answer.contains("[TREE]") || answer.contains("[WORKFLOW]")) -> "Notes drafted · building concept map"
+                                mode == GeneratedStudyMode.NOTES -> "Writing study notes · ${shown.length} characters"
+                                mode == GeneratedStudyMode.PRACTICE -> "Writing practice questions"
+                                else -> "Writing revision forecast · ${shown.length} characters"
+                            }
                         }
                         last = now
                     }
                 }
-                val complete = (if (mode == GeneratedStudyMode.NOTES)
+                withContext(Dispatchers.Main) { stage = "Checking generated study content" }
+                var complete = (if (mode == GeneratedStudyMode.NOTES)
                     ModelOutputCleaner.streamingVisible(answer.toString(), prepared.evidence.size, final = true)
                 else ModelOutputCleaner.visible(answer.toString(), prepared.evidence.size)).trim()
                 check(complete.isNotBlank()) { "AU did not produce readable study content." }
+                if (mode == GeneratedStudyMode.NOTES) {
+                    withContext(Dispatchers.Main) { stage = "Validating the concept map" }
+                    val blocks = au.datacube.app.ui.common.AuResponseParser.parse(complete)
+                    val hasConceptMap = blocks.any { it is au.datacube.app.ui.common.AuResponseBlock.Tree ||
+                        it is au.datacube.app.ui.common.AuResponseBlock.Workflow }
+                    if (!hasConceptMap) {
+                        val topics = Regex("""(?im)^(?:#{1,3}\s*)?TOPIC:\s*(.+?)\s*$""")
+                            .findAll(complete).map { it.groupValues[1].replace('|', ' ').replace('*', ' ').trim().take(65) }
+                            .filter { it.isNotBlank() }.distinct().take(4).toList()
+                        if (topics.isNotEmpty()) {
+                            val root = documentName.replace('|', ' ').replace('\n', ' ').replace('\r', ' ').trim().take(65).ifBlank { "Study notes" }
+                            val tree = buildString {
+                                appendLine("[TREE] Study topics")
+                                appendLine("1 | 0 | $root |")
+                                topics.forEachIndexed { index, topic -> appendLine("${index + 2} | 1 | $topic | Topic") }
+                                append("[/TREE]")
+                            }
+                            if (au.datacube.app.ui.common.AuResponseParser.parse(tree).any {
+                                it is au.datacube.app.ui.common.AuResponseBlock.Tree
+                            }) complete += "\n\n$tree"
+                        }
+                    }
+                }
                 if (mode == GeneratedStudyMode.PRACTICE) {
                     check(GeneratedPracticeParser.parse(complete, sources).isNotEmpty()) {
                         "AU could not generate valid practice questions. Try again."
                     }
                 }
                 if (mode == GeneratedStudyMode.NOTES && sourceHash != null) {
+                    withContext(Dispatchers.Main) { stage = "Saving Smart Notes for offline use" }
                     PersistentStudyNotes.save(app.filesDir,documentId,sourceHash,complete,sources, sequential?.blocks ?: 0)
                 }
                 withContext(Dispatchers.Main) {

@@ -3,9 +3,11 @@ package au.datacube.app.data.rag
 import android.content.Context
 import android.os.Build
 import au.datacube.app.models.VerifiedModelDownloads
-import com.google.mediapipe.tasks.core.BaseOptions
-import com.google.mediapipe.tasks.retrieval.universalembedder.UniversalEmbedder
-import com.google.mediapipe.tasks.retrieval.universalembedder.UniversalEmbedderOptions
+import com.google.ai.edge.litertlm.Backend
+import com.google.ai.edge.litertlm.EmbeddingEngine
+import com.google.ai.edge.litertlm.EmbeddingEngineConfig
+import com.google.ai.edge.litertlm.EmbeddingOptions
+import com.google.ai.edge.litertlm.InputData
 import java.io.File
 import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
@@ -22,8 +24,13 @@ import kotlinx.coroutines.withContext
 object LocalEmbeddingRuntime {
     const val MODEL_ID = "embeddinggemma-2-270m"
     private val mutex = LocalComputeGate.mutex
-    private var active: UniversalEmbedder? = null
+    // Runtime version is part of the vector namespace; never mix previous vectors.
+    const val INDEX_ID = "$MODEL_ID:litert-text-v2-structured"
+    private var active: EmbeddingEngine? = null
     private var activePath: String? = null
+    private var activeBytes = -1L
+    private var activeModified = -1L
+    private var healthVerifiedStamp: String? = null
 
     fun available(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
@@ -44,7 +51,8 @@ object LocalEmbeddingRuntime {
             val artifact = requireNotNull(VerifiedModelDownloads.find(MODEL_ID))
             val model = File(context.filesDir, "models/installed/$MODEL_ID/${artifact.fileName}")
             check(model.isFile) { "Download the EmbeddingGemma 2 search model first." }
-            if (activePath != model.absolutePath || active == null) {
+            if (activePath != model.absolutePath || activeBytes != model.length() ||
+                activeModified != model.lastModified() || active == null) {
                 active?.close()
                 active = null
                 // Check the full publisher digest when loading, even if files were imported manually.
@@ -52,22 +60,52 @@ object LocalEmbeddingRuntime {
                 check(actual == artifact.sha256) {
                     "Search model failed publisher checksum verification. Re-download it."
                 }
-                val options = UniversalEmbedderOptions.builder()
-                    .setBaseOptions(
-                        BaseOptions.builder().setModelAssetPath(model.absolutePath).build()
-                    )
-                    .setL2Normalize(true)
-                    .build()
-                active = UniversalEmbedder.createFromOptions(context.applicationContext, options)
+                val candidate = EmbeddingEngine(EmbeddingEngineConfig(
+                    modelPath = model.absolutePath,
+                    backend = Backend.CPU(),
+                    visionBackend = null,
+                    audioBackend = null,
+                    cacheDir = context.cacheDir.absolutePath
+                ))
+                candidate.initialize()
+                val stamp = model.absolutePath + ":" + model.length() + ":" + model.lastModified() + ":" + actual
+                try {
+                    if (healthVerifiedStamp != stamp) {
+                    val first = compute(candidate, "A textbook explains concepts and definitions.")
+                    val repeated = compute(candidate, "A textbook explains concepts and definitions.")
+                    val different = compute(candidate, "Ocean tides follow gravitational forces.")
+                    check(first.size == repeated.size && first.size == different.size &&
+                        DenseVectorCodec.cosine(first, repeated) >= .99 && DenseVectorCodec.cosine(first, different) < .99999) {
+                        "Search model failed the real-vector activation health check."
+                    }
+                    healthVerifiedStamp = stamp
+                    }
+                } catch (failure: Exception) {
+                    runCatching { candidate.close() }
+                    throw failure
+                }
+                active = candidate
                 activePath = model.absolutePath
+                activeBytes = model.length()
+                activeModified = model.lastModified()
             }
-            val vector = checkNotNull(active).embedText(text).embeddings().firstOrNull()
-                ?.floatEmbedding()?.copyOf() ?: error("Embedding model returned no vector.")
-            require(vector.size in 128..4096 && vector.all { it.isFinite() }) {
-                "Embedding output is invalid."
-            }
-            vector
+            compute(checkNotNull(active), text)
         }
+    }
+
+    /** Explicit diagnostic uses the same verified production path as retrieval. */
+    suspend fun healthCheck(context: Context): Int =
+        embed(context, "Document search runtime health check.").size
+
+    private fun compute(engine: EmbeddingEngine, text: String): FloatArray {
+        val vector = engine.computeEmbedding(
+            listOf(InputData.Text(text)), EmbeddingOptions(normalize = true)
+        ).embedding.copyOf()
+        require(vector.size in 128..4096 && vector.all { it.isFinite() } &&
+            vector.sumOf { it.toDouble() * it.toDouble() } > 1e-8) {
+            "Embedding output is invalid or empty."
+        }
+        return vector
     }
 
     private suspend fun sha256(file: File): String {
@@ -90,5 +128,7 @@ object LocalEmbeddingRuntime {
         active?.close()
         active = null
         activePath = null
+        activeBytes = -1L
+        activeModified = -1L
     }
 }

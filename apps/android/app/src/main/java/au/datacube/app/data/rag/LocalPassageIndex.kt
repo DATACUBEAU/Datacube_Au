@@ -14,7 +14,8 @@ data class IndexedPassage(
     val text: String,
     val page: Int?,
     val ordinal: Int,
-    val score: Int
+    val score: Int,
+    val sectionPath: String = ""
 )
 
 internal data class PassageIndexSnapshot(val sourceHash: String, val count: Int)
@@ -27,7 +28,7 @@ internal data class PassageIndexRow(val rowId: Long, val passage: IndexedPassage
  * Data stays in app-private storage and no AI model is needed to build it.
  */
 class LocalPassageIndex(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, DB_NAME, null, 2) {
+    SQLiteOpenHelper(context.applicationContext, DB_NAME, null, 3) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -36,6 +37,7 @@ class LocalPassageIndex(context: Context) :
                 "sourceModified INTEGER NOT NULL, sourceSha256 TEXT NOT NULL," +
                 "passageCount INTEGER NOT NULL, indexVersion INTEGER NOT NULL DEFAULT 1)"
         )
+        createStructure(db)
         db.execSQL(
             "CREATE VIRTUAL TABLE IF NOT EXISTS passages USING fts4(" +
                 "documentId, ordinal, page, body, " +
@@ -43,11 +45,16 @@ class LocalPassageIndex(context: Context) :
         )
     }
 
+    private fun createStructure(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS passage_structure (" +
+            "documentId TEXT NOT NULL, ordinal INTEGER NOT NULL, sectionPath TEXT NOT NULL, " +
+            "PRIMARY KEY(documentId, ordinal))")
+    }
+
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        if (oldVersion == 1 && newVersion == 2) {
-            // Keep existing indexes available for rollback; rebuild lazily from extracted text.
-            db.execSQL("ALTER TABLE indexed_documents ADD COLUMN indexVersion INTEGER NOT NULL DEFAULT 1")
-        } else check(oldVersion == newVersion) { "Unsupported search-index schema upgrade." }
+        if (oldVersion == 1) db.execSQL("ALTER TABLE indexed_documents ADD COLUMN indexVersion INTEGER NOT NULL DEFAULT 1")
+        if (oldVersion < 3 && newVersion >= 3) createStructure(db)
+        check(oldVersion in 1..3 && newVersion == 3) { "Unsupported search-index schema upgrade." }
     }
 
     fun hasCurrent(documentId: String, source: File): Boolean {
@@ -87,6 +94,7 @@ class LocalPassageIndex(context: Context) :
         db.beginTransactionNonExclusive()
         try {
             db.execSQL("DELETE FROM passages WHERE documentId = ?", arrayOf(documentId))
+            db.execSQL("DELETE FROM passage_structure WHERE documentId = ?", arrayOf(documentId))
             db.execSQL("DELETE FROM indexed_documents WHERE documentId = ?", arrayOf(documentId))
 
             val insert = db.compileStatement(
@@ -98,10 +106,14 @@ class LocalPassageIndex(context: Context) :
             var page: Int? = null
             var ordinal = 0
             var overlapPrefix = 0
+            var sectionHeading = ""
+            val hierarchy = AuTextbookBoundaries.SectionPath()
 
             fun publish(text: String) {
-                val cleaned = text.trim()
-                if (cleaned.isBlank()) return
+                val body = text.trim()
+                val cleaned = if (sectionHeading.isNotBlank() && !body.startsWith(sectionHeading))
+                    "$sectionHeading\n$body" else body
+                if (body.isBlank()) return
                 check(ordinal < MAX_PASSAGES) {
                     "This document exceeds the local search-index passage limit."
                 }
@@ -112,6 +124,8 @@ class LocalPassageIndex(context: Context) :
                 else insert.bindLong(3, page!!.toLong())
                 insert.bindString(4, cleaned)
                 insert.executeInsert()
+                val path = hierarchy.value()
+                if (path.isNotBlank()) db.execSQL("INSERT INTO passage_structure(documentId, ordinal, sectionPath) VALUES (?, ?, ?)", arrayOf<Any>(documentId, ordinal, path))
                 ordinal += 1
                 if (ordinal % 100 == 0) {
                     indexingContext.ensureActive()
@@ -120,10 +134,9 @@ class LocalPassageIndex(context: Context) :
             }
 
             fun flush(finishPage: Boolean) {
-                while (buffer.length >= TARGET_CHARS) {
-                    var end = TARGET_CHARS
-                    val space = buffer.lastIndexOf(' ', TARGET_CHARS)
-                    if (space > TARGET_CHARS / 2) end = space
+                val target = (TARGET_CHARS - sectionHeading.length - 1).coerceAtLeast(600)
+                while (buffer.length >= target) {
+                    val end = AuTextbookBoundaries.end(buffer.toString(), target)
                     publish(buffer.substring(0, end))
                     buffer.delete(0, (end - OVERLAP_CHARS).coerceAtLeast(1))
                     overlapPrefix = minOf(OVERLAP_CHARS, buffer.length)
@@ -143,10 +156,19 @@ class LocalPassageIndex(context: Context) :
                 if (found != null) {
                     flush(true)
                     page = found.groupValues[1].toIntOrNull()
+                    sectionHeading = ""
                     return
                 }
-                if (text.isBlank()) return
-                if (buffer.isNotEmpty()) buffer.append(' ')
+                if (text.isBlank()) {
+                    if (buffer.isNotEmpty() && !buffer.endsWith("\n\n")) buffer.append("\n\n")
+                    return
+                }
+                if (AuTextbookBoundaries.isHeading(text)) {
+                    flush(true)
+                    sectionHeading = text.take(120)
+                    hierarchy.accept(text)
+                }
+                if (buffer.isNotEmpty() && !buffer.endsWith("\n")) buffer.append('\n')
                 buffer.append(text.replace(whitespace, " "))
                 flush(false)
             }
@@ -220,13 +242,13 @@ class LocalPassageIndex(context: Context) :
     internal fun batchAfter(documentId: String, after: Long, limit: Int = 64): List<PassageIndexRow> {
         require(validId(documentId) && limit in 1..128)
         return readableDatabase.rawQuery(
-            "SELECT rowid, ordinal, page, body FROM passages WHERE documentId = ? AND rowid > ? ORDER BY rowid LIMIT ?",
+            "SELECT rowid, ordinal, page, body, (SELECT sectionPath FROM passage_structure s WHERE s.documentId = passages.documentId AND s.ordinal = CAST(passages.ordinal AS INTEGER)) FROM passages WHERE documentId = ? AND rowid > ? ORDER BY rowid LIMIT ?",
             arrayOf(documentId, after.toString(), limit.toString())
         ).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) {
                     add(PassageIndexRow(cursor.getLong(0), IndexedPassage(cursor.getString(3),
-                        cursor.getString(2)?.toIntOrNull(), cursor.getString(1).toInt(), 0)))
+                        cursor.getString(2)?.toIntOrNull(), cursor.getString(1).toInt(), 0, cursor.getString(4).orEmpty())))
                 }
             }
         }
@@ -245,7 +267,7 @@ class LocalPassageIndex(context: Context) :
         )
         val cancellation = currentCoroutineContext()
         readableDatabase.rawQuery(
-            "SELECT ordinal, page, body FROM passages WHERE documentId = ? AND passages MATCH ?",
+            "SELECT ordinal, page, body, (SELECT sectionPath FROM passage_structure s WHERE s.documentId = passages.documentId AND s.ordinal = CAST(passages.ordinal AS INTEGER)) FROM passages WHERE documentId = ? AND passages MATCH ?",
             arrayOf(documentId, expression)
         ).use { cursor ->
             while (cursor.moveToNext()) {
@@ -259,9 +281,11 @@ class LocalPassageIndex(context: Context) :
                     if (token in termSet) frequency[token] = minOf(5, (frequency[token] ?: 0) + 1)
                 }
                 // Exact token coverage dominates repeated keyword frequency.
-                val score = frequency.size * 10 + frequency.values.sum()
+                val section = cursor.getString(3).orEmpty()
+                val sectionHits = termRegex.findAll(section.lowercase(Locale.ROOT)).map { it.value }.toSet().count { it in termSet }
+                val score = frequency.size * 10 + frequency.values.sum() + sectionHits * 2
                 if (score <= 0) continue
-                val hit = IndexedPassage(text, page, ordinal, score)
+                val hit = IndexedPassage(text, page, ordinal, score, section)
                 val weakest = best.peek()
                 if (best.size < limit) best.add(hit)
                 else if (weakest != null && (score > weakest.score ||
@@ -306,6 +330,7 @@ class LocalPassageIndex(context: Context) :
         writableDatabase.beginTransaction()
         try {
             writableDatabase.execSQL("DELETE FROM passages WHERE documentId = ?", arrayOf(documentId))
+            writableDatabase.execSQL("DELETE FROM passage_structure WHERE documentId = ?", arrayOf(documentId))
             writableDatabase.execSQL("DELETE FROM indexed_documents WHERE documentId = ?", arrayOf(documentId))
             writableDatabase.setTransactionSuccessful()
         } finally {
@@ -339,7 +364,7 @@ class LocalPassageIndex(context: Context) :
 
     companion object {
         private const val DB_NAME = "datacube-passages.db"
-        private const val INDEX_VERSION = 2
+        private const val INDEX_VERSION = 3
         private const val TARGET_CHARS = 800
         private const val OVERLAP_CHARS = 120
         private const val MAX_PASSAGES = 400_000

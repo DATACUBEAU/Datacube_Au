@@ -29,7 +29,7 @@ object ModelCatalog {
         ModelSpec(
             "kokoro-82m-cpu", "Kokoro · Neural voices", ModelRole.VOICE,
             "https://huggingface.co/litert-community/Kokoro-82M",
-            4, "Natural offline narration · 54 voices"
+            4, "Natural offline narration · 54 voices · capable phones only; use Android voice if slow"
         ),
         ModelSpec(
             "embeddinggemma-2-270m", "EmbeddingGemma 2 · 270M", ModelRole.EMBEDDING,

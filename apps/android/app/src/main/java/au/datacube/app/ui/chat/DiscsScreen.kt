@@ -259,6 +259,7 @@ fun DiscsScreen(
         if (audioPath == null && !alreadyAdded) prompt = ""
         if (!alreadyAdded) turns.add(ChatMessage(label, emptyList(), true, audioPath = audioPath))
         val requestEffort = effort.forDevice(context)
+        val retrievalLimit = au.datacube.app.data.rag.AuRuntimePreferences(context).retrievalLimit(requestEffort)
         session.searching = true
         session.activitySteps.clear()
         session.searchingStage = "Understanding your question"
@@ -304,7 +305,7 @@ fun DiscsScreen(
                     turns.add(ChatMessage(question,emptyList(),false,answer=it))
                     return@launch
                 }
-                val intent = GistRequestRouter.classify(followUp.query)
+                val intent = au.datacube.app.data.rag.AuIntelligenceRouter.libraryIntent(followUp.query)
                 if (intent == GistIntent.LIBRARY_COUNT || intent == GistIntent.LIBRARY_LIST) {
                     events += "Checked local document library"
                     turns.add(ChatMessage(question, emptyList(), false,
@@ -318,15 +319,21 @@ fun DiscsScreen(
                         ?.takeIf { it.matches.isNotEmpty() }
                     val groundedFollowUp = previousGrounded != null &&
                         (followUp.contextual || DocumentQueryInterpreter.isReferentialFollowUp(question))
-                    val searchDocuments = if (collectionId != null) {
-                        !ScopedChatRouting.isSocialGreeting(question)
-                    } else intent == GistIntent.DOCUMENT_SEARCH || groundedFollowUp
+                    val searchDocuments = au.datacube.app.data.rag.AuIntelligenceRouter.shouldSearchLibrary(
+                        question, intent, collectionId != null, groundedFollowUp)
                     val retrievalQuestion = if (groundedFollowUp && previousGrounded != null)
                         followUp.query + " " + previousGrounded.question.take(350)
                     else followUp.query
                     session.searchingStage = if (searchDocuments) "Searching your documents" else "Preparing a reply"
+                    val intelligence = au.datacube.app.data.rag.AuIntelligenceRouter.plan(
+                        followUp.query, retrievalQuestion, searchDocuments, effort = requestEffort)
                     val sourceResults = if (searchDocuments) {
-                        CrossDocumentSearch(context).search(library, retrievalQuestion, limit = requestEffort.sourceLimit)
+                        val searcher = CrossDocumentSearch(context)
+                        events += if (intelligence.queries.size > 1) "Planned ${intelligence.queries.size} focused searches" else "Selected a single retrieval"
+                        au.datacube.app.data.rag.AuIntelligenceRouter.retrieve(intelligence, retrievalLimit,
+                            search = { query -> searcher.search(library, query, limit = retrievalLimit) },
+                            key = { Triple(it.documentId, it.page, it.text) },
+                            report = { event -> session.searchingStage = event; events += event })
                     } else emptyList()
                     if (searchDocuments) {
                         events += "Searched extracted text across ${library.size} document(s)"
@@ -368,7 +375,7 @@ fun DiscsScreen(
                                 retrievalQuestion, contextPairs.map { au.datacube.app.data.rag.RagTurn(it.first, it.second) },
                                 matches.map { au.datacube.app.data.rag.RagEvidence(it.text,it.page,it.documentId,it.documentName) },
                                 compact = AuConversationContext.compactModel(ActiveLocalChatModel(context).selected()),
-                                effort = requestEffort)
+                                effort = requestEffort, retrievalLimit = retrievalLimit)
                             matches = grounded.evidence.map { SourceSnippet(it.text,it.page,it.documentId,it.documentName) }
                             turns[answerIndex] = turns[answerIndex].copy(matches = matches)
                             grounded.value
@@ -383,13 +390,18 @@ fun DiscsScreen(
                         try {
                             LocalGenerativeEngine.generate(context, input + personalization.contextFor(question, requestEffort), allowGeneral = !searchDocuments,
                                 generalOnly = !searchDocuments, effort = generationEffort, question = followUp.query,
-                                visualRequested = au.datacube.app.data.rag.AuTeachingPolicy.plan(followUp.query).visual == au.datacube.app.data.rag.AuTeachingPolicy.Visual.REQUESTED) { text ->
+                                visualRequested = intelligence.visual,
+                                sourceEvidence = matches.map { au.datacube.app.data.rag.RagEvidence(it.text,it.page,it.documentId,it.documentName) },
+                                onStage = { event -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { session.searchingStage = event; events += event } }) { text ->
                                 raw.append(text)
                             }
                             events += if (searchDocuments)
                                 "AU generated a document-grounded response"
                             else "AU generated a general-knowledge response"
-                            val completedAnswer = raw.finish()
+                            val draft = raw.finish()
+                            val completedAnswer = if (searchDocuments) au.datacube.app.data.rag.AuConditionalReview.review(
+                                context, followUp.query, draft, input, matches.size, requestEffort,
+                                report = { event -> session.searchingStage = event; events += event }) else draft
                             turns[answerIndex] = turns[answerIndex].copy(
                                 answer = completedAnswer,
                                 generating = false,
@@ -552,8 +564,10 @@ fun DiscsScreen(
                 }
             }
         } else {
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = chatListState, reverseLayout = true,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(Modifier.fillMaxSize(), state = chatListState, reverseLayout = true,
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp,
+                    bottom = if (chatListState.canScrollBackward) 48.dp else 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 itemsIndexed(turns.asReversed(), key = { i, _ -> turns.lastIndex - i }) { reversedIndex, message ->
                     val messageIndex = turns.lastIndex - reversedIndex
@@ -667,15 +681,17 @@ fun DiscsScreen(
                     }
                 }
             }
-        }
-
-        if (turns.isNotEmpty() && chatListState.canScrollBackward) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                FilledTonalIconButton(onClick = { followLatest = true; uiScope.launch { chatListState.scrollToItem(0) } }) {
-                    Icon(Icons.Outlined.ArrowDownward, "Jump to latest message")
+                if (turns.isNotEmpty() && chatListState.canScrollBackward) {
+                    IconButton(onClick = { followLatest = true; uiScope.launch { chatListState.scrollToItem(0) } },
+                        modifier = Modifier.align(Alignment.BottomCenter).size(44.dp)) {
+                        Icon(Icons.Outlined.ArrowDownward, "Jump to latest message",
+                            tint = MaterialTheme.colorScheme.primary)
+                    }
                 }
             }
         }
+
+
         if (session.searching && !turns.any { it.generating }) {
             AuWorkingStatus(stage = session.searchingStage, onStop = { session.activeRequest?.cancel() }, startedAt = session.requestStartedAt, steps = session.activitySteps.toList())
         }

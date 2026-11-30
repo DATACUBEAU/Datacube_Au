@@ -24,7 +24,7 @@ class SemanticIndexWorker(context: Context, params: WorkerParameters) : Coroutin
             return@withContext Result.failure(workDataOf(KEY_ERROR to "Download the EmbeddingGemma 2 search model."))
         val db = DataCubeDatabase.get(applicationContext)
         val dao = db.semanticChunks()
-        val model = LocalEmbeddingRuntime.MODEL_ID
+        val model = LocalEmbeddingRuntime.INDEX_ID
         val staging = "$model:staging"
         val notifications = LocalNotificationService(applicationContext)
         val index = LocalPassageIndex(applicationContext)
@@ -65,7 +65,9 @@ class SemanticIndexWorker(context: Context, params: WorkerParameters) : Coroutin
                 for ((nextRowId, chunk) in batch) {
                     currentCoroutineContext().ensureActive()
                     check(chunk.ordinal == done + vectors.size) { "Source index sequence changed." }
-                    val vector = LocalEmbeddingRuntime.embed(applicationContext, chunk.text, background = true)
+                    val embeddingText = if (chunk.sectionPath.isBlank()) chunk.text
+                        else "Section: " + chunk.sectionPath + "\n" + chunk.text
+                    val vector = LocalEmbeddingRuntime.embed(applicationContext, embeddingText, background = true)
                     if (dimension == null) dimension = vector.size
                     check(vector.size == dimension) { "Embedding dimensions changed." }
                     vectors += SemanticVectorChunk(id, staging, chunk.ordinal, chunk.page, chunk.text,

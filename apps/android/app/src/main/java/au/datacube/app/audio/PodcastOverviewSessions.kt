@@ -155,7 +155,8 @@ class PodcastOverviewSession(private val documentId: String) {
                     val hash = requireNotNull(PersistentStudyNotes.sourceHash(app.filesDir, documentId)) {
                         "The extracted document exceeds the verified local study limit."
                     }
-                    SequentialDocumentDigest.build(app, documentId, sourceFile, hash) { count ->
+                    SequentialDocumentDigest.build(app, documentId, sourceFile, hash,
+                        onStage = { event -> withContext(Dispatchers.Main) { stage = event } }) { count ->
                         withContext(Dispatchers.Main) { stage = "Reading sequentially · $count sections prepared" }
                     }
                 } else null
@@ -200,9 +201,10 @@ class PodcastOverviewSession(private val documentId: String) {
                 """.trimIndent()
                 check(instructions.length <= 18_000) { "Podcast prompt exceeds the local context budget." }
                 val raw = StringBuilder()
-                stage = "AU is preparing the conversation"
+                stage = "Preparing grounded podcast prompt"
                 var lastProgress = 0L
-                LocalGenerativeEngine.generate(app, instructions, studyTask = true, studyOutputTokens = 2304) { part ->
+                LocalGenerativeEngine.generate(app, instructions, studyTask = true, studyOutputTokens = 1800,
+                    onStage = { event -> withContext(Dispatchers.Main) { stage = event } }) { part ->
                     check(raw.length + part.length <= 12_000) { "Podcast response exceeds the local transcript limit." }
                     raw.append(part)
                     val now = SystemClock.elapsedRealtime()
@@ -211,7 +213,7 @@ class PodcastOverviewSession(private val documentId: String) {
                         val count = visible.lineSequence().count { it.startsWith("HOST:", true) || it.startsWith("GUIDE:", true) }
                         withContext(Dispatchers.Main) {
                             stage = if (count > 0) "Writing dialogue · $count speaker turns drafted"
-                                else "AI is writing the conversation"
+                                else "Receiving model output · waiting for first speaker"
                         }
                         lastProgress = now
                     }
@@ -219,6 +221,7 @@ class PodcastOverviewSession(private val documentId: String) {
                 stage = "Checking the two-speaker transcript"
                 val text = ModelOutputCleaner.visible(raw.toString(), evidence.size)
                 val parsed = PodcastDialogue.parse(text)
+                stage = "Saving podcast for offline playback"
                 withContext(Dispatchers.IO) {
                     saveFile(app.filesDir, parsed)
                     File(app.filesDir, "podcast-audio/$documentId").deleteRecursively()

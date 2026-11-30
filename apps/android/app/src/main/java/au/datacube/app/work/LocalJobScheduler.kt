@@ -67,6 +67,17 @@ class LocalJobScheduler(context: Context) {
                 workDataOf(DocumentIntegrityWorker.KEY_JOB_ID to job.id))
             enqueue(job.id, job.kind)
         }
+        val semantic = LocalSemanticSearch(appContext)
+        val lexical = au.datacube.app.data.rag.LocalPassageIndex(appContext)
+        try {
+            database.documents().observeAll().first().forEach { document ->
+                val source = au.datacube.app.data.ExtractedTextStore.fileFor(appContext.filesDir, document.id)
+                if (source.isFile) {
+                    if (!lexical.hasCurrent(document.id, source)) LexicalIndexWorker.schedule(appContext, document.id)
+                    else if (semantic.supported()) semantic.scheduleIndex(document.id)
+                }
+            }
+        } finally { lexical.close() }
         // Update persisted indexing requests too, including documents that already
         // finished extraction. No new indexing jobs or duplicate downloads are created.
         if (DocumentWorkPolicy.hasLegacyIndexWork(workManager)) {

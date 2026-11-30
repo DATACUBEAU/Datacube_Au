@@ -11,10 +11,14 @@ class OfflineNarrationPreferences(context: Context) {
         "datacube_offline_narration", Context.MODE_PRIVATE
     )
 
-    // Auto uses downloaded Kokoro when present, otherwise a device-only Android voice.
+    // Android is the low-latency default. Legacy automatic preference keeps the chooser.
     var readAloudEngine: String
-        get() = preferences.getString("read_aloud_engine", "auto").orEmpty().takeIf { it in setOf("auto", "android", "kokoro") } ?: "auto"
-        set(value) { require(value in setOf("auto", "android", "kokoro")); preferences.edit().putString("read_aloud_engine", value).apply() }
+        get() = when (val saved = preferences.getString("read_aloud_engine", "android")) {
+            "auto" -> "ask"
+            "android", "kokoro", "ask" -> saved
+            else -> "android"
+        }
+        set(value) { require(value in setOf("ask", "android", "kokoro")); preferences.edit().putString("read_aloud_engine", value).apply() }
 
     var neuralVoice: String
         get() = preferences.getString("read_aloud_neural_voice", "af_bella").orEmpty()

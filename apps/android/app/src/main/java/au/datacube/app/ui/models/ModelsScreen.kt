@@ -207,6 +207,8 @@ private fun ModelCard(
     val working = work?.state == WorkInfo.State.RUNNING ||
         work?.state == WorkInfo.State.ENQUEUED || work?.state == WorkInfo.State.BLOCKED
     val complete = installed()
+    var healthMessage by remember(model.id, complete) { mutableStateOf<String?>(null) }
+    var checkingHealth by remember(model.id, complete) { mutableStateOf(false) }
     LaunchedEffect(model.id, complete) { if(complete) onAvailabilityChanged() }
     var chooseNetwork by remember(model.id) { mutableStateOf(false) }
     var revision by remember(model.id) { mutableIntStateOf(0) }
@@ -289,7 +291,7 @@ private fun ModelCard(
                 when {
                     working && complete -> "Installed · saving external backup"
                     complete -> when (model.role) {
-                        ModelRole.EMBEDDING -> "Ready for local indexing"
+                        ModelRole.EMBEDDING -> if (model.id == au.datacube.app.data.rag.LocalEmbeddingRuntime.MODEL_ID) "Installed · runtime verified during indexing" else "Installed · adapter not enabled"
                         ModelRole.VOICE -> "Ready for Podcast"
                         ModelRole.GENERATION -> if (isActive) "Active chat model" else "Installed"
                     }
@@ -298,6 +300,25 @@ private fun ModelCard(
                 }, style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (complete && !working && model.id == au.datacube.app.data.rag.LocalEmbeddingRuntime.MODEL_ID) {
+                OutlinedButton(enabled = !checkingHealth, onClick = {
+                    checkingHealth = true
+                    healthMessage = null
+                    scope.launch {
+                        try {
+                            val dimensions = au.datacube.app.data.rag.LocalEmbeddingRuntime.healthCheck(context)
+                            healthMessage = "Runtime verified · $dimensions dimensions"
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            healthMessage = "Runtime test failed: " + (error.message ?: "Search unavailable").take(180)
+                        } finally { checkingHealth = false }
+                    }
+                }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (checkingHealth) "Testing real embeddings…" else "Test search model")
+                }
+                healthMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            }
             if (complete && model.role == ModelRole.GENERATION && !isActive) {
                 Button(onClick = onUse, modifier = Modifier.fillMaxWidth()) { Text("Use for AU Chat") }
             }

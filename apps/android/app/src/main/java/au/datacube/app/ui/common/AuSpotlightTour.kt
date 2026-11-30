@@ -33,11 +33,11 @@ internal enum class TourPage { HOME, DOCUMENTS, GIST, SETTINGS, MODELS }
 internal enum class TourTarget { DOCUMENTS, UPLOAD, GIST, GIST_INPUT, SETTINGS, MODELS, RECOMMEND, FOLDER, DOCUMENT_TOOLS }
 internal enum class AuTourStep(val page:TourPage,val target:TourTarget,val title:String,val detail:String,val action:String) {
     DOCUMENTS(TourPage.HOME,TourTarget.DOCUMENTS,"Your library","Keep textbooks and related files together.","Open Documents"),
-    UPLOAD(TourPage.DOCUMENTS,TourTarget.UPLOAD,"Add a document","Use Upload Documents to choose PDFs or text files. You can do this later.","Continue"),
+    UPLOAD(TourPage.DOCUMENTS,TourTarget.UPLOAD,"Add a document","Use Upload Documents after installing the required search model. Existing files remain readable.","Continue"),
     GIST(TourPage.HOME,TourTarget.GIST,"Ask AU","Gist is for questions with or without a textbook.","Open Gist"),
     INPUT(TourPage.GIST,TourTarget.GIST_INPUT,"Start a conversation","Type a question here. AU can explain difficult ideas with diagrams and step-by-step cards.","Continue"),
-    SETTINGS(TourPage.HOME,TourTarget.SETTINGS,"Your preferences","Settings is where you manage AU, models and support.","Open Settings"),
-    MODELS(TourPage.SETTINGS,TourTarget.MODELS,"Set up AI","Open Models to get the chat and search models. Voice is optional.","Open Models"),
+    SETTINGS(TourPage.HOME,TourTarget.SETTINGS,"Your preferences","Settings is where you manage AU, models and support. Automatic AI limits suit your device; advanced settings can reduce or tune the workload.","Open Settings"),
+    MODELS(TourPage.SETTINGS,TourTarget.MODELS,"Set up AI","Open Models to install the required document search model and a chat model. Voice is optional.","Open Models"),
     RECOMMEND(TourPage.MODELS,TourTarget.RECOMMEND,"Find the right models","AU checks memory and storage. Review its suggested chat, document search and optional voice models.","Continue"),
     FOLDER(TourPage.MODELS,TourTarget.FOLDER,"Prepare downloads","Choose a backup folder. Then review each model's size and confirm Wi-Fi or mobile data. Nothing downloads automatically.","Finish")
 }

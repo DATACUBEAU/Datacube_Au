@@ -509,6 +509,9 @@ fun DocumentChatWorkspace(
         }
                         if (llmInstalled && cleanPrompt.isNotEmpty() && !textPreview.isNullOrBlank() && !session.searching && (alreadyAdded || userTurns < ConversationWindow.MAX_USER_TURNS)) {
                             val requestEffort = effort.forDevice(context)
+                            val runtimePrefs = au.datacube.app.data.rag.AuRuntimePreferences(context)
+                            val retrievalLimit = runtimePrefs.retrievalLimit(requestEffort)
+                            val retrievalMode = runtimePrefs.retrievalMode()
                             if (!alreadyAdded) messages.add(ChatMessage(displayQuestion, emptyList(), true, audioPath = audioPath))
                             if (audioPath == null && !alreadyAdded) prompt = ""
                             session.searching = true
@@ -543,7 +546,7 @@ fun DocumentChatWorkspace(
                                         messages.add(ChatMessage(cleanPrompt, emptyList(), false, answer = reply, steps = events.toList()))
                                         return@launch
                                     }
-                                    if (DocumentChatIntent.isGreeting(cleanPrompt)) {
+                                    if (au.datacube.app.data.rag.AuIntelligenceRouter.documentGreeting(cleanPrompt)) {
                                         events += "Identified a conversational greeting"
                                         val answerIndex = messages.size
                                         messages.add(ChatMessage(
@@ -642,6 +645,7 @@ fun DocumentChatWorkspace(
                                             "Sampled passages across the complete document index"
                                         else "Selected source passages from the available preview"
                                     } else {
+                                        suspend fun retrieveOne(query: String): List<SourceSnippet> {
                                         session.searchingStage = "Searching document text"
                                         val indexedMatches = withContext(Dispatchers.IO) {
                                             runCatching {
@@ -649,7 +653,7 @@ fun DocumentChatWorkspace(
                                                 try {
                                                     val source = ExtractedTextStore.fileFor(context.filesDir, documentId)
                                                     if (index.hasCurrent(documentId, source)) {
-                                                        index.search(documentId, plan.retrievalQuery, source, limit = requestEffort.sourceLimit)
+                                                        index.search(documentId, query, source, limit = retrievalLimit)
                                                     } else null
                                                 } finally {
                                                     index.close()
@@ -658,37 +662,50 @@ fun DocumentChatWorkspace(
                                         }
                                         val keywordMatches = if (indexedMatches != null) {
                                             indexedMatches.map { SourceSnippet(it.text, it.page) }
-                                        } else findRelevantSnippets(plan.retrievalQuery, textPreview)
+                                        } else findRelevantSnippets(query, textPreview)
                                         events += if (indexedMatches != null)
                                             "Searched and ranked full-document passages"
                                         else "Ranked available preview excerpts using BM25"
-                                        val lexicalFastPath = indexedMatches != null &&
+                                        val lexicalFastPath = retrievalMode == au.datacube.app.data.rag.AuRetrievalMode.HYBRID && indexedMatches != null &&
                                             au.datacube.app.data.rag.AuInteractiveLatency.canUseLexicalOnly(
-                                                plan.retrievalQuery, requestEffort, keywordMatches.firstOrNull()?.text)
+                                                query, requestEffort, keywordMatches.firstOrNull()?.text)
                                         if (lexicalFastPath) events += "Used exact-term keyword retrieval in Fast mode"
-                                        val vectorMatches = if (semanticSupported && !indexing && !lexicalFastPath) {
+                                        val vectorMatches = if (retrievalMode != au.datacube.app.data.rag.AuRetrievalMode.KEYWORD && semanticSupported && !indexing && !lexicalFastPath) {
                                             session.searchingStage = "Checking semantic matches"
-                                            events += "Queried the on-device vector index"
                                             try {
-                                                semanticSearch.search(documentId, plan.retrievalQuery, requestEffort.sourceLimit)
+                                                val hits = semanticSearch.search(documentId, query, retrievalLimit)
+                                                events += "Semantic retrieval returned ${hits.size} passages"
+                                                hits
                                             } catch (cancelled: CancellationException) {
                                                 throw cancelled
                                             } catch (_: Exception) {
+                                                events += "Semantic retrieval unavailable; used keyword recovery"
                                                 emptyList()
                                             }
                                         } else emptyList()
-                                        usedSemantic = vectorMatches.isNotEmpty()
-                                        matches = GroundedRagPlanner.fuse(
-                                            keywordMatches.map { RagEvidence(it.text, it.page) },
+                                        val hasVector = vectorMatches.isNotEmpty()
+                                        usedSemantic = usedSemantic || hasVector
+                                        val result = GroundedRagPlanner.fuse(
+                                            (if (retrievalMode == au.datacube.app.data.rag.AuRetrievalMode.VECTOR && hasVector) emptyList() else keywordMatches).map { RagEvidence(it.text, it.page) },
                                             vectorMatches.map { RagEvidence(it.text, it.page) },
-                                            limit = requestEffort.sourceLimit
+                                            limit = retrievalLimit, query = query
                                         ).map { SourceSnippet(it.text, it.page) }
-                                        if (usedSemantic) events += "Combined keyword and vector results"
+                                        if (hasVector) events += if (retrievalMode == au.datacube.app.data.rag.AuRetrievalMode.VECTOR) "Selected vector results" else "Combined keyword and vector results"
+                                        else if (retrievalMode == au.datacube.app.data.rag.AuRetrievalMode.VECTOR) events += "No usable vector results; used keyword recovery"
+                                        return result
+                                        }
+                                        val intelligence = au.datacube.app.data.rag.AuIntelligenceRouter.plan(
+                                            followUp.query, plan.retrievalQuery, true, effort = requestEffort)
+                                        events += if (intelligence.queries.size > 1) "Planned ${intelligence.queries.size} focused searches" else "Selected a single retrieval"
+                                        matches = au.datacube.app.data.rag.AuIntelligenceRouter.retrieve(
+                                            intelligence, retrievalLimit, search = { retrieveOne(it) },
+                                            key = { Pair(it.page, it.text) },
+                                            report = { event -> session.searchingStage = event; events += event })
                                     }
                                     if (collectionId != null && !plan.overview) {
                                         session.searchingStage = "Searching collection"
                                         val other = au.datacube.app.data.rag.CrossDocumentSearch(context).search(
-                                            collectionDocuments.filter { it.id != documentId }, plan.retrievalQuery, requestEffort.sourceLimit)
+                                            collectionDocuments.filter { it.id != documentId }, plan.retrievalQuery, retrievalLimit)
                                         val local = matches.map { it.copy(documentId = documentId, documentName = documentName) }
                                         val related = other.map { SourceSnippet(it.text,it.page,it.documentId,it.documentName) }
                                         // Interleave so neither the open file nor its collection peers crowd out all evidence.
@@ -697,7 +714,7 @@ fun DocumentChatWorkspace(
                                                 local.getOrNull(i)?.let { add(it) }
                                                 related.getOrNull(i)?.let { add(it) }
                                             }
-                                        }.distinctBy { Triple(it.documentId,it.page,it.text) }.take(requestEffort.sourceLimit)
+                                        }.distinctBy { Triple(it.documentId,it.page,it.text) }.take(retrievalLimit)
                                         events += "Searched readable documents in this collection"
                                     } else {
                                         matches = matches.map { it.copy(documentId = documentId, documentName = documentName) }
@@ -722,7 +739,8 @@ fun DocumentChatWorkspace(
                                                     "Do not claim to have found it in any textbook. State uncertainty if needed. Question: " +
                                                     followUp.query,
                                                 allowGeneral = true, generalOnly = true, effort = requestEffort, question = followUp.query,
-                                                 visualRequested = au.datacube.app.data.rag.AuTeachingPolicy.plan(followUp.query).visual == au.datacube.app.data.rag.AuTeachingPolicy.Visual.REQUESTED) { part ->
+                                                 visualRequested = au.datacube.app.data.rag.AuTeachingPolicy.plan(followUp.query).visual == au.datacube.app.data.rag.AuTeachingPolicy.Visual.REQUESTED,
+                                                 onStage = { event -> withContext(Dispatchers.Main) { session.searchingStage = event; events += event } }) { part ->
                                                 raw.append(part)
                                             }
                                             val completedAnswer = raw.finish()
@@ -750,7 +768,7 @@ fun DocumentChatWorkspace(
                                             plan.contextualQuestion ?: cleanPrompt, previous,
                                             matches.map { RagEvidence(it.text, it.page,it.documentId,it.documentName) },
                                             compact = AuConversationContext.compactModel(ActiveLocalChatModel(context).selected()),
-                                            effort = requestEffort
+                                            effort = requestEffort, retrievalLimit = retrievalLimit
                                         )
                                         events += "Built context from ${grounded.evidence.size} source passages"
                                         matches = grounded.evidence.map { SourceSnippet(it.text, it.page,it.documentId,it.documentName) }
@@ -759,11 +777,15 @@ fun DocumentChatWorkspace(
                                         try {
                                             session.searchingStage = "AU is thinking"
                                             LocalGenerativeEngine.generate(context, grounded.value + personalization?.contextFor(cleanPrompt, requestEffort).orEmpty(), effort = requestEffort, question = followUp.query,
-                                                 visualRequested = au.datacube.app.data.rag.AuTeachingPolicy.plan(followUp.query).visual == au.datacube.app.data.rag.AuTeachingPolicy.Visual.REQUESTED) { part ->
+                                                 visualRequested = au.datacube.app.data.rag.AuTeachingPolicy.plan(followUp.query).visual == au.datacube.app.data.rag.AuTeachingPolicy.Visual.REQUESTED,
+                                                  sourceEvidence = grounded.evidence,
+                                                  onStage = { event -> withContext(Dispatchers.Main) { session.searchingStage = event; events += event } }) { part ->
                                                 generated.append(part)
                                             }
-                                            val completed = generated.finish()
-                                            // Never replace text the user has already read with a second ungrounded generation.
+                                            val draft = generated.finish()
+                                            val completed = au.datacube.app.data.rag.AuConditionalReview.review(
+                                                context, followUp.query, draft, grounded.value, grounded.evidence.size, requestEffort,
+                                                report = { event -> session.searchingStage = event; events += event })
                                             if (completed.startsWith("I could not verify that in the available document passages", ignoreCase = true)) {
                                                 events += "Available evidence did not establish the answer"
                                             } else events += "AU generated an answer using the selected evidence"
@@ -945,9 +967,11 @@ fun DocumentChatWorkspace(
                 }
             }
         } else {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(
-                Modifier.weight(1f).fillMaxWidth(), state = chatListState, reverseLayout = true,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                Modifier.fillMaxSize(), state = chatListState, reverseLayout = true,
+                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp,
+                    bottom = if (chatListState.canScrollBackward) 48.dp else 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 itemsIndexed(messages.asReversed(), key = { i, _ -> messages.lastIndex - i }) { reversedIndex, message ->
@@ -1120,14 +1144,16 @@ fun DocumentChatWorkspace(
                 }
                 item { DocumentChatModelNotice(llmInstalled, onOpenModels) }
             }
-        }
-        if (messages.isNotEmpty() && chatListState.canScrollBackward) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                FilledTonalIconButton(onClick = { followLatest = true; scope.launch { chatListState.scrollToItem(0) } }) {
-                    Icon(Icons.Outlined.ArrowDownward, "Jump to latest message")
+                if (messages.isNotEmpty() && chatListState.canScrollBackward) {
+                    IconButton(onClick = { followLatest = true; scope.launch { chatListState.scrollToItem(0) } },
+                        modifier = Modifier.align(Alignment.BottomCenter).size(44.dp)) {
+                        Icon(Icons.Outlined.ArrowDownward, "Jump to latest message",
+                            tint = MaterialTheme.colorScheme.primary)
+                    }
                 }
             }
         }
+
         if (session.searching && !messages.any { it.generating }) {
             AuWorkingStatus(stage = session.searchingStage, onStop = { session.activeRequest?.cancel() }, startedAt = session.requestStartedAt, steps = session.activitySteps.toList())
         }
@@ -1485,7 +1511,8 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
                 if (!ready) StudyModelSetup(onOpenModels)
                 if (session.working) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text("AI is preparing your questions", style = MaterialTheme.typography.bodySmall)
+                    Text(session.stage.ifBlank { "Preparing practice questions" }, style = MaterialTheme.typography.bodySmall)
+                    au.datacube.app.ui.common.AuElapsedFeedback(session.stage)
                     TextButton(onClick = { requested = false; session.stop() }) { Text("Stop") }
                 } else if (!requested && session.error == null && questions.isNotEmpty()) {
                     OutlinedButton(onClick = {
