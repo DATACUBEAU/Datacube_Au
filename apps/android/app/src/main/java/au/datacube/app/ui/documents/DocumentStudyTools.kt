@@ -668,8 +668,8 @@ fun DocumentChatWorkspace(
                                         else "Ranked available preview excerpts using BM25"
                                         val lexicalFastPath = retrievalMode == au.datacube.app.data.rag.AuRetrievalMode.HYBRID && indexedMatches != null &&
                                             au.datacube.app.data.rag.AuInteractiveLatency.canUseLexicalOnly(
-                                                query, requestEffort, keywordMatches.firstOrNull()?.text)
-                                        if (lexicalFastPath) events += "Used exact-term keyword retrieval in Fast mode"
+                                                if (query == plan.retrievalQuery) followUp.query else query, requestEffort, keywordMatches.firstOrNull()?.text)
+                                        if (lexicalFastPath) events += "Used focused keyword retrieval for a simple definition"
                                         val vectorMatches = if (retrievalMode != au.datacube.app.data.rag.AuRetrievalMode.KEYWORD && semanticSupported && !indexing && !lexicalFastPath) {
                                             session.searchingStage = "Checking semantic matches"
                                             try {
