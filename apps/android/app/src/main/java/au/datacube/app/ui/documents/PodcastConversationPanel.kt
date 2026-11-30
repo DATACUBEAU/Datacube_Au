@@ -24,6 +24,7 @@ import au.datacube.app.audio.NeuralNarration
 import au.datacube.app.audio.SmoothOfflineNarration
 import au.datacube.app.audio.PodcastOverviewSession
 import au.datacube.app.audio.PodcastSpeaker
+import au.datacube.app.ui.common.AuSpeechWaveform
 import au.datacube.app.data.rag.LocalGenerativeEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -53,7 +54,7 @@ fun PodcastConversationPanel(
     val playbackStage = session.playbackStage
     val playbackError = session.playbackError
     var showTranscript by remember(documentId) { mutableStateOf(false) }
-    var smoothVoice by remember(documentId, neuralReady) { mutableStateOf(!neuralReady) }
+    var smoothVoice by remember(documentId) { mutableStateOf(true) }
 
     fun startPlayback() {
         if (!smoothVoice && !neuralReady) return
@@ -91,30 +92,74 @@ fun PodcastConversationPanel(
             ) {
                 FilterChip(
                     selected = smoothVoice,
+                    enabled = !listening,
                     onClick = {
                         if (!listening) smoothVoice = true
                     },
-                    label = { Text("Mobile voice") }
+                    label = { Text("Android · fast") }
                 )
                 FilterChip(
                     selected = !smoothVoice,
                     enabled = neuralReady && !listening,
                     onClick = { smoothVoice = false },
-                    label = { Text("Kokoro") }
+                    label = { Text("Kokoro · neural") }
                 )
             }
-            AuPodcastStage(
-                playing = listening && !session.paused,
-                activeSpeaker = turns.getOrNull(activeSpeakerIndex)?.speaker,
-                status = if (listening) playbackStage else "",
-                hasScript = turns.isNotEmpty(),
-                enabled = (smoothVoice || neuralReady) && !session.generating,
-                onPlayPause = {
-                    if (listening) {
-                        session.togglePlaybackPause()
-                    } else startPlayback()
+            if (turns.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.Headphones, null, tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(28.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("Audio overview", style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold)
+                                Text(if (session.paused) "Paused" else if (listening) playbackStage
+                                    else if (session.positionMs > 0L && session.positionMs >= session.durationMs) "Completed"
+                                    else "Ready to listen", style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        AuSpeechWaveform(session.waveform, session.positionMs, session.durationMs,
+                            enabled = listening && session.durationMs > 0L, onSeek = session::seek)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(enabled = listening && session.durationMs > 0,
+                                onClick = { session.seek(session.positionMs - 15_000L) }) {
+                                Icon(Icons.Outlined.Replay, "Back 15 seconds")
+                            }
+                            FilledIconButton(
+                                modifier = Modifier.size(60.dp),
+                                enabled = (smoothVoice || neuralReady) && !session.generating,
+                                onClick = { if (listening) session.togglePlaybackPause() else startPlayback() }
+                            ) {
+                                Icon(if (listening && !session.paused) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                                    if (listening && !session.paused) "Pause podcast" else "Play podcast",
+                                    modifier = Modifier.size(32.dp))
+                            }
+                            IconButton(enabled = listening && session.durationMs > 0,
+                                onClick = { session.seek(session.positionMs + 15_000L) }) {
+                                Icon(Icons.Outlined.Forward, "Forward 15 seconds")
+                            }
+                        }
+                        if (listening && activeSpeakerIndex >= 0) {
+                            Text(if (turns.getOrNull(activeSpeakerIndex)?.speaker == PodcastSpeaker.HOST) "Host speaking" else "Guide speaking",
+                                color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                        }
+                        session.voiceNotice?.let {
+                            Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (!smoothVoice && !listening)
+                            Text("Neural voice can be slower on some phones. AU falls back to Android if audio stalls.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
-            )
+            }
             if (listening && activeSpeakerIndex < 0) {
                 au.datacube.app.ui.common.AuElapsedFeedback(playbackStage)
             }
@@ -166,7 +211,7 @@ fun PodcastConversationPanel(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall
                     )
-                    if (listening && !session.paused) CircularProgressIndicator(
+                    if (listening && !session.paused && activeSpeakerIndex < 0) CircularProgressIndicator(
                         Modifier.size(18.dp), strokeWidth = 2.dp)
                 }
                 if (listening) TextButton(onClick = session::stopPlayback) { Text("Stop audio") }
