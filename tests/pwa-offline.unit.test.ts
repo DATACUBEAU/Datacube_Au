@@ -229,6 +229,11 @@ test('checked-in service worker does not cache new private endpoints or redirect
   const privateResponse = new Response('account content', { headers: { 'Cache-Control': 'private, no-store' } });
   assert.equal(await guard!({response:privateResponse}), null);
   assert.equal(await guard!({response:new Response('account content',{headers:{Vary:'Cookie'}})}), null);
+  assert.equal(await guard!({response:new Response('account content',{headers:{Vary:'Accept-Encoding, Authorization'}})}), null);
+  assert.equal(await guard!({response:new Response('account content',{headers:{Vary:'*'}})}), null);
+  const redirectedResponse = new Response('redirected account content');
+  Object.defineProperty(redirectedResponse, 'redirected', { value: true });
+  assert.equal(await guard!({response:redirectedResponse}), null);
   const publicResponse = new Response('public content',{headers:{'Cache-Control':'public, max-age=60'}});
   assert.equal(await guard!({response:publicResponse}), publicResponse);
 });
