@@ -1,0 +1,127 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+
+type Subscription = {
+  status?: unknown; cancel_at_period_end?: unknown;
+  paystack_subscription_code?: unknown; metadata?: unknown;
+};
+
+/** Account removal cannot stand in for provider cancellation. */
+export function deletionBillingBlocked(row: Subscription | null): boolean {
+  if (!row) return false;
+  const status = String(row.status || '').trim().toLowerCase();
+  if (['canceled', 'cancelled', 'expired'].includes(status)) return false;
+  if (status !== 'non_renewing' || row.cancel_at_period_end !== true) return true;
+  if (!row.paystack_subscription_code) return false;
+  const metadata = row.metadata as Record<string, unknown> | null;
+  return metadata?.gateway_cancel_mode !== 'remote_cancel';
+}
+
+export class AccountDeletionBlocked extends Error {
+  constructor(public readonly code: string, message: string) { super(message); }
+}
+
+// Explicit ownership columns from the current schema. Tables with two owner
+// fields are handled independently, not with a first-success fallback.
+// Financial transaction records and platform audit records are not destroyed.
+const USER_DATA: ReadonlyArray<readonly [string, string]> = [
+  ['au_messages', 'user_id'],
+  ['au_sessions', 'user_id'],
+  ['au_sessions', 'owner_id'],
+  ['au_documents', 'owner_id'],
+  ['au_documents', 'user_id'],
+  ['au_feedback', 'user_id'],
+  ['au_user_feedback', 'user_id'],
+  ['au_activity_log', 'user_id'],
+  ['au_events', 'user_id'],
+  ['au_debug_logs', 'user_id'],
+  ['au_rate_limits', 'owner_id'],
+  ['au_mobile_device_authorizations', 'approved_user_id'],
+  ['feature_flags', 'user_id'],
+  ['au_user_preferences', 'user_id'],
+  ['au_user_entitlements', 'user_id'],
+  ['entitlement_grants', 'user_id'],
+  ['billing_subscriptions', 'user_id'],
+  ['billing_customers', 'user_id'],
+  ['au_user_profiles', 'user_id'],
+];
+
+type StorageEntry = { name: string; id?: string | null; metadata?: unknown };
+
+/** Collect all files before mutating anything. Reject incomplete traversal. */
+export async function collectAccountFiles(
+  list: (folder: string, offset: number) => Promise<StorageEntry[]>,
+  root: string,
+): Promise<string[]> {
+  const paths: string[] = [];
+  const pending = [root];
+  const visited = new Set<string>();
+  const PAGE = 100;
+  let pages = 0;
+  while (pending.length) {
+    const folder = pending.pop()!;
+    if (visited.has(folder)) throw new Error('Duplicate storage directory');
+    visited.add(folder);
+    for (let offset = 0; ; offset += PAGE) {
+      if (++pages > 200 || paths.length > 10_000) throw new Error('Account storage cleanup exceeds safe bounds');
+      const entries = await list(folder, offset);
+      for (const entry of entries) {
+        if (!entry.name || entry.name.includes('/') || entry.name === '.' || entry.name === '..')
+          throw new Error('Unexpected storage entry');
+        const path = folder + '/' + entry.name;
+        if (entry.id || entry.metadata) paths.push(path);
+        else pending.push(path);
+      }
+      if (entries.length < PAGE) break;
+    }
+  }
+  if (paths.length > 10_000) throw new Error('Account storage cleanup exceeds safe bounds');
+  return paths;
+}
+
+export async function deleteOwnAccount(supabase: SupabaseClient, userId: string, accessToken: string): Promise<void> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId)) {
+    throw new Error('Invalid authenticated subject');
+  }
+  const { data: subscription, error: billingError } = await supabase.from('billing_subscriptions')
+    .select('status,cancel_at_period_end,paystack_subscription_code,metadata').eq('user_id', userId).maybeSingle();
+  if (billingError) throw billingError;
+  if (deletionBillingBlocked(subscription)) throw new AccountDeletionBlocked(
+    'billing_cancellation_required', 'Turn off automatic renewal in Billing before deleting your account. If renewal cannot be verified, contact support.'
+  );
+  // Both historic private buckets and both observed ownership layouts.
+  const { data: buckets, error: bucketError } = await supabase.storage.listBuckets();
+  if (bucketError) throw bucketError;
+  const known = new Set(['DataCube', 'documents', process.env.NEXT_PUBLIC_SUPABASE_BUCKET, process.env.BUCKET].filter(Boolean));
+  const fileSets: Array<{ bucket: string; paths: string[] }> = [];
+  for (const bucket of buckets || []) {
+    if (!known.has(bucket.id)) continue;
+    const storage = supabase.storage.from(bucket.id);
+    const paths = new Set<string>();
+    for (const root of [userId, 'uploads/' + userId]) {
+      const found = await collectAccountFiles(async (folder, offset) => {
+        const { data, error } = await storage.list(folder, { limit: 100, offset, sortBy: { column: 'name', order: 'asc' } });
+        if (error) throw error;
+        return data || [];
+      }, root);
+      found.forEach(path => paths.add(path));
+    }
+    fileSets.push({ bucket: bucket.id, paths: [...paths] });
+  }
+  // Stop on a real error rather than reporting success after partial cleanup.
+  for (const { bucket, paths } of fileSets) {
+    for (let i = 0; i < paths.length; i += 100) {
+      const { error } = await supabase.storage.from(bucket).remove(paths.slice(i, i + 100));
+      if (error) throw error;
+    }
+  }
+  for (const [table, column] of USER_DATA) {
+    const { error } = await supabase.from(table).delete().eq(column, userId);
+    if (error) throw error;
+  }
+  // The auth row is deliberately last; the remaining auth-linked data uses
+  // foreign key cascades. Do not claim success if the final operation fails.
+  const { error: logoutError } = await supabase.auth.admin.signOut(accessToken, 'global');
+  if (logoutError) throw logoutError;
+  const { error: authError } = await supabase.auth.admin.deleteUser(userId);
+  if (authError) throw authError;
+}
