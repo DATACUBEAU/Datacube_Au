@@ -84,6 +84,11 @@ internal fun AuRuntimeSettingsDialog(onDismiss: () -> Unit) {
                 Text("Run ${index + 1} · ${if (sample.warm) "warm model" else "model loaded"} · ${sample.model}",
                     style = MaterialTheme.typography.labelMedium)
                 Text("First visible output: ${sample.firstVisibleMs} ms · Total: ${sample.totalMs} ms", style = MaterialTheme.typography.bodySmall)
+                sample.firstNativeMs?.let { Text("First native stream chunk: $it ms", style = MaterialTheme.typography.bodySmall) }
+                if (sample.availableBeforeMiB != null && sample.availableAfterMiB != null) {
+                    Text("System available RAM: ${sample.availableBeforeMiB} → ${sample.availableAfterMiB} MiB (not peak app memory)",
+                        style = MaterialTheme.typography.labelSmall)
+                }
                 sample.stages.filter { it.contains(" ms") || it.contains("Reused") }.takeLast(8).forEach {
                     Text(it, style = MaterialTheme.typography.labelSmall)
                 }
