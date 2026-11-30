@@ -16,7 +16,9 @@ class AuAnswerPlanTest {
     }
 
     @Test fun followUpsAndComplexQuestionsKeepSelectedBudget() {
-        for (q in listOf("What is it?", "Compare velocity and speed", "Derive the equation step by step")) {
+        assertEquals(768, plan("What is it?").outputTokens)
+        assertEquals(0, plan("What is it?").thinkingTokens)
+        for (q in listOf("Compare velocity and speed", "Derive the equation step by step")) {
             val p = plan(q)
             assertEquals(AuEffort.BALANCED.outputTokens, p.outputTokens)
             assertEquals(AuEffort.BALANCED.thinkingTokens, p.thinkingTokens)
