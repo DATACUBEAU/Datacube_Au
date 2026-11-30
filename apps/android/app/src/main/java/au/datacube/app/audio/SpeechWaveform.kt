@@ -46,6 +46,30 @@ internal object SpeechWaveform {
         return null
     }
 
+    /** Only published PCM16 samples; never read bytes still being generated. */
+    fun sampleRawPcm(file: File, samples: Long, bins: Int = 64): List<Float> {
+        if (samples <= 0 || bins !in 8..96) return emptyList()
+        return try {
+            val result = FloatArray(bins)
+            RandomAccessFile(file, "r").use { input ->
+                val count = minOf(samples, input.length()/2)
+                if (count <= 0) return emptyList()
+                repeat(bins) { bin ->
+                    val first = (count * bin / bins).coerceAtMost(count-1)
+                    val last = (count * (bin+1) / bins).coerceIn(first+1,count)
+                    var peak = 0
+                    repeat(24) { index ->
+                        input.seek((first+(last-first-1)*index/23)*2)
+                        peak = maxOf(peak, abs(java.lang.Short.reverseBytes(input.readShort()).toInt()))
+                    }
+                    result[bin] = peak/32768f
+                }
+            }
+            val max = result.maxOrNull() ?: 0f
+            if (max > 0f) result.map { it/max } else result.toList()
+        } catch (_: Exception) { emptyList() }
+    }
+
     fun sample(parts: List<Pair<File, Long>>, bins: Int = 48): List<Float> {
         require(bins in 8..96)
         if (parts.isEmpty() || parts.size > 64 || parts.any { it.second <= 0L }) return emptyList()
