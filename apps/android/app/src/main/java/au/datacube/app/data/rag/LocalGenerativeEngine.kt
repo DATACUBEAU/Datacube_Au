@@ -52,6 +52,7 @@ object LocalGenerativeEngine {
         loadedBytes = file.length()
         loadedModified = file.lastModified()
     }
+    private var loadedContextWindow: Int? = null
     private var loadedWithAudio = false
     private var loadedWithVision = false
 
@@ -103,6 +104,7 @@ object LocalGenerativeEngine {
                     engine?.close()
                     engine = null
                     loadedPath = null
+                    loadedContextWindow = null
                     loadedWithAudio = false
                     loadedWithVision = false
                     VerifiedModelActivation.verify(source, artifact.sha256,
@@ -200,7 +202,9 @@ object LocalGenerativeEngine {
             val lowRam = manager?.isLowRamDevice == true || (memory.totalMem in 1L..(6L * 1024 * 1024 * 1024)) ||
                 (memory.availMem in 1L..(1024L * 1024 * 1024))
             check(!memory.lowMemory) { "Device memory is critically low. Close other apps or select a smaller local model before retrying." }
-            val coldLoad = !matchesLoadedFile(file) || engine == null || (image != null && !loadedWithVision)
+            val runtime = AuRuntimePreferences(context).read()
+            val requestedWindow = runtime.explicitContextWindow(groundedPrompt, effort, image != null, studyTask || reviewTask || runtime.nativeTools || visualRequested || AuVisualPlan.select(question).template != null || AuVisualPlan.select(question).simulation != null)
+            val coldLoad = loadedContextWindow != requestedWindow || !matchesLoadedFile(file) || engine == null || (image != null && !loadedWithVision)
             if (coldLoad) {
                 onStage("Verifying installed model integrity")
                 engine?.close()
@@ -218,12 +222,14 @@ object LocalGenerativeEngine {
                     modelPath = file.absolutePath,
                     backend = Backend.CPU(),
                     visionBackend = if (image != null) Backend.CPU() else null,
+                    maxNumTokens = requestedWindow,
                     cacheDir = context.cacheDir.absolutePath
                 ))
                 // initialize may throw; do not close a failed/uninitialized engine.
                 candidate.initialize()
                 engine = candidate
                 rememberLoadedFile(file)
+                loadedContextWindow = requestedWindow
                 loadedWithAudio = false
                 loadedWithVision = image != null
             }
@@ -246,7 +252,6 @@ object LocalGenerativeEngine {
                 effectiveEffort.ordinal >= AuEffort.BALANCED.ordinal) AuVisualPlan.optionalInstruction(question) else null
             val answerPlan = if (studyTask) null else AuAnswerPlan.build(question, effectiveEffort, modelId,
                 lowRam, useVisual || optionalVisual != null, image != null)
-            val runtime = AuRuntimePreferences(context).read()
             val manual = !studyTask && !reviewTask && !runtime.automatic
             val constrained = memory.lowMemory || manager?.isLowRamDevice == true || memory.availMem < 1024L * 1024 * 1024
             val thinkingBudget = if (reviewTask) 0 else answerPlan?.thinkingTokens
@@ -255,7 +260,9 @@ object LocalGenerativeEngine {
                 sourceEvidence.isNotEmpty() && image == null) AuEvidenceTool(sourceEvidence.take(8)) else null
             if (!studyTask && !reviewTask && useVisual) onStage("Preparing native visual · " +
                 (selection.template?.title ?: selection.simulation?.key ?: selection.kind.name.lowercase()))
+            if (!studyTask && !reviewTask) onStage("Compute admission · ${acquiredAt - submittedAt} ms · CPU · context ${requestedWindow?.toString() ?: "model default"}")
             onStage("Preparing model context")
+            val conversationStarted = android.os.SystemClock.elapsedRealtime()
             val conversation = checkNotNull(engine).createConversation(
                 ConversationConfig(
                     systemInstruction = Contents.of(
@@ -316,6 +323,7 @@ object LocalGenerativeEngine {
                 )
             )
             val startedAt = android.os.SystemClock.elapsedRealtime()
+            if (!studyTask && !reviewTask) onStage("Conversation setup · ${startedAt - conversationStarted} ms")
             var firstChunkAt: Long? = null
             var chunks = 0
             var outputChars = 0L
@@ -345,6 +353,7 @@ object LocalGenerativeEngine {
                         else autoTemplate?.missingIllustration(completed)
                     missing?.let { onText(it) }
                 }
+                if (!studyTask && !reviewTask) onStage("Generation complete · ${android.os.SystemClock.elapsedRealtime() - startedAt} ms")
                 success = true
                 if (!studyTask) LocalComputeGate.retainRecentChat()
             } catch (failure: Exception) {
@@ -388,6 +397,7 @@ object LocalGenerativeEngine {
         loadedPath = null
         loadedBytes = -1L
         loadedModified = -1L
+        loadedContextWindow = null
         loadedWithAudio = false
         loadedWithVision = false
     }
