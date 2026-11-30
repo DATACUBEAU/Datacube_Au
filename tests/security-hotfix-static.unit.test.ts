@@ -113,8 +113,8 @@ test('service worker and public assets do not carry credential plumbing', () => 
     // not other occurrences of Authorization or any credential value.
     const scanned = file === 'public/sw.js' || file === 'public/worker-b6b5fd1e189c1b82.js'
       ? text
-          .replaceAll('/cookie|authorization|\\*/i.test(r.headers.get("Vary")||"")', '')
-          .replaceAll('/cookie|authorization|\\*/i.test(String(s.headers.get("Vary")||""))', '')
+          .split('/cookie|authorization|\\*/i.test(r.headers.get("Vary")||"")').join('')
+          .split('/cookie|authorization|\\*/i.test(String(s.headers.get("Vary")||""))').join('')
       : text;
     if (/Authorization|Bearer|service_role|SUPABASE_SERVICE_ROLE|OPENAI_API_KEY|OPENROUTER_API_KEY|ANTHROPIC_API_KEY|QDRANT_API_KEY|VPS_SHARED_SECRET/i.test(scanned)) {
       findings.push(file);
