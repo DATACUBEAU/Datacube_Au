@@ -82,9 +82,9 @@ class DocumentTextExtractionWorker(
             notifications.updateDocumentWorker(this, documentId, foreground, "Extracting document text · 0%", 0)
             extractor.extract(source, destination) { progress ->
                 val bounded = progress.coerceIn(0.0, 0.95)
-                database.jobs().updateProgress(jobId, bounded, System.currentTimeMillis())
                 val percentage = (bounded * 100).toInt()
                 if (percentage - lastNotified >= 5 || percentage >= 95 && lastNotified < 95) {
+                    database.jobs().updateProgress(jobId, bounded, System.currentTimeMillis())
                     // Replaces the same silent status, not dozens of notification dots.
                     setProgress(workDataOf("percentage" to percentage))
                     notifications.updateDocumentWorker(this, documentId, foreground, "Extracting document text · $percentage%", percentage)
