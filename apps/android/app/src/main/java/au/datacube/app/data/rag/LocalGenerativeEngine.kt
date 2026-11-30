@@ -228,6 +228,7 @@ object LocalGenerativeEngine {
                 loadedWithVision = image != null
             }
             val loadedAt = android.os.SystemClock.elapsedRealtime()
+            if (!studyTask && !reviewTask) onStage(if (coldLoad) "Model ready · ${(loadedAt - acquiredAt)} ms" else "Reused loaded chat model")
             currentCoroutineContext().ensureActive()
             manager?.getMemoryInfo(memory)
             if (memory.lowMemory) {
@@ -329,7 +330,7 @@ object LocalGenerativeEngine {
                     if (part.isNotEmpty()) {
                         if (firstChunkAt == null) {
                             firstChunkAt = android.os.SystemClock.elapsedRealtime()
-                            onStage("Streaming generated content")
+                            onStage("Streaming generated content · first output ${firstChunkAt!! - startedAt} ms")
                         }
                         chunks++
                         outputChars += part.length
