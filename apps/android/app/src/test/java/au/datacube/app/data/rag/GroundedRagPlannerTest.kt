@@ -13,6 +13,7 @@ class GroundedRagPlannerTest {
             listOf(RagEvidence("Verified evidence.", 7, "doc", "Physics.pdf")))
         assertTrue(result.value.contains(question))
         assertTrue(result.value.contains("FINISH WITH TWO EXAMPLES"))
+        assertTrue(result.value.trimEnd().endsWith(question))
         assertEquals("Verified evidence.", result.evidence.single().text)
         assertTrue(result.value.contains("[1] Physics.pdf · Page 7:"))
     }
