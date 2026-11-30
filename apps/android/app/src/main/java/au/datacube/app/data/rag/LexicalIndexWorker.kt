@@ -44,7 +44,14 @@ class LexicalIndexWorker(context: Context, parameters: WorkerParameters) :
             if (db.documents().find(documentId) != null) {
                 notifications.showIndexComplete(documentId)
                 // Optional embedding index is scheduled automatically, without opening chat.
-                LocalSemanticSearch(applicationContext).scheduleIndex(documentId)
+                try {
+                    LocalSemanticSearch(applicationContext).scheduleIndex(documentId)
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) {
+                    // Lexical indexing already committed successfully. Startup or an
+                    // explicit retry can schedule the independent semantic index later.
+                    notifications.showSemanticFailed(documentId)
+                }
             } else {
                 index.remove(documentId)
             }
