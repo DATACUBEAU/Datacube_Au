@@ -58,7 +58,7 @@ object GroundedRagPlanner {
             "[${index + 1}] " + (item.documentName?.replace('\n', ' ')?.take(100)?.let { "$it · " } ?: "") +
                 (item.page?.let { "Page $it" } ?: "Page unspecified") + ":\n"
         }
-        val fixed = prefix.length + rules.length + evidenceHeading.length + headers.sumOf { it.length + 2 }
+        val fixed = prefix.length + 1 + rules.length + evidenceHeading.length + headers.sumOf { it.length + 2 }
         // Prefer source evidence and the full current question over old chat context.
         val evidenceReserve = minOf(candidates.sumOf { minOf(it.text.trim().length, maxPassageChars) },
             (budget - fixed).coerceAtLeast(0))
@@ -98,7 +98,6 @@ object GroundedRagPlanner {
         val usable = candidates.map { it.copy(text = AuContextBudget.reduce(question, it.text, perTokens, perPassage)) }
         require(usable.all { it.text.isNotBlank() }) { "No readable evidence fits the local context budget." }
         val prompt = buildString {
-            append(prefix)
             append(context)
             append(evidenceHeading)
             usable.forEachIndexed { index, item ->
@@ -107,6 +106,8 @@ object GroundedRagPlanner {
                 appendLine()
             }
             append(rules)
+            append("\n")
+            append(prefix)
         }
         check(prompt.length <= budget && AuContextBudget.estimate(prompt) <= tokenBudget) { "Document context exceeds its estimated prompt budget." }
         return RagPrompt(prompt, usable)
