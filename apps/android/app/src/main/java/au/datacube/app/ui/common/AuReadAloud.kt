@@ -445,12 +445,12 @@ internal fun rememberAuReadAloud(key: String): AuReadAloudState {
 internal fun AuReadAloudAction(speech: AuReadAloudState, id: Int, answer: String) {
     val context = LocalContext.current
     var choosing by remember(id, answer) { mutableStateOf(false) }
-    var selected by remember(id, answer) { mutableStateOf("kokoro") }
+    var selected by remember(id, answer) { mutableStateOf("android") }
     IconButton(onClick = {
         if (speech.active == id && speech.canToggle) speech.toggle()
         else if (speech.active == id && speech.preparing) speech.stop()
         else if (OfflineNarrationPreferences(context).readAloudEngine == "ask" && speech.neuralAvailable) {
-            selected = "kokoro"; choosing = true
+            selected = "android"; choosing = true
         } else speech.playPreferred(id, answer)
     }) {
         Icon(if (speech.active == id && speech.playing) Icons.Outlined.Pause else Icons.Outlined.VolumeUp,
@@ -462,7 +462,7 @@ internal fun AuReadAloudAction(speech: AuReadAloudState, id: Int, answer: String
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     listOf(Triple("kokoro", "Kokoro", "Natural local AI voice · prepares audio first"),
-                        Triple("android", "Android", "Speak immediately using installed voice")).forEach { (engine, label, description) ->
+                        Triple("android", "Android", "Fast offline voice · streams real audio as it is prepared")).forEach { (engine, label, description) ->
                         Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
                             color = if (selected == engine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                             contentColor = if (selected == engine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant) {
@@ -495,40 +495,20 @@ private fun timeLabel(ms: Long): String {
 internal fun AuReadAloudBar(speech: AuReadAloudState) {
     AnimatedVisibility(visible = speech.active != null) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            var scrub by remember(speech.active) { mutableStateOf<Float?>(null) }
-            val fraction = (scrub ?: speech.fraction).coerceIn(0f, 1f)
-            val accent = MaterialTheme.colorScheme.primary
-            val unplayed = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .32f)
-            val levels = speech.waveform
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = speech::toggle, enabled = speech.canToggle,
                     modifier = Modifier.size(44.dp)) {
                     Icon(if (speech.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
                         contentDescription = if (speech.playing) "Pause read aloud" else "Resume read aloud",
-                        tint = if (speech.canToggle) accent else unplayed,
-                        modifier = Modifier.size(20.dp))
+                        modifier = Modifier.size(22.dp))
                 }
-                Box(Modifier.weight(1f).height(44.dp), contentAlignment = Alignment.Center) {
-                Canvas(Modifier.fillMaxWidth().height(24.dp).padding(horizontal = 10.dp)) {
-                    // Real PCM levels when available. Otherwise a uniform timeline,
-                    // never invented speech amplitudes.
-                    val count = if (levels.isEmpty()) 64 else levels.size
-                    val spacing = size.width / count
-                    repeat(count) { index ->
-                        val level = levels.getOrNull(index) ?: .48f
-                        val x = (index + .5f) * spacing
-                        val h = size.height * level.coerceIn(.10f, 1f)
-                        drawLine(if (index.toFloat() / count < fraction) accent else unplayed,
-                            Offset(x, center.y - h / 2), Offset(x, center.y + h / 2),
-                            strokeWidth = (spacing * .45f).coerceAtLeast(1f), cap = StrokeCap.Round)
-                    }
+                key(speech.active) {
+                    AuSpeechWaveform(speech.waveform, speech.positionMs, speech.durationMs,
+                        enabled = speech.canSeek, modifier = Modifier.weight(1f),
+                        onSeek = { target ->
+                            if (speech.durationMs > 0L) speech.seekFraction((target.toDouble()/speech.durationMs).toFloat())
+                        })
                 }
-                if (speech.canSeek) Slider(value = fraction, onValueChange = { scrub = it },
-                    onValueChangeFinished = { scrub?.let(speech::seekFraction); scrub = null },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = SliderDefaults.colors(thumbColor = Color.Transparent,
-                        activeTrackColor = Color.Transparent, inactiveTrackColor = Color.Transparent))
-            }
             }
             if (speech.preparing || speech.streaming) Text(speech.stage,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
