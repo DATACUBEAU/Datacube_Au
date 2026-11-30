@@ -10,6 +10,15 @@ import org.junit.Test
 class AndroidUpdateSourceTest {
     private val update = AndroidUpdateRelease(25, "1.0.25", "apk", 1024, "hash", "notes")
 
+    @Test fun explicitRefreshCanReplaceFailedRequestButKeepsDownloadedApk() {
+        val newer = update.copy(versionCode = 26, versionName = "1.0.26")
+        assertEquals(newer, chooseUpdateForRefresh(update, false, newer))
+        assertEquals(update, chooseUpdateForRefresh(update, true, newer))
+        assertEquals(update, chooseUpdateForRefresh(update, false, null))
+        assertEquals(newer, chooseUpdateForRefresh(null, false, newer))
+        assertNull(chooseUpdateForRefresh(null, false, null))
+    }
+
     @Test fun staleWebsiteDoesNotSuppressGitHubRecovery() = runBlocking {
         val calls = mutableListOf<String>()
         val result = resolveUpdateSources(listOf(
