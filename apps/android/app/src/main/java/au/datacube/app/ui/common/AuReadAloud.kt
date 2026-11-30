@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.Role
 import au.datacube.app.audio.SpeechWaveform
+import au.datacube.app.audio.ProgressiveAndroidSpeech
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -79,7 +80,7 @@ internal class AuReadAloudState(private val context: Context, private val scope:
         val fraction = value.coerceIn(0f, 1f)
         if (!directMode) {
             val target = (durationMs * fraction).toLong()
-            if (streaming) pendingSeek.set(target) else seekTo(target)
+            if (streaming) { pendingSeek.set(target); positionMs = target } else seekTo(target)
             return
         }
         val resume = playing || job?.isActive == true
@@ -167,9 +168,40 @@ internal class AuReadAloudState(private val context: Context, private val scope:
             return
         }
         if (system) {
-            directTurns = au.datacube.app.audio.NeuralTextSegmenter.split(plain, maxChunk = 220, maxText = 12_000)
+            val target = File(context.cacheDir, "au-read-aloud/" + UUID.randomUUID().toString())
+            directory = target
+            preparing = true
+            stage = "Preparing Android audio"
+            val token = ++revision
+            val turns = au.datacube.app.audio.NeuralTextSegmenter.split(plain, maxChunk = 320, maxText = 12_000)
                 .map { au.datacube.app.audio.PodcastTurn(au.datacube.app.audio.PodcastSpeaker.GUIDE, it) }
-            startDirect()
+            // Android synthesizes at the selected rate; cached playback must not apply it twice.
+            playbackSpeed = 1f
+            job = AuAudioPlayback.launch(context, "Reading response aloud", onFinished = { finish(token) }) {
+                try {
+                    val ready = ProgressiveAndroidSpeech.play(context, turns, preference.speed, target,
+                        isPaused = { streamPaused },
+                        takeSeekMs = { pendingSeek.getAndSet(-1L).takeIf { it >= 0L } },
+                        onProgress = { position, duration ->
+                            if (token == revision) {
+                                positionMs = position; durationMs = duration
+                                if (duration > 0L) { streaming = true; preparing = false }
+                            }
+                        },
+                        onWaveform = { if (token == revision) waveform = it },
+                        onStage = { if (token == revision) stage = it },
+                        onStarted = { if (token == revision) playing = !streamPaused })
+                    if (token == revision) {
+                        parts = ready.map { PreparedSpeechPart(it.file, it.durationMs) }
+                        durationMs = parts.sumOf { it.durationMs }
+                        positionMs = durationMs
+                        streaming = false
+                    }
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (failure: Exception) {
+                    if (token == revision) error = failure.message ?: "Android offline voice could not prepare audio."
+                }
+            }
             return
         }
         val target = File(context.cacheDir, "au-read-aloud/" + UUID.randomUUID().toString())
@@ -199,7 +231,8 @@ internal class AuReadAloudState(private val context: Context, private val scope:
                     onStarted = { withContext(Dispatchers.Main.immediate) {
                         if (token == revision) { streaming = true; preparing = false; playing = !streamPaused }
                     } },
-                    isPaused = { streamPaused }, takeSeekMs = { pendingSeek.getAndSet(-1L).takeIf { it >= 0L } })
+                    isPaused = { streamPaused }, takeSeekMs = { pendingSeek.getAndSet(-1L).takeIf { it >= 0L } },
+                    onWaveform = { levels -> withContext(Dispatchers.Main.immediate) { if (token == revision) waveform = levels } })
                 val files = listOf(output)
                 val ready = withContext(Dispatchers.IO) {
                     check(files.isNotEmpty() && files.sumOf { it.length() } <= 128L * 1024 * 1024)
