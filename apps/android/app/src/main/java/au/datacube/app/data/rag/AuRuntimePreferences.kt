@@ -14,14 +14,24 @@ internal data class AuRuntimeSettings(
     val topK: Int = 20,
     val outputCap: Int = 1536,
     val nativeTools: Boolean = false,
-    val reviewAnswers: Boolean = true
+    val reviewAnswers: Boolean = true,
+    val contextWindow: Int = 0
 ) {
     fun bounded() = copy(
+        contextWindow = contextWindow.takeIf { it in setOf(4096, 8192) } ?: 0,
         chunks = chunks.coerceIn(1, 8),
         temperature = if (temperature.isFinite()) temperature.coerceIn(.05f, 1.2f) else .35f,
         topK = topK.coerceIn(1, 64),
         outputCap = outputCap.coerceIn(256, 3072)
     )
+
+    /** Never truncate evidence or multimodal/study inputs merely to fit an experimental cap. */
+    fun explicitContextWindow(prompt: String, effort: AuEffort, multimodal: Boolean, study: Boolean): Int? {
+        val window = bounded().contextWindow
+        if (automatic || window == 0 || multimodal || study) return null
+        val reserved = 1800 + effort.outputTokens + effort.thinkingTokens
+        return window.takeIf { AuContextBudget.estimate(prompt) + reserved <= it }
+    }
 
     fun retrievalMode(): AuRetrievalMode = if (automatic) AuRetrievalMode.HYBRID else retrieval
 
@@ -47,7 +57,8 @@ internal class AuRuntimePreferences(context: Context) {
         topK = prefs.getInt("top_k", 20),
         outputCap = prefs.getInt("output_cap", 1536),
         nativeTools = prefs.getBoolean("native_tools", false),
-        reviewAnswers = prefs.getBoolean("review_answers", true)
+        reviewAnswers = prefs.getBoolean("review_answers", true),
+        contextWindow = prefs.getInt("context_window", 0)
     ).bounded()
 
     fun save(value: AuRuntimeSettings) {
@@ -56,7 +67,7 @@ internal class AuRuntimePreferences(context: Context) {
             .putString("retrieval", s.retrieval.name).putInt("chunks", s.chunks)
             .putFloat("temperature", s.temperature).putInt("top_k", s.topK)
             .putInt("output_cap", s.outputCap).putBoolean("native_tools", s.nativeTools)
-            .putBoolean("review_answers", s.reviewAnswers).apply()
+            .putBoolean("review_answers", s.reviewAnswers).putInt("context_window", s.contextWindow).apply()
     }
     fun reset() = prefs.edit().clear().apply()
 

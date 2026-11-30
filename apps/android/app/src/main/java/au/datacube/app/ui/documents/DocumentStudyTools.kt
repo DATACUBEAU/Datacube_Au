@@ -483,7 +483,7 @@ fun DocumentChatWorkspace(
                 messages[answerIndex] = messages[answerIndex].copy(generating = false, generationError = "AU could not understand this attachment.")
             } finally {
                 session.finishRequest(firstResponseIndex, workStartedAt, kotlinx.coroutines.currentCoroutineContext().isActive) {
-                    au.datacube.app.notifications.LocalNotificationService(context.applicationContext).showAiReady("chat-answer-" + SystemClock.elapsedRealtime(), "AU response is ready", au.datacube.app.notifications.TaskDestination.document(documentId))
+                    au.datacube.app.notifications.LocalNotificationService(context.applicationContext).showAiReady("chat-answer-$chatOwner-$threadId", "AU response is ready", au.datacube.app.notifications.TaskDestination.document(documentId))
                 }
             }
         }
@@ -591,6 +591,7 @@ fun DocumentChatWorkspace(
                                         messages.add(ChatMessage(cleanPrompt,emptyList(),false,answer=it))
                                         return@launch
                                     }
+                                    val retrievalStarted = SystemClock.elapsedRealtime()
                                     val plan = withContext(Dispatchers.Default) {
                                         val understood = DocumentQueryInterpreter.understand(
                                             followUp.query, textPreview.orEmpty(), if (followUp.contextual) null else completed.lastOrNull()?.question
@@ -717,6 +718,7 @@ fun DocumentChatWorkspace(
                                         matches = matches.map { it.copy(documentId = documentId, documentName = documentName) }
                                     }
                                     events += "Linked ${matches.size} source passage(s)"
+                                    events += "Document retrieval and routing · ${SystemClock.elapsedRealtime() - retrievalStarted} ms"
                                     val resultIndex = messages.size
                                     messages.add(ChatMessage(
                                         question = if (followUp.contextual) followUp.query else cleanPrompt, matches = matches, isUser = false,
@@ -831,7 +833,7 @@ fun DocumentChatWorkspace(
                                     messages.add(ChatMessage(cleanPrompt, emptyList(), false, steps = events.toList(), generationError = "Document search could not finish. Try again."))
                                 } finally {
                                     session.finishRequest(firstResponseIndex, workStartedAt, kotlinx.coroutines.currentCoroutineContext().isActive) {
-                                        au.datacube.app.notifications.LocalNotificationService(context.applicationContext).showAiReady("chat-answer-" + SystemClock.elapsedRealtime(), "AU response is ready", au.datacube.app.notifications.TaskDestination.document(documentId))
+                                        au.datacube.app.notifications.LocalNotificationService(context.applicationContext).showAiReady("chat-answer-$chatOwner-$threadId", "AU response is ready", au.datacube.app.notifications.TaskDestination.document(documentId))
                                     }
                                 }
                             }
@@ -938,7 +940,7 @@ fun DocumentChatWorkspace(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if (message.generating) {
-                                    AuWorkingStatus(session.searchingStage, { session.activeRequest?.cancel() },
+                                    AuWorkingStatus(session.searchingStage,
                                         steps = session.activitySteps.toList(), startedAt = session.requestStartedAt, firstVisibleMs = message.firstVisibleMs, hasAnswer = message.answer.isNotBlank())
                                 } else AuCompletedActivity(message.steps, message.workDurationMs, message.firstVisibleMs, message.generationError != null)
                             if ("General knowledge · Not verified in document" in message.steps) {
@@ -1089,7 +1091,7 @@ fun DocumentChatWorkspace(
         }
 
         if (session.searching && !messages.any { it.generating }) {
-            AuWorkingStatus(stage = session.searchingStage, onStop = { session.activeRequest?.cancel() }, startedAt = session.requestStartedAt, steps = session.activitySteps.toList())
+            AuWorkingStatus(stage = session.searchingStage, startedAt = session.requestStartedAt, steps = session.activitySteps.toList())
         }
         if (preparingAttachment) Text("Preparing attachment…", Modifier.padding(horizontal = 16.dp))
         attachmentError?.let { Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error) }

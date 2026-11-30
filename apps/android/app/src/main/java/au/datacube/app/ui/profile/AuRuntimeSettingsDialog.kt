@@ -51,6 +51,15 @@ internal fun AuRuntimeSettingsDialog(onDismiss: () -> Unit) {
             HorizontalDivider()
             Text("Generation parameters")
             Text("Accelerator: CPU (stable)")
+            Text("Text context window (experimental)")
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(0, 4096, 8192).forEach { window ->
+                    FilterChip(selected = (if (manual) settings.contextWindow else 0) == window,
+                        enabled = manual, onClick = { settings = settings.copy(contextWindow = window) },
+                        label = { Text(if (window == 0) "Model default" else "${window / 1024}K") })
+                }
+            }
+            Text("A smaller context may reduce memory use. Large requests, visual attachments and study tasks retain the model default. Physical-device compatibility is not guaranteed.", style = MaterialTheme.typography.bodySmall)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(Modifier.weight(1f)) {
                     Text("Conditional answer review")

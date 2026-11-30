@@ -327,6 +327,7 @@ fun DiscsScreen(
                     session.searchingStage = if (searchDocuments) "Searching your documents" else "Preparing a reply"
                     val intelligence = au.datacube.app.data.rag.AuIntelligenceRouter.plan(
                         followUp.query, retrievalQuestion, searchDocuments, effort = requestEffort)
+                    val retrievalStarted = SystemClock.elapsedRealtime()
                     val sourceResults = if (searchDocuments) {
                         val searcher = CrossDocumentSearch(context)
                         events += if (intelligence.queries.size > 1) "Planned ${intelligence.queries.size} focused searches" else "Selected a single retrieval"
@@ -336,7 +337,7 @@ fun DiscsScreen(
                             report = { event -> session.searchingStage = event; events += event }, coverageText = { it.text })
                     } else emptyList()
                     if (searchDocuments) {
-                        events += "Searched extracted text across ${library.size} document(s)"
+                        events += "Document retrieval · ${SystemClock.elapsedRealtime() - retrievalStarted} ms across ${library.size} document(s)"
                     } else {
                         events += "Prepared a general AU conversation without document search"
                     }
@@ -370,6 +371,7 @@ fun DiscsScreen(
                         val contextPairs = turns.take(answerIndex)
                             .filter { !it.isUser && it.answer.isNotBlank() && !it.generating && it.generationError == null && au.datacube.app.data.rag.AuMemoryCommand.parse(it.question) == null }
                             .takeLast(20).map { it.question to it.answer }
+                        val promptStarted = SystemClock.elapsedRealtime()
                         val input = if (searchDocuments) {
                             val grounded = au.datacube.app.data.rag.GroundedRagPlanner.build(
                                 followUp.query, contextPairs.map { au.datacube.app.data.rag.RagTurn(it.first, it.second) },
@@ -384,6 +386,7 @@ fun DiscsScreen(
                                 compact = AuConversationContext.compactModel(ActiveLocalChatModel(context).selected()),
                                 effort = au.datacube.app.data.rag.AuInteractiveLatency.generalEffort(followUp.query, requestEffort))
                         }
+                        events += "Context preparation · ${SystemClock.elapsedRealtime() - promptStarted} ms"
                         val generationEffort = if (searchDocuments) requestEffort else
                             au.datacube.app.data.rag.AuInteractiveLatency.generalEffort(followUp.query, requestEffort)
                         val raw = session.streamingAnswer(answerIndex, matches.size)
@@ -439,7 +442,7 @@ fun DiscsScreen(
                     generationError = "AU could not finish this request."))
             } finally {
                 session.finishRequest(firstResponseIndex, workStartedAt, kotlinx.coroutines.currentCoroutineContext().isActive) {
-                    au.datacube.app.notifications.LocalNotificationService(context.applicationContext).showAiReady("chat-answer-" + SystemClock.elapsedRealtime(), "AU response is ready", au.datacube.app.notifications.TaskDestination.gist(collectionId))
+                    au.datacube.app.notifications.LocalNotificationService(context.applicationContext).showAiReady("chat-answer-$ownerId-$threadId", "AU response is ready", au.datacube.app.notifications.TaskDestination.gist(collectionId))
                 }
             }
         }
@@ -502,7 +505,7 @@ fun DiscsScreen(
                     generationError = "AU could not understand this attachment.")
             } finally {
                 session.finishRequest(firstResponseIndex, workStartedAt, kotlinx.coroutines.currentCoroutineContext().isActive) {
-                    au.datacube.app.notifications.LocalNotificationService(context.applicationContext).showAiReady("chat-answer-" + SystemClock.elapsedRealtime(), "AU response is ready", au.datacube.app.notifications.TaskDestination.gist(collectionId))
+                    au.datacube.app.notifications.LocalNotificationService(context.applicationContext).showAiReady("chat-answer-$ownerId-$threadId", "AU response is ready", au.datacube.app.notifications.TaskDestination.gist(collectionId))
                 }
             }
         }
@@ -595,7 +598,7 @@ fun DiscsScreen(
                             Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 if ("Memory saved" in message.steps) Text("Memory saved", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
                                 if (message.generating) {
-                                    AuWorkingStatus(session.searchingStage, { session.activeRequest?.cancel() },
+                                    AuWorkingStatus(session.searchingStage,
                                         steps = session.activitySteps.toList(), startedAt = session.requestStartedAt, firstVisibleMs = message.firstVisibleMs, hasAnswer = message.answer.isNotBlank())
                                 } else AuCompletedActivity(message.steps, message.workDurationMs, message.firstVisibleMs, message.generationError != null)
                                 if (message.answer.isNotBlank()) AuRichResponse(message.answer, streaming = message.generating, sourceCount = message.matches.size)
@@ -699,7 +702,7 @@ fun DiscsScreen(
 
 
         if (session.searching && !turns.any { it.generating }) {
-            AuWorkingStatus(stage = session.searchingStage, onStop = { session.activeRequest?.cancel() }, startedAt = session.requestStartedAt, steps = session.activitySteps.toList())
+            AuWorkingStatus(stage = session.searchingStage, startedAt = session.requestStartedAt, steps = session.activitySteps.toList())
         }
         ConversationWindow.warning(userTurns)?.let {
             Text(it, Modifier.padding(horizontal = 18.dp, vertical = 6.dp),

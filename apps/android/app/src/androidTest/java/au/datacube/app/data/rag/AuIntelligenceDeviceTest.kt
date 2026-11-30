@@ -55,6 +55,40 @@ class AuIntelligenceDeviceTest {
         assertTrue(LocalEmbeddingRuntime.healthCheck(context) in 128..4096)
     }
 
+    // Measures the real production chat path, not an isolated synthetic engine.
+    // Requires an installed, publisher-verified model on physical hardware.
+    @Test fun optInProductionColdWarmReloadLatency() = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("auLatencyProbe") == "true")
+        assumeTrue(LocalGenerativeEngine.installed(context))
+        suspend fun sample(label: String): List<String> {
+            val stages = mutableListOf<String>()
+            val raw = StringBuilder()
+            val start = SystemClock.elapsedRealtime()
+            var firstVisible = -1L
+            LocalGenerativeEngine.generate(context,
+                groundedPrompt = "What is photosynthesis? Answer in two short sentences.",
+                generalOnly = true, effort = AuEffort.FAST, question = "What is photosynthesis?",
+                onStage = { stages += it }) { part ->
+                raw.append(part)
+                if (firstVisible < 0 && ModelOutputCleaner.streamingVisible(raw.toString(), 0).isNotBlank()) {
+                    firstVisible = SystemClock.elapsedRealtime() - start
+                }
+            }
+            assertTrue(ModelOutputCleaner.streamingVisible(raw.toString(), 0, final = true).isNotBlank())
+            android.util.Log.i("AuDeviceProbe", "$label firstVisibleMs=$firstVisible totalMs=${SystemClock.elapsedRealtime()-start} stages=$stages")
+            return stages
+        }
+        try {
+            LocalGenerativeEngine.release()
+            sample("cold")
+            assertTrue(sample("warm").any { it == "Reused loaded chat model" })
+            LocalComputeGate.trimIdleModels()
+            assertTrue(sample("evicted").any { it == "Reused verified model file" })
+        } finally {
+            LocalGenerativeEngine.release()
+        }
+    }
+
     // Run on a physical device with a verified installed chat model. Do not enable
     // GPU in production merely because one device passes. Native crashes are possible.
     @Test fun optInCpuGpuCompatibilityProbe() {
