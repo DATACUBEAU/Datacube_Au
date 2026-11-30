@@ -67,10 +67,27 @@ internal object LocalComputeGate {
 
     enum class Engine { CHAT, EMBEDDING, SPEECH }
 
+    fun interactivePending(): Boolean = foreground.get() > 0
+
+    /** Conservative headroom heuristic, not a measurement of native allocations.
+     * Keep small search and chat caches together only when the OS reports room.
+     * Low-RAM/unknown-memory devices retain the prior one-heavy-engine policy. */
+    internal fun canRetainCompeting(totalBytes: Long, availableBytes: Long, lowRam: Boolean,
+        requested: Engine, alreadyResident: Boolean, allocationBytes: Long): Boolean {
+        val gib = 1024L * 1024 * 1024
+        if (lowRam || totalBytes < 6L * gib || availableBytes < 0 || requested == Engine.SPEECH) return false
+        val reserve = when {
+            alreadyResident -> 1536L * 1024 * 1024
+            requested == Engine.EMBEDDING -> 2L * gib
+            else -> maxOf(3L * gib, allocationBytes.coerceIn(0L, 8L * gib) * 5 / 4 + gib)
+        }
+        return availableBytes >= reserve
+    }
+
     /** Called only while holding the gate. Close idle competing model caches
      * on constrained devices before allocating new weights. Never interrupt
      * a live generation or delete model files. */
-    suspend fun prepare(context: Context, engine: Engine) {
+    suspend fun prepare(context: Context, engine: Engine, alreadyResident: Boolean = false, allocationBytes: Long = 0L) {
         val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
         if (Build.VERSION.SDK_INT >= 29 && power != null &&
@@ -79,8 +96,12 @@ internal object LocalComputeGate {
         }
         if (manager != null) {
             val memory = ActivityManager.MemoryInfo().also { manager.getMemoryInfo(it) }
-            if (AuEffort.MAXIMUM.forMemory(memory.totalMem, memory.availMem,
-                    manager.isLowRamDevice || memory.lowMemory) != AuEffort.MAXIMUM) {
+            val legacyKeep = AuEffort.MAXIMUM.forMemory(memory.totalMem, memory.availMem,
+                manager.isLowRamDevice || memory.lowMemory) == AuEffort.MAXIMUM
+            val keep = if (engine == Engine.SPEECH) legacyKeep else canRetainCompeting(
+                memory.totalMem, memory.availMem, manager.isLowRamDevice || memory.lowMemory,
+                engine, alreadyResident, allocationBytes)
+            if (!keep) {
                 if (engine != Engine.CHAT) LocalGenerativeEngine.releaseAdmitted()
                 if (engine != Engine.EMBEDDING) LocalEmbeddingRuntime.closeAdmitted()
             }
