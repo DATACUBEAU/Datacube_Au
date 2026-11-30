@@ -564,7 +564,8 @@ fun DocumentChatWorkspace(
                                                 answer.append(part)
                                             }
                                             events += "AU answered without searching the document"
-                                            val completedAnswer = answer.finish()
+                                            val draft = answer.finish()
+                                             val completedAnswer = withContext(Dispatchers.Default) { au.datacube.app.ui.common.AuVisualController.complete(cleanPrompt, draft).answer }
                                             messages[answerIndex] = messages[answerIndex].copy(
                                                 answer = completedAnswer,
                                                 generating = false,
@@ -737,7 +738,8 @@ fun DocumentChatWorkspace(
                                                  onStage = { event -> withContext(Dispatchers.Main) { session.searchingStage = event; events += event } }) { part ->
                                                 raw.append(part)
                                             }
-                                            val completedAnswer = raw.finish()
+                                            val draft = raw.finish()
+                 val completedAnswer = withContext(Dispatchers.Default) { au.datacube.app.ui.common.AuVisualController.complete(question, draft).answer }
                                             messages[resultIndex] = messages[resultIndex].copy(answer = completedAnswer,
                                                 generating = false)
                                         } catch (cancelled: CancellationException) {
@@ -777,9 +779,14 @@ fun DocumentChatWorkspace(
                                                 generated.append(part)
                                             }
                                             val draft = generated.finish()
-                                            val completed = au.datacube.app.data.rag.AuConditionalReview.review(
+                                            val reviewed = au.datacube.app.data.rag.AuConditionalReview.review(
                                                 context, followUp.query, draft, grounded.value, grounded.evidence.size, requestEffort,
                                                 report = { event -> session.searchingStage = event; events += event })
+                                            val visual = withContext(Dispatchers.Default) {
+                                                au.datacube.app.ui.common.AuVisualController.complete(followUp.query, reviewed)
+                                            }
+                                            visual.event?.let { events += it }
+                                            val completed = visual.answer
                                             if (completed.startsWith("I could not verify that in the available document passages", ignoreCase = true)) {
                                                 events += "Available evidence did not establish the answer"
                                             } else events += "AU generated an answer using the selected evidence"
