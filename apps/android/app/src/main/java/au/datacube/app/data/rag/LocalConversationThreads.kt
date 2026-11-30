@@ -33,6 +33,19 @@ class LocalConversationThreads(private val filesDir: File) {
         mutex.withLock { read(ownerId) }
     }
 
+    /** Select an existing thread for a notification. A deleted thread must not
+     * be recreated or silently relabeled as the completed conversation. */
+    suspend fun openNotification(ownerId: String, threadId: String): ConversationThreadIndex? =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                val current = read(ownerId)
+                if (current.threads.none { it.id == threadId }) return@withLock null
+                val selected = current.copy(activeId = threadId)
+                if (selected != current) write(ownerId, selected)
+                selected
+            }
+        }
+
     /** Explicit recall stays inside the current workspace; ordinary new chats stay independent. */
     suspend fun yesterdayReply(ownerId: String, activeThreadId: String,
         activeEntries: List<ConversationEntry>): String = withContext(Dispatchers.IO) {
