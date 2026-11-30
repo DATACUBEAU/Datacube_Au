@@ -24,6 +24,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -59,73 +66,152 @@ class PodcastOverviewSession(private val documentId: String) {
     var playbackError by mutableStateOf<String?>(null)
         private set
 
+    var positionMs by mutableStateOf(0L)
+        private set
+    var durationMs by mutableStateOf(0L)
+        private set
+    var waveform by mutableStateOf<List<Float>>(emptyList())
+        private set
+    var voiceNotice by mutableStateOf<String?>(null)
+        private set
+    private val pendingSeek = AtomicLong(-1L)
+    private var playbackRevision = 0
+    fun seek(target: Long) {
+        if (!listening || durationMs <= 0) return
+        val bounded = target.coerceIn(0L,durationMs)
+        positionMs = bounded
+        pendingSeek.set(bounded)
+    }
+
     fun play(context: Context, mobileVoice: Boolean, speed: Float) {
         if (listening || generating || turns.isEmpty()) return
         val app = context.applicationContext
-        val offset = resumeTurn.coerceIn(0, turns.lastIndex)
-        val dialogue = turns.drop(offset)
+        val token = ++playbackRevision
+        val dialogue = turns.toList()
         playbackError = null
+        voiceNotice = null
         paused = false
         pauseRequested = false
+        pendingSeek.set(-1L)
         neuralPlayback = !mobileVoice
         listening = true
+        positionMs = 0L
+        durationMs = 0L
+        waveform = emptyList()
+        activeSpeakerIndex = -1
         playbackStage = "Preparing the voices"
         playbackJob = AuAudioPlayback.launch(app, "Preparing or playing podcast", onFinished = {
-            if (playbackJob?.isActive != true) {
+            if (token == playbackRevision) {
                 listening = false
                 activeSpeakerIndex = -1
-                playbackStage = ""
+                playbackJob = null
             }
         }) {
+            var offset = 0
+            val directory = File(app.cacheDir, "podcast-stream/" + UUID.randomUUID().toString())
             try {
                 val onSpeaker: suspend (Int) -> Unit = { index ->
-                    withContext(Dispatchers.Main) {
-                        activeSpeakerIndex = offset + index
-                        resumeTurn = activeSpeakerIndex.coerceIn(0, turns.lastIndex)
+                    withContext(Dispatchers.Main.immediate) {
+                        if (token == playbackRevision) {
+                            activeSpeakerIndex = (offset+index).coerceIn(0,dialogue.lastIndex)
+                            resumeTurn = activeSpeakerIndex
+                        }
                     }
                 }
                 val onStage: suspend (String) -> Unit = { value ->
-                    withContext(Dispatchers.Main) { playbackStage = value }
+                    withContext(Dispatchers.Main.immediate) { if (token == playbackRevision) playbackStage = value }
                 }
-                if (mobileVoice) {
-                    SmoothOfflineNarration.speakDialogue(app, dialogue, speed, onSpeaker, onStage,
-                        distinguishSpeakers = true)
-                } else {
-                    NeuralNarration.speakDialogue(app, dialogue, speed, onSpeaker, onStage,
-                        cacheDirectory = File(app.filesDir, "podcast-audio/$documentId"),
-                        isPaused = { pauseRequested })
+                val progress: suspend (Long, Long) -> Unit = { position, duration ->
+                    withContext(Dispatchers.Main.immediate) {
+                        if (token == playbackRevision) { positionMs = position; durationMs = duration }
+                    }
                 }
-                resumeTurn = 0
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                playbackError = failure.message ?: "Audio playback failed."
+                val levels: suspend (List<Float>) -> Unit = { value ->
+                    withContext(Dispatchers.Main.immediate) { if (token == playbackRevision) waveform = value }
+                }
+                val manager = app.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+                val memory = android.app.ActivityManager.MemoryInfo().also { manager?.getMemoryInfo(it) }
+                var useAndroid = mobileVoice || !NeuralNarration.installed(app) || manager?.isLowRamDevice == true || memory.lowMemory
+                if (useAndroid && !mobileVoice) voiceNotice = "Kokoro unavailable or device memory constrained · using Android voice"
+                if (!useAndroid) {
+                    // Only a lack of actual playback progress triggers fallback; user pauses do not.
+                    var watchdogTriggered = false
+                    try {
+                        coroutineScope {
+                            val lastPosition = AtomicLong(0L)
+                            val lastMovement = AtomicLong(SystemClock.elapsedRealtime())
+                            val neural = async {
+                                NeuralNarration.speakDialogue(app, dialogue, speed, onSpeaker, onStage,
+                                    cacheDirectory = File(app.filesDir, "podcast-audio/$documentId"),
+                                    isPaused = { pauseRequested }, onProgress = { position, duration ->
+                                        progress(position,duration)
+                                        if (position != lastPosition.getAndSet(position)) lastMovement.set(SystemClock.elapsedRealtime())
+                                    }, onWaveform = levels, takeSeekMs = { pendingSeek.getAndSet(-1L).takeIf { it >= 0L } })
+                            }
+                            val watchdog = launch {
+                                while (neural.isActive) {
+                                    delay(500)
+                                    if (pauseRequested) lastMovement.set(SystemClock.elapsedRealtime())
+                                    else if (SystemClock.elapsedRealtime()-lastMovement.get() >= 15_000L) {
+                                        watchdogTriggered = true
+                                        neural.cancel()
+                                        break
+                                    }
+                                }
+                            }
+                            try { neural.await() } finally { watchdog.cancel() }
+                        }
+                    } catch (cancelled: CancellationException) {
+                        if (!watchdogTriggered || !currentCoroutineContext().isActive) throw cancelled
+                        useAndroid = true
+                    } catch (_: Exception) { useAndroid = true }
+                    if (useAndroid) {
+                        offset = activeSpeakerIndex.coerceAtLeast(0)
+                        voiceNotice = "Kokoro stalled · switched to Android voice from the current part"
+                        positionMs = 0L; durationMs = 0L; waveform = emptyList()
+                        pendingSeek.set(-1L)
+                    }
+                }
+                if (useAndroid) {
+                    neuralPlayback = false
+                    ProgressiveAndroidSpeech.play(app, dialogue.drop(offset), speed, directory,
+                        distinguishSpeakers = true, isPaused = { pauseRequested },
+                        takeSeekMs = { pendingSeek.getAndSet(-1L).takeIf { it >= 0L } },
+                        onProgress = progress, onWaveform = levels, onSpeaker = onSpeaker, onStage = onStage)
+                }
+                if (token == playbackRevision) { resumeTurn = 0; playbackStage = "Completed" }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) {
+                if (token == playbackRevision) playbackError = failure.message ?: "Audio playback failed."
             } finally {
-                listening = false
-                paused = false
-                pauseRequested = false
-                activeSpeakerIndex = -1
-                playbackStage = ""
-                playbackJob = null
+                if (token == playbackRevision) {
+                    listening = false; paused = false; pauseRequested = false; activeSpeakerIndex = -1
+                    playbackJob = null
+                }
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { directory.deleteRecursively() }
             }
         }
     }
 
     fun togglePlaybackPause() {
         if (!listening) return
-        if (!neuralPlayback) { stopPlayback(); return }
         pauseRequested = !pauseRequested
         paused = pauseRequested
-        playbackStage = if (paused) "Paused" else "Continuing neural audio"
+        playbackStage = if (paused) "Paused" else "Continuing audio"
     }
 
     fun stopPlayback() {
+        playbackRevision++
         playbackJob?.cancel()
+        playbackJob = null
+        listening = false
         paused = false
         pauseRequested = false
+        activeSpeakerIndex = -1
+        playbackStage = "Stopped"
     }
     fun restartPlayback() {
-        if (!listening) resumeTurn = 0
+        if (!listening) { resumeTurn = 0; positionMs = 0L }
     }
     private var loaded = false
 
