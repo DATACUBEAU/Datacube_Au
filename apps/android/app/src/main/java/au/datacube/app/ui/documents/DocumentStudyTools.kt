@@ -697,7 +697,7 @@ fun DocumentChatWorkspace(
                                         matches = au.datacube.app.data.rag.AuIntelligenceRouter.retrieve(
                                             intelligence, retrievalLimit, search = { retrieveOne(it) },
                                             key = { Pair(it.page, it.text) },
-                                            report = { event -> session.searchingStage = event; events += event })
+                                            report = { event -> session.searchingStage = event; events += event }, coverageText = { it.text })
                                     }
                                     if (collectionId != null && !plan.overview) {
                                         session.searchingStage = "Searching collection"
