@@ -5,6 +5,10 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 
+// Keep large passage bodies out of the hot scoring loop; retrieve only winners.
+data class SemanticScoringRow(val ordinal: Int, val dimension: Int, val vectorBytes: ByteArray)
+data class SemanticEvidenceRow(val ordinal: Int, val page: Int?, val text: String)
+
 @Dao
 interface SemanticChunkDao {
     @Query("SELECT * FROM local_semantic_chunks WHERE documentId = :documentId AND modelId = :modelId ORDER BY ordinal")
@@ -31,6 +35,12 @@ interface SemanticChunkDao {
 
     @Query("SELECT * FROM local_semantic_chunks WHERE documentId = :documentId AND modelId = :modelId AND ordinal > :after ORDER BY ordinal LIMIT :pageSize")
     suspend fun chunkPageAfter(documentId: String, modelId: String, after: Int, pageSize: Int): List<SemanticVectorChunk>
+
+    @Query("SELECT ordinal, dimension, vectorBytes FROM local_semantic_chunks WHERE documentId = :documentId AND modelId = :modelId AND sourceHash = :sourceHash AND ordinal > :after ORDER BY ordinal LIMIT :pageSize")
+    suspend fun scoringPage(documentId: String, modelId: String, sourceHash: String, after: Int, pageSize: Int): List<SemanticScoringRow>
+
+    @Query("SELECT ordinal, page, text FROM local_semantic_chunks WHERE documentId = :documentId AND modelId = :modelId AND sourceHash = :sourceHash AND ordinal IN (:ordinals)")
+    suspend fun evidenceForOrdinals(documentId: String, modelId: String, sourceHash: String, ordinals: List<Int>): List<SemanticEvidenceRow>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(chunks: List<SemanticVectorChunk>)

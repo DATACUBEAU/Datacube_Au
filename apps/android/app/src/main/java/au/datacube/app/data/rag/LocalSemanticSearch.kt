@@ -1,6 +1,7 @@
 package au.datacube.app.data.rag
 
 import android.content.Context
+import androidx.room.withTransaction
 import androidx.work.ExistingWorkPolicy
 import au.datacube.app.work.DocumentWorkPolicy
 import androidx.work.WorkInfo
@@ -76,21 +77,23 @@ class LocalSemanticSearch(private val context: Context) {
             val queryVector = preparedQuery ?: LocalEmbeddingRuntime.embed(app, query.take(6_000), cacheQuery = true)
             val scorer = DenseVectorCodec.PackedScorer(queryVector)
             val count = maxResults.coerceIn(1, 12)
-            val best = PriorityQueue<SemanticSearchHit>(compareBy { it.score })
+            data class ScoredOrdinal(val ordinal: Int, val score: Double)
+            val best = PriorityQueue<ScoredOrdinal>(compareBy { it.score })
             var after = -1
             while (true) {
                 currentCoroutineContext().ensureActive()
-                val page = database.semanticChunks().chunkPageAfter(
-                    documentId, LocalEmbeddingRuntime.INDEX_ID, after, 64
+                val page = database.semanticChunks().scoringPage(
+                    documentId, LocalEmbeddingRuntime.INDEX_ID, indexedHash, after, 64
                 )
                 if (page.isEmpty()) break
                 for (chunk in page) {
-                    if (chunk.sourceHash != indexedHash || queryVector.size != chunk.dimension) continue
+                    currentCoroutineContext().ensureActive()
+                    if (queryVector.size != chunk.dimension) continue
                     val score = runCatching {
                         scorer.score(chunk.vectorBytes, chunk.dimension)
                     }.getOrNull() ?: continue
                     if (!acceptScore(score)) continue
-                    val candidate = SemanticSearchHit(chunk.text, chunk.page, score)
+                    val candidate = ScoredOrdinal(chunk.ordinal, score)
                     if (best.size < count) best.add(candidate)
                     else if (score > best.peek().score) {
                         best.poll()
@@ -99,7 +102,22 @@ class LocalSemanticSearch(private val context: Context) {
                 }
                 after = page.last().ordinal
             }
-            best.toList().sortedByDescending { it.score }
+            val ranked = best.toList().sortedByDescending { it.score }
+            if (ranked.isEmpty()) return@withContext emptyList()
+            // Publish/clear is transactional. Never hydrate winners from a different
+            // source revision, or mix old and new evidence if an index was replaced.
+            val rows = database.withTransaction {
+                val dao = database.semanticChunks()
+                if (dao.sourceHash(documentId, LocalEmbeddingRuntime.INDEX_ID) != indexedHash ||
+                    dao.count(documentId, LocalEmbeddingRuntime.INDEX_ID) != current.count) emptyList()
+                else dao.evidenceForOrdinals(documentId, LocalEmbeddingRuntime.INDEX_ID,
+                    indexedHash, ranked.map { it.ordinal })
+            }.associateBy { it.ordinal }
+            if (rows.size != ranked.size) return@withContext emptyList()
+            ranked.map { winner ->
+                val evidence = rows.getValue(winner.ordinal)
+                SemanticSearchHit(evidence.text, evidence.page, winner.score)
+            }
         }
 
     companion object {
