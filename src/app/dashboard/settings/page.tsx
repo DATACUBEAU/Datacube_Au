@@ -332,7 +332,7 @@ export default function SettingsPage() {
 
       const data = await res.json().catch(() => ({}));
 
-      if (!res.ok) {
+      if (!res.ok || data?.ok !== true) {
         throw new Error(data?.message || 'Account deletion failed.');
       }
 
@@ -343,7 +343,7 @@ export default function SettingsPage() {
 
       toast({
         title: 'Account Deleted',
-        description: 'Your account has been permanently removed.',
+        description: data.message || 'Your account has been removed. Local device files are not affected.',
       });
 
       // Redirect to home
