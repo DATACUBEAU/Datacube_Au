@@ -103,6 +103,8 @@ class CrossDocumentSearch(
         val keyword = rankEvidence(result, limit, tokens)
         val context = appContext
         if (mode == AuRetrievalMode.KEYWORD || context == null) return@withContext keyword
+        if (mode == AuRetrievalMode.HYBRID && AuInteractiveLatency.canUseLexicalOnly(query,
+                AuEffort.BALANCED.forDevice(context), keyword.firstOrNull()?.text)) return@withContext keyword
         val semantic = LocalSemanticSearch(context)
         val vector = try {
             if (!semantic.supported() || documents.none { semantic.hasIndexed(it.id) }) null
