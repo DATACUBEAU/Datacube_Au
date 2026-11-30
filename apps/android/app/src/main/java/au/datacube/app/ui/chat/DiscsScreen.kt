@@ -592,7 +592,7 @@ fun DiscsScreen(
                                     AuWorkingStatus(session.searchingStage, { session.activeRequest?.cancel() },
                                         steps = session.activitySteps.toList(), startedAt = session.requestStartedAt, firstVisibleMs = message.firstVisibleMs, hasAnswer = message.answer.isNotBlank())
                                 } else AuCompletedActivity(message.steps, message.workDurationMs, message.firstVisibleMs, message.generationError != null)
-                                if (message.answer.isNotBlank()) AuRichResponse(message.answer, streaming = message.generating)
+                                if (message.answer.isNotBlank()) AuRichResponse(message.answer, streaming = message.generating, sourceCount = message.matches.size)
                                 if (!message.generating && message.answer.isNotBlank() && message.generationError == null) {
                                     AuMessageActions(message.answer, speech, messageIndex) {
                                         AuResponseFeedback(accountId, "$ownerId:$threadId", messageIndex, message.createdAtEpochMs, "android_gist")
