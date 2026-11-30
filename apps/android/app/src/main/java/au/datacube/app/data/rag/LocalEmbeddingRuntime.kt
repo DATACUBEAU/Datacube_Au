@@ -57,9 +57,10 @@ object LocalEmbeddingRuntime {
                 queryCacheStamp = stamp
             }
             if (cacheQuery && !background) queryCache[text]?.let { return@admit it.copyOf() }
-            LocalComputeGate.prepare(context, LocalComputeGate.Engine.EMBEDDING)
-            if (activePath != model.absolutePath || activeBytes != model.length() ||
-                activeModified != model.lastModified() || active == null) {
+            val resident = activePath == model.absolutePath && activeBytes == model.length() &&
+                activeModified == model.lastModified() && active != null
+            LocalComputeGate.prepare(context, LocalComputeGate.Engine.EMBEDDING, resident, model.length())
+            if (!resident) {
                 active?.close()
                 active = null
                 // Check the full publisher digest when loading, even if files were imported manually.
