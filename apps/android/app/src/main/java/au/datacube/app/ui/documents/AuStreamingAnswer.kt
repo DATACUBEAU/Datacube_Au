@@ -35,8 +35,8 @@ internal class AuStreamingAnswer(
         // While the answer is still hidden, check more frequently for the first visible text.
         // Never throttle discovery of the first actual visible answer. Once text
         // is displayed, publish completed paragraphs promptly and coalesce other chunks.
-        val interval = 80L
-        if (lastVisible.isNotBlank() && previous != null && now - previous < interval && !part.contains('\n')) return
+        val interval = 150L
+        if (lastVisible.isNotBlank() && previous != null && now - previous < interval) return
         emit(snapshot())
         lastUpdate = now
     }
