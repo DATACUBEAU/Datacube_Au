@@ -28,7 +28,8 @@ fun UpdateSettingsCard() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val downloads = remember(context) { AndroidUpdateDownloads(context) }
-    val works by downloads.observe().collectAsState(initial = emptyList())
+    val workFlow = remember(downloads) { downloads.observe() }
+    val works by workFlow.collectAsState(initial = emptyList())
     var release by remember { mutableStateOf(downloads.selected()) }
     var checking by remember { mutableStateOf(false) }
     var submitting by remember { mutableStateOf(false) }
