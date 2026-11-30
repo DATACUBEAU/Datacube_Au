@@ -1013,17 +1013,7 @@ fun DocumentChatWorkspace(
                                     style = MaterialTheme.typography.labelSmall)
                             }
                             if (message.answer.isNotBlank()) {
-                                AuRichResponse(message.answer, streaming = message.generating) { visible, offset ->
-                                    val term = SourceTermGrounding.wordAt(visible, offset)
-                                    val source = term?.let { key ->
-                                        SourceTermGrounding.find(key, message.matches.map { RagEvidence(it.text, it.page) })
-                                    }
-                                    if (source != null) {
-                                        termRequest?.cancel()
-                                        termExplanation = ""
-                                        tappedTerm = source
-                                    }
-                                }
+                                AuRichResponse(message.answer, streaming = message.generating, sourceCount = message.matches.size)
                                 if (!message.generating && message.generationError == null) {
                                     AuMessageActions(message.answer, speech, messageIndex) {
                                         AuResponseFeedback(accountId, "$chatOwner:$threadId", messageIndex, message.createdAtEpochMs, "android_document")
