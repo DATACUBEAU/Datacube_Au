@@ -17,6 +17,7 @@ import au.datacube.app.updates.AndroidUpdateManager
 import au.datacube.app.updates.AndroidUpdateRelease
 import au.datacube.app.updates.AndroidUpdateDownloads
 import au.datacube.app.updates.InstallStatus
+import au.datacube.app.updates.chooseUpdateForRefresh
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -39,28 +40,40 @@ fun UpdateSettingsCard() {
     val active = works.firstOrNull { !it.state.isFinished }
     val downloading = active != null
     val selected = downloads.selected()
-    val current = selected ?: release
-    val last = works.firstOrNull { it.state == WorkInfo.State.FAILED }
+    val current = if (downloading) selected ?: release else release ?: selected
+    val last = works.firstOrNull { it.state == WorkInfo.State.FAILED && current != null &&
+        (AndroidUpdateDownloads.releaseTag(current.versionCode) in it.tags ||
+            (selected?.versionCode == current.versionCode && it.tags.none { tag -> tag.startsWith("apk-release-") })) }
     // A worker only succeeds after full checksum, version, package and signer verification.
     val complete = current != null && !downloading &&
         AndroidUpdateManager.existingDownload(context, current)
     val percent = active?.progress?.getInt(AndroidUpdateDownloads.KEY_PERCENT, 0) ?: 0
     val busy = checking || submitting || installing || downloading
 
-    fun check() {
+    fun check(explicit: Boolean = false) {
         if (busy) return
         checking = true
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { AndroidUpdateManager.cleanupInstalled(context) }
                 val saved = downloads.selected()
-                // Never replace a requested or downloaded APK with a network response.
-                if (saved != null) {
+                // Initial restoration is immediate. Explicit refresh must actually
+                // check the catalog even when a previous request was saved.
+                if (saved != null && !explicit) {
                     release = saved
                     status = ""
                 } else {
-                    release = AndroidUpdateManager.check(context)
-                    status = if (release == null) "Your version is up to date." else ""
+                    val ready = saved != null && withContext(Dispatchers.IO) {
+                        AndroidUpdateManager.existingDownload(context, saved)
+                    }
+                    val found = AndroidUpdateManager.check(context)
+                    release = chooseUpdateForRefresh(saved, ready, found)
+                    status = when {
+                        ready && saved != null && found != null && found.versionCode > saved.versionCode ->
+                            "A newer version is available. Your verified download is retained for installation."
+                        release == null -> "Your version is up to date."
+                        else -> ""
+                    }
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) { status = error.message ?: "Update check failed. Try again." }
@@ -90,7 +103,7 @@ fun UpdateSettingsCard() {
                 status.isNotBlank() -> status
                 complete -> "Update downloaded. Install whenever you are ready."
                 downloading -> "Download continues independently of this screen."
-                selected != null && last != null -> last.outputData.getString(AndroidUpdateDownloads.KEY_ERROR)
+                last != null -> last.outputData.getString(AndroidUpdateDownloads.KEY_ERROR)
                     ?: "Download interrupted. Tap Download to retry."
                 current != null -> "Version ${current.versionName} is ready to download."
                 else -> ""
@@ -134,7 +147,7 @@ fun UpdateSettingsCard() {
             }
             Text("Downloads continue in the background. Installation requires your approval.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick = ::check, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Check for updates") }
+            TextButton(onClick = { check(explicit = true) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Check for updates") }
         }
     }
 }
