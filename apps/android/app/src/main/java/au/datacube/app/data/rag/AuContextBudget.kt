@@ -20,28 +20,45 @@ internal object AuContextBudget {
         return (window - reserve - 768).coerceAtLeast(1024)
     }
 
+    /** Bound the excerpt in one token scan rather than repeatedly tokenizing prefixes. */
     fun clip(text: String, maxTokens: Int, maxChars: Int): String {
         val safe = AuChatInputLimits.boundedExcerpt(text, maxChars)
-        if (estimate(safe) <= maxTokens) return safe
-        var low = 0
-        var high = safe.length
-        while (low < high) {
-            val mid = (low + high + 1) / 2
-            if (estimate(AuChatInputLimits.boundedExcerpt(safe, mid)) <= maxTokens) low = mid else high = mid - 1
+        val budget = maxTokens.coerceAtLeast(0)
+        var used = 0
+        for (match in word.findAll(safe)) {
+            val value = match.value
+            val cost = if (value.any { it.code > 127 }) value.length else (value.length + 2) / 3
+            if (cost <= budget - used) {
+                used += cost
+                continue
+            }
+            val remaining = budget - used
+            var length = 0
+            var unicode = false
+            for (character in value) {
+                unicode = unicode || character.code > 127
+                val next = length + 1
+                if ((if (unicode) next else (next + 2) / 3) > remaining) break
+                length = next
+            }
+            val prefix = AuChatInputLimits.boundedExcerpt(safe, match.range.first + length)
+            val boundary = prefix.lastIndexOf(' ')
+            return if (boundary >= prefix.length * 3 / 4) prefix.take(boundary.coerceAtLeast(0)).trimEnd()
+                else prefix.trimEnd()
         }
-        val prefix = AuChatInputLimits.boundedExcerpt(safe, low)
-        val boundary = prefix.lastIndexOf(' ')
-        return if (boundary >= prefix.length * 3 / 4) prefix.take(boundary).trimEnd() else prefix.trimEnd()
+        return safe
     }
 
     /** Extract a contiguous source window around the strongest matching sentence.
      * Keep original order and never fabricate facts or splice unrelated sentences. */
-    fun reduce(question: String, text: String, tokens: Int, chars: Int): String {
+    fun reduce(question: String, text: String, tokens: Int, chars: Int): String =
+        reduce(AuIntelligenceRouter.terms(question), text, tokens, chars)
+
+    internal fun reduce(terms: Set<String>, text: String, tokens: Int, chars: Int): String {
         val body = text.trim()
         if (body.length <= chars && estimate(body) <= tokens) return body
         if (body.contains('|') || body.contains('='))
             return clip(body, tokens, chars) // keep the prefix/header of structured content intact
-        val terms = AuIntelligenceRouter.terms(question)
         val sentences = Regex("""[^.!?\n]+(?:[.!?]+|$|(?=\n))""").findAll(body).toList()
         val best = sentences.maxByOrNull { sentence ->
             AuIntelligenceRouter.terms(sentence.value).count { it in terms }

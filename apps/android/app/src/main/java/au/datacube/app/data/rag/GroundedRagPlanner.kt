@@ -95,7 +95,8 @@ object GroundedRagPlanner {
         val baseTokens = AuContextBudget.estimate(prefix + context + evidenceHeading + headers.joinToString("") + rules)
         val perTokens = ((tokenBudget - baseTokens) / candidates.size).coerceAtLeast(0)
         require(perTokens >= 32) { "Question and evidence exceed the estimated local token budget. Split the question." }
-        val usable = candidates.map { it.copy(text = AuContextBudget.reduce(question, it.text, perTokens, perPassage)) }
+        val queryTerms = AuIntelligenceRouter.terms(question)
+        val usable = candidates.map { it.copy(text = AuContextBudget.reduce(queryTerms, it.text, perTokens, perPassage)) }
         require(usable.all { it.text.isNotBlank() }) { "No readable evidence fits the local context budget." }
         val prompt = buildString {
             append(context)
