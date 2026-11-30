@@ -5,6 +5,9 @@ const OWNER = 'DATACUBEAU';
 const REPOSITORY = 'Datacube_Au';
 const API = `https://api.github.com/repos/${OWNER}/${REPOSITORY}/releases?per_page=25`;
 const ASSET_NAME = 'datacube-update.json';
+const MAX_MANIFEST_BYTES = 8192;
+const MAX_CATALOG_BYTES = 1024 * 1024;
+const FETCH_TIMEOUT_MS = 8000;
 
 type GithubRelease = {
   tag_name?: string;
@@ -12,20 +15,50 @@ type GithubRelease = {
   assets?: { name?: string; size?: number; browser_download_url?: string }[];
 };
 
+// Bound reads before allocating the entire upstream body. AbortSignal covers
+// both response headers and streaming reads.
+async function readBoundedJson(reply: Response, maximumBytes: number): Promise<unknown> {
+  if (!reply.ok || !reply.body) throw new Error('Release metadata unavailable');
+  const declared = Number(reply.headers.get('content-length'));
+  if (declared > maximumBytes) {
+    await reply.body.cancel();
+    throw new Error('Release metadata exceeds size limit');
+  }
+  const reader = reply.body.getReader();
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let bytes = 0;
+  let text = '';
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > maximumBytes) {
+        await reader.cancel();
+        throw new Error('Release metadata exceeds size limit');
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+    return JSON.parse(text + decoder.decode());
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 async function readRelease(release: GithubRelease) {
     const asset = release.assets?.find((item) => item.name === ASSET_NAME);
     const apk = release.assets?.find((item) => item.name === 'DataCube-AU-Android-arm64.apk');
-    if (!asset?.browser_download_url || !apk?.browser_download_url || !release.tag_name) return null;
+    if (!asset?.browser_download_url || !apk?.browser_download_url || !release.tag_name ||
+        !asset.size || asset.size > MAX_MANIFEST_BYTES) return null;
     const manifestLink = new URL(asset.browser_download_url);
     if (manifestLink.protocol !== 'https:' || manifestLink.hostname !== 'github.com' ||
         manifestLink.pathname !== `/${OWNER}/${REPOSITORY}/releases/download/${release.tag_name}/${ASSET_NAME}`) {
       throw new Error('Unexpected release manifest destination');
     }
-    const manifestReply = await fetch(manifestLink, { next: { revalidate: 300 } });
-    if (!manifestReply.ok) throw new Error('Release manifest could not be read');
-    const body = await manifestReply.text();
-    if (body.length > 8192) throw new Error('Release manifest exceeds size limit');
-    const data = JSON.parse(body) as Record<string, unknown>;
+    const manifestReply = await fetch(manifestLink, {
+      next: { revalidate: 300 }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+    const data = await readBoundedJson(manifestReply, MAX_MANIFEST_BYTES) as Record<string, unknown>;
     const expectedUrl = `https://github.com/${OWNER}/${REPOSITORY}/releases/download/${release.tag_name}/DataCube-AU-Android-arm64.apk`;
     const versionCode = data.versionCode;
     const sizeBytes = data.sizeBytes;
@@ -57,12 +90,15 @@ async function readRelease(release: GithubRelease) {
 /** Serve the highest validated Android version, not merely the most recently published release. */
 export async function GET() {
   try {
+    const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
     const reply = await fetch(API, {
       headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'DataCube-AU-Update-Manifest' },
-      next: { revalidate: 300 },
+      next: { revalidate: 300 }, signal,
     });
     if (!reply.ok) throw new Error('Release catalog unavailable');
-    const releases: GithubRelease[] = await reply.json();
+    const catalog = await readBoundedJson(reply, MAX_CATALOG_BYTES);
+    if (!Array.isArray(catalog)) throw new Error('Invalid release catalog');
+    const releases = catalog as GithubRelease[];
     const candidates = releases.filter((candidate) =>
       !candidate.draft &&
       /^android-test-[a-f0-9]{12}$/.test(candidate.tag_name || '') &&
