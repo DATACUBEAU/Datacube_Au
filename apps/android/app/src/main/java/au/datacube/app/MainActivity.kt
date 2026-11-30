@@ -92,7 +92,8 @@ class MainActivity : ComponentActivity() {
         AndroidUpdateCheckWorker.schedule(applicationContext)
         val updateJustCompleted = AndroidUpdateManager.consumeUpdatedOnLaunch(applicationContext)
         receiveMobileSignInIntent(intent, "cold")
-        notificationRoute = au.datacube.app.notifications.TaskDestination.fromIntent(intent)
+        notificationRoute = if (savedInstanceState == null) au.datacube.app.notifications.TaskDestination.fromIntent(intent)
+            else savedInstanceState.getString("pending_task_route")
 
         setContent {
             val themeStore = remember { ThemePreferenceStore(applicationContext) }
@@ -120,6 +121,11 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("pending_task_route", notificationRoute)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -192,6 +198,7 @@ private sealed class Screen(val route: String) {
     object CollectionChat : Screen("collection-chat/{id}")
     object Document : Screen("document/{id}?prompt={prompt}&tab={tab}&collection={collection}")
     object Settings : Screen("settings")
+    object Updates : Screen("app-updates")
     object Models : Screen("models")
     object ModelVault : Screen("model-vault")
 }
@@ -576,6 +583,9 @@ private fun AuthenticatedWorkspace(
         val route = au.datacube.app.notifications.TaskDestination.validated(notificationRoute)
         if (route != null && currentRoute != null) {
             tourIndex = -1
+            initialCommunity = false
+            manualCommunity = false
+            tutorialOffer = false
             navController.navigate(route) { launchSingleTop = true }
             onNotificationOpened()
         }
@@ -794,6 +804,17 @@ private fun AuthenticatedWorkspace(
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text("Document is unavailable. Return to your library and refresh.")
                     }
+                }
+            }
+            composable(Screen.Updates.route) {
+                Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { navController.popBackStack() }) {
+                            Icon(Icons.Outlined.ArrowBack, contentDescription = "Back")
+                        }
+                        Text("App updates", style = MaterialTheme.typography.titleLarge)
+                    }
+                    au.datacube.app.ui.profile.UpdateSettingsCard()
                 }
             }
             composable(Screen.Settings.route) {
