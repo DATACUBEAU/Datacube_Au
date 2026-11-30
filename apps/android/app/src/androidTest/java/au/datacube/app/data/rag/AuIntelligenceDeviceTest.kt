@@ -11,6 +11,10 @@ import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.ThinkingConfig
+import com.google.ai.edge.litertlm.Contents
+import com.google.ai.edge.litertlm.Message
+import com.google.ai.edge.litertlm.MessageCallback
+import kotlinx.coroutines.flow.collect
 import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
@@ -91,7 +95,7 @@ class AuIntelligenceDeviceTest {
 
     // Run on a physical device with a verified installed chat model. Do not enable
     // GPU in production merely because one device passes. Native crashes are possible.
-    @Test fun optInCpuGpuCompatibilityProbe() {
+    @Test fun optInCpuGpuCompatibilityProbe() = runBlocking {
         assumeTrue(InstrumentationRegistry.getArguments().getString("auGpuProbe") == "true")
         val id = ActiveLocalChatModel(context).selected()
         assumeTrue(id != null)
@@ -104,23 +108,44 @@ class AuIntelligenceDeviceTest {
             while(true) { val read = input.read(block); if(read < 0) break; digest.update(block,0,read) }
         }
         assertEquals(artifact.sha256,digest.digest().joinToString("") { "%02x".format(it) })
-        for (gpu in listOf(false,true)) {
-            val started = SystemClock.elapsedRealtime()
-            val engine = Engine(EngineConfig(modelPath = file.absolutePath,
-                backend = if(gpu) Backend.GPU() else Backend.CPU(), maxNumTokens = 2048,
-                cacheDir = context.cacheDir.absolutePath))
-            engine.initialize()
-            try {
-                val loadMs = SystemClock.elapsedRealtime() - started
-                engine.createConversation(ConversationConfig(maxOutputToken = 64,
-                    thinkingConfig = ThinkingConfig(enableThinking = false, thinkingTokenBudget = 0))).use { conv ->
-                    val inferenceStarted = SystemClock.elapsedRealtime()
-                    val reply = conv.sendMessage("What is two plus two? Answer briefly.").toString()
-                    assertTrue(reply.isNotBlank())
-                    assertTrue(reply.contains("4") || reply.contains("four",ignoreCase = true))
-                    android.util.Log.i("AuDeviceProbe","gpu=$gpu loadMs=$loadMs inferenceMs=${SystemClock.elapsedRealtime()-inferenceStarted}")
-                }
-            } finally { engine.close() }
+        // The separate opt-in backend test must not compete with resident production engines.
+        LocalComputeGate.admit(interactive = true) {
+            LocalGenerativeEngine.releaseAdmitted()
+            LocalEmbeddingRuntime.closeAdmitted()
+            for (gpu in listOf(false,true)) {
+                val started = SystemClock.elapsedRealtime()
+                val engine = Engine(EngineConfig(modelPath = file.absolutePath,
+                    backend = if(gpu) Backend.GPU() else Backend.CPU(), maxNumTokens = 2048,
+                    cacheDir = context.cacheDir.absolutePath))
+                engine.initialize()
+                try {
+                    val loadMs = SystemClock.elapsedRealtime() - started
+                    repeat(2) { run ->
+                        engine.createConversation(ConversationConfig(maxOutputToken = 64,
+                            thinkingConfig = ThinkingConfig(enableThinking = false, thinkingTokenBudget = 0))).use { conv ->
+                            val inferenceStarted = SystemClock.elapsedRealtime()
+                            val raw = StringBuilder()
+                            var firstVisible = -1L
+                            OrderedNativeTextStream.read(firstTimeoutMs = 120_000L,
+                                idleTimeoutMs = 30_000L, totalTimeoutMs = 180_000L) { emit, done, fail ->
+                                conv.sendMessageAsync(Contents.of("What is two plus two? Answer briefly."), object : MessageCallback {
+                                    override fun onMessage(message: Message) = emit(message.toString())
+                                    override fun onDone() = done()
+                                    override fun onError(throwable: Throwable) = fail(throwable)
+                                })
+                            }.collect { part ->
+                                raw.append(part)
+                                if (firstVisible < 0 && ModelOutputCleaner.streamingVisible(raw.toString(),0).isNotBlank())
+                                    firstVisible = SystemClock.elapsedRealtime() - inferenceStarted
+                            }
+                            val reply = ModelOutputCleaner.streamingVisible(raw.toString(),0,final=true)
+                            assertTrue(reply.isNotBlank())
+                            assertTrue(reply.contains("4") || reply.contains("four",ignoreCase = true))
+                            android.util.Log.i("AuDeviceProbe","gpu=$gpu run=${run+1} loadMs=$loadMs firstVisibleMs=$firstVisible totalMs=${SystemClock.elapsedRealtime()-inferenceStarted}")
+                        }
+                    }
+                } finally { engine.close() }
+            }
         }
     }
 }
