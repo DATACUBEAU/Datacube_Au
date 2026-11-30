@@ -18,7 +18,6 @@ import com.google.ai.edge.litertlm.ThinkingConfig
 import com.google.ai.edge.litertlm.tool
 import android.app.ActivityManager
 import java.io.File
-import java.security.MessageDigest
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -106,9 +105,8 @@ object LocalGenerativeEngine {
                     loadedPath = null
                     loadedWithAudio = false
                     loadedWithVision = false
-                    check(sha256(source) == artifact.sha256) {
-                        "Selected Gemma 4 model failed publisher verification."
-                    }
+                    VerifiedModelActivation.verify(source, artifact.sha256,
+                        "Selected Gemma 4 model failed publisher verification.")
                     val candidate = Engine(EngineConfig(
                         modelPath = source.absolutePath,
                         backend = Backend.CPU(),
@@ -210,9 +208,11 @@ object LocalGenerativeEngine {
                 loadedPath = null
                 loadedWithAudio = false
                 loadedWithVision = false
-                check(sha256(file) == artifact.sha256) {
-                    "The local chat model failed publisher integrity verification. Re-download it."
-                }
+                val verificationStarted = android.os.SystemClock.elapsedRealtime()
+                val reusedVerification = VerifiedModelActivation.verify(file, artifact.sha256,
+                    "The local chat model failed publisher integrity verification. Re-download it.")
+                onStage(if (reusedVerification) "Reused verified model file" else
+                    "Model verified · ${android.os.SystemClock.elapsedRealtime() - verificationStarted} ms")
                 onStage("Loading local model into memory")
                 val candidate = Engine(EngineConfig(
                     modelPath = file.absolutePath,
@@ -378,22 +378,8 @@ object LocalGenerativeEngine {
             })
         }
 
-    private suspend fun sha256(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().buffered().use { input ->
-            val buffer = ByteArray(128 * 1024)
-            while (true) {
-                currentCoroutineContext().ensureActive()
-                val n = input.read(buffer)
-                if (n < 0) break
-                if (n > 0) digest.update(buffer, 0, n)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
-    }
-
     suspend fun release() = withContext(dispatcher) {
-        mutex.withLock { releaseAdmitted() }
+        mutex.withLock { releaseAdmitted(); VerifiedModelActivation.clear() }
     }
 
     internal suspend fun releaseAdmitted() = withContext(dispatcher) {
