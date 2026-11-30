@@ -12,7 +12,7 @@ class AuStreamingAnswerTest {
         var raw=""
         val parts=listOf("Ordinary"," text.","\n","Another paragraph.","\n[CALC] Arithmetic check\n","2+3 | 5","\n[/CALC]")
         parts.forEach { part ->
-            now+=100
+            now+=160
             raw+=part
             stream.append(part)
             assertEquals(au.datacube.app.data.rag.ModelOutputCleaner.streamingVisible(raw,0),shown.lastOrNull().orEmpty())
@@ -32,7 +32,8 @@ class AuStreamingAnswerTest {
         stream.append(" first.")
         now=3L
         stream.append("\nNext paragraph.")
-        assertEquals("Answer first.\nNext paragraph.",shown.last())
+        assertEquals("Answer",shown.last())
+        assertEquals("Answer first.\nNext paragraph.",stream.finish())
     }
 
     @Test fun hiddenReasoningDoesNotPublishAndFinalTailAlwaysFlushes() = runBlocking {
