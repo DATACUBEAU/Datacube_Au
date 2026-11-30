@@ -10,6 +10,8 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import au.datacube.app.BuildConfig
 import java.io.File
+import java.io.IOException
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
@@ -32,7 +34,7 @@ data class AndroidUpdateRelease(
 
 enum class InstallStatus { OPENED_INSTALLER, PERMISSION_REQUIRED }
 
-/** Opt-in full APK updates; no background APK downloads or silent installs. */
+/** Opt-in APK transfers run in durable background work; installation remains user-controlled. */
 object AndroidUpdateManager {
     private const val MAX_APK_BYTES = 500L * 1024 * 1024
     private const val MAX_MANIFEST_BYTES = 16 * 1024
@@ -86,7 +88,7 @@ object AndroidUpdateManager {
         }
     }
 
-    private fun parseManifest(json: JSONObject): AndroidUpdateRelease {
+    internal fun parseManifest(json: JSONObject): AndroidUpdateRelease {
         require(json.optInt("schema") == 1) { "Unsupported update metadata." }
         val code = json.getInt("versionCode")
         val size = json.getLong("sizeBytes")
@@ -107,8 +109,8 @@ object AndroidUpdateManager {
     }
 
     private fun updateFile(context: Context, release: AndroidUpdateRelease): File {
-        val base = File(context.cacheDir, "updates")
-        check(base.isDirectory || base.mkdirs()) { "Cannot create temporary update storage." }
+        val base = File(context.filesDir, "updates")
+        check(base.isDirectory || base.mkdirs()) { "Cannot create persistent update storage." }
         return File(base, "datacube-${release.versionCode}.apk")
     }
 
@@ -127,10 +129,9 @@ object AndroidUpdateManager {
             releaseUrl.matches(release.apkUrl) &&
             release.sizeBytes in 1_000_000L..MAX_APK_BYTES &&
             checksumFormat.matches(release.sha256)) { "Invalid update request." }
-        val notifications = au.datacube.app.notifications.LocalNotificationService(context.applicationContext)
         val destination = updateFile(context, release)
-        if (destination.isFile && destination.length() == release.sizeBytes) {
-            if (hashFile(destination) == release.sha256) {
+        if (destination.isFile) {
+            if (destination.length() == release.sizeBytes && hashFile(destination) == release.sha256) {
                 try {
                     verifyPackage(context, destination, release.versionCode)
                     onProgress(100)
@@ -140,66 +141,84 @@ object AndroidUpdateManager {
             }
             destination.delete()
         }
-        val available = StatFs(context.cacheDir.absolutePath).availableBytes
-        check(available >= release.sizeBytes + MIN_FREE_RESERVE) {
+        val partial = File(destination.parentFile, destination.name + ".partial")
+        if (partial.length() > release.sizeBytes) partial.delete()
+        var received = partial.length()
+        val available = StatFs(context.filesDir.absolutePath).availableBytes
+        check(available >= release.sizeBytes - received + MIN_FREE_RESERVE) {
             "Not enough free space for this update. Free up storage and try again."
         }
-        val partial = File(destination.parentFile, destination.name + ".partial")
-        partial.delete()
-        val url = URL(release.apkUrl)
-        val connection = (url.openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15_000
-            readTimeout = 30_000
-            requestMethod = "GET"
-            setRequestProperty("Accept-Encoding", "identity")
-        }
-        try {
-            notifications.showUpdateDownloadProgress(release.versionCode, 0)
-            check(connection.responseCode == 200) {
-                "Could not download the verified update (HTTP ${connection.responseCode})."
+        // A process/network interruption retains bytes. The immutable release URL,
+        // exact Content-Range, final size, SHA-256 and package signer bind every retry.
+        if (received < release.sizeBytes) {
+            val connection = (URL(release.apkUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15_000
+                readTimeout = 30_000
+                requestMethod = "GET"
+                setRequestProperty("Accept-Encoding", "identity")
+                if (received > 0) setRequestProperty("Range", "bytes=$received-")
             }
-            check(connection.url.protocol == "https") { "Unsecured APK download refused." }
-            val digest = MessageDigest.getInstance("SHA-256")
-            var received = 0L
-            var lastNotified = 0L
-            connection.inputStream.buffered().use { input ->
-                partial.outputStream().buffered().use { out ->
-                    val data = ByteArray(64 * 1024)
-                    while (true) {
-                        currentCoroutineContext().ensureActive()
-                        val n = input.read(data)
-                        if (n < 0) break
-                        received += n
-                        check(received <= release.sizeBytes) { "Update exceeds declared size." }
-                        digest.update(data, 0, n)
-                        out.write(data, 0, n)
-                        if (received - lastNotified >= 1024L * 1024 || received == release.sizeBytes) {
-                            val percent = (100L * received / release.sizeBytes).toInt().coerceIn(0, 100)
-                            notifications.showUpdateDownloadProgress(release.versionCode, percent)
-                            onProgress(percent)
-                            lastNotified = received
+            try {
+                val code = connection.responseCode
+                check(connection.url.protocol == "https") { "Unsecured APK download refused." }
+                if (code == 408 || code == 429 || code in 500..599) throw IOException("Update server temporarily unavailable (HTTP $code).")
+                if (code == 416 && received > 0) {
+                    partial.delete()
+                    throw IOException("Server rejected resume; restarting safely.")
+                }
+                when (code) {
+                    200 -> received = 0L
+                    206 -> check(validResumeRange(connection.getHeaderField("Content-Range"), received, release.sizeBytes)) {
+                        "Server returned an invalid update byte range."
+                    }
+                    else -> error("Could not download the verified update (HTTP $code).")
+                }
+                onProgress((100L * received / release.sizeBytes).toInt())
+                var lastNotified = received
+                connection.inputStream.buffered().use { input ->
+                    FileOutputStream(partial, received > 0).buffered().use { out ->
+                        val data = ByteArray(64 * 1024)
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val n = input.read(data)
+                            if (n < 0) break
+                            received += n
+                            check(received <= release.sizeBytes) { "Update exceeds declared size." }
+                            out.write(data, 0, n)
+                            if (received - lastNotified >= 1024L * 1024 || received == release.sizeBytes) {
+                                onProgress((100L * received / release.sizeBytes).toInt())
+                                lastNotified = received
+                            }
                         }
                     }
                 }
-            }
-            check(received == release.sizeBytes &&
-                digest.digest().joinToString("") { "%02x".format(it) } == release.sha256) {
-                "The update download was incomplete or failed its SHA-256 check."
-            }
-            check(partial.renameTo(destination)) { "Could not finalize the verified APK." }
-            try { verifyPackage(context, destination, release.versionCode) }
-            catch (failure: Exception) { destination.delete(); throw failure }
-            runCatching { notifications.showAiReady("apk-${release.versionCode}", "Verified update is ready. Approve installation in Android.") }
-            destination
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            runCatching { notifications.showAiReady("apk-${release.versionCode}", "Update download needs attention. Open App updates to retry.") }
-            throw failure
-        } finally {
-            notifications.clearUpdateDownloadProgress(release.versionCode)
+            } finally { connection.disconnect() }
+        }
+        if (partial.length() != release.sizeBytes) throw IOException("Update download interrupted. Saved bytes will resume.")
+        onProgress(100)
+        if (hashFile(partial) != release.sha256) {
             partial.delete()
-            connection.disconnect()
+            error("The update failed its SHA-256 check. Download it again.")
+        }
+        check(partial.renameTo(destination)) { "Could not finalize the verified APK." }
+        try { verifyPackage(context, destination, release.versionCode) }
+        catch (failure: Exception) { destination.delete(); throw failure }
+        destination
+    }
+
+    internal fun validResumeRange(header: String?, offset: Long, size: Long): Boolean {
+        if (offset <= 0L || offset >= size) return false
+        val match = Regex("""bytes (\d+)-(\d+)/(\d+)""").matchEntire(header.orEmpty()) ?: return false
+        return match.groupValues[1].toLongOrNull() == offset &&
+            match.groupValues[2].toLongOrNull() == size - 1 &&
+            match.groupValues[3].toLongOrNull() == size
+    }
+
+    internal fun cleanupInstalled(context: Context) {
+        File(context.filesDir, "updates").listFiles().orEmpty().forEach { file ->
+            val version = Regex("""datacube-(\d+)\.apk(?:\.partial)?""").matchEntire(file.name)
+                ?.groupValues?.get(1)?.toIntOrNull()
+            if (version != null && version <= installedVersion()) file.delete()
         }
     }
 
