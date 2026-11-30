@@ -76,6 +76,11 @@ internal class AuReadAloudState(private val context: Context, private val scope:
     val fraction: Float get() = if (directMode) directIndex.toFloat() / directCount.coerceAtLeast(1)
         else if (durationMs > 0) positionMs.toFloat() / durationMs else 0f
     val canSeek: Boolean get() = directMode || (durationMs > 0 && (streaming || (!preparing && parts.isNotEmpty())))
+    fun seekPosition(targetMs: Long) {
+        val target = targetMs.coerceIn(0L,durationMs)
+        if (streaming) { pendingSeek.set(target); positionMs = target }
+        else seekTo(target)
+    }
     fun seekFraction(value: Float) {
         val fraction = value.coerceIn(0f, 1f)
         if (!directMode) {
@@ -505,9 +510,7 @@ internal fun AuReadAloudBar(speech: AuReadAloudState) {
                 key(speech.active) {
                     AuSpeechWaveform(speech.waveform, speech.positionMs, speech.durationMs,
                         enabled = speech.canSeek, modifier = Modifier.weight(1f),
-                        onSeek = { target ->
-                            if (speech.durationMs > 0L) speech.seekFraction((target.toDouble()/speech.durationMs).toFloat())
-                        })
+                        onSeek = speech::seekPosition)
                 }
             }
             if (speech.preparing || speech.streaming) Text(speech.stage,
