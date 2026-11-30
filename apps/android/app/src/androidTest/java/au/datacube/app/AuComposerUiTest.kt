@@ -73,6 +73,8 @@ class AuComposerUiTest {
         var sends = 0
         rule.setContent {
             DataCubeTheme {
+                androidx.compose.foundation.layout.Column {
+                au.datacube.app.ui.common.AuWorkingStatus(stage = "Processing prompt", hasAnswer = true)
                 AuComposer(
                     value = "",
                     onValueChange = {},
@@ -82,8 +84,10 @@ class AuComposerUiTest {
                     sendEnabled = false,
                     onStop = { stops++ }
                 )
+                }
             }
         }
+        rule.onNodeWithText("Stop").assertDoesNotExist()
         rule.onNodeWithContentDescription("Stop generating").performClick()
         rule.runOnIdle {
             assertEquals(1, stops)
