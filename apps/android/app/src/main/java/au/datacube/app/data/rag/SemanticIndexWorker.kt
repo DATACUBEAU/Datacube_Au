@@ -54,7 +54,7 @@ class SemanticIndexWorker(context: Context, params: WorkerParameters) : Coroutin
             var dimension = dao.chunkPageAfter(id, staging, -1, 1).firstOrNull()?.dimension
             val initialPercent = (done * 100L / total).toInt()
             val foreground = notifications.startDocumentWorker(this@SemanticIndexWorker,
-                "Preparing semantic search · $initialPercent%", initialPercent)
+                "Preparing semantic search · $initialPercent%", initialPercent, documentId = id)
             while (done < total) {
                 currentCoroutineContext().ensureActive()
                 check(applicationContext.filesDir.usableSpace > 32L * 1024 * 1024) { "Free storage before continuing semantic indexing." }
