@@ -101,6 +101,23 @@ function withEnv(
 }
 
 async function main() {
+  await run('billing limiter expires old buckets and fails closed at capacity', () => {
+    const originalNow = Date.now;
+    try {
+      Date.now = () => 1_000_000_000;
+      for (let i = 0; i < 4096; i++) {
+        assert.equal(consumeBillingRateLimit({scope:'capacity-fixture',key:String(i),maxHits:1,windowMs:60000}).limited,false);
+      }
+      assert.equal(consumeBillingRateLimit({scope:'capacity-fixture',key:'overflow',maxHits:1,windowMs:60000}).limited,true);
+      Date.now = () => 1_000_060_001;
+      assert.equal(consumeBillingRateLimit({scope:'capacity-fixture',key:'overflow',maxHits:1,windowMs:60000}).limited,false);
+    } finally {
+      Date.now = originalNow;
+      // Force an expiry sweep so other cases run against their normal clock.
+      consumeBillingRateLimit({scope:'capacity-fixture',key:'cleanup',maxHits:1,windowMs:1000});
+    }
+  });
+
   await run('rotated Paystack plan codes are the canonical defaults', () => {
     assert.equal(BILLING_PLAN_CODES.pro_weekly, 'PLN_h3teb0z285iuyet');
     assert.equal(BILLING_PLAN_CODES.pro_monthly, 'PLN_bo7k3ulauwdhzjli');
