@@ -88,6 +88,12 @@ export async function deleteOwnAccount(supabase: SupabaseClient, userId: string,
   if (deletionBillingBlocked(subscription)) throw new AccountDeletionBlocked(
     'billing_cancellation_required', 'Turn off automatic renewal in Billing before deleting your account. If renewal cannot be verified, contact support.'
   );
+  // An unsettled payment must be reconciled first; deleting the customer
+  // while a checkout is in flight can orphan a payment.
+  const { data: transactions, error: transactionError } = await supabase.from('billing_transactions')
+    .select('status').eq('user_id', userId).in('status', ['pending', 'processing', 'initialized']).limit(1);
+  if (transactionError) throw transactionError;
+  if (transactions?.length) throw new AccountDeletionBlocked('payment_pending', 'A payment is still being processed. Please resolve it before deleting your account.');
   // Both historic private buckets and both observed ownership layouts.
   const { data: buckets, error: bucketError } = await supabase.storage.listBuckets();
   if (bucketError) throw bucketError;
@@ -106,6 +112,12 @@ export async function deleteOwnAccount(supabase: SupabaseClient, userId: string,
       found.forEach(path => paths.add(path));
     }
     fileSets.push({ bucket: bucket.id, paths: [...paths] });
+  }
+  // Confirm the deployed schema exposes every planned ownership field before
+  // the first irreversible operation. A stale schema must fail before cleanup.
+  for (const [table, column] of USER_DATA) {
+    const { error } = await supabase.from(table).select(column, { head: true, count: 'exact' }).eq(column, userId);
+    if (error) throw error;
   }
   // Stop on a real error rather than reporting success after partial cleanup.
   for (const { bucket, paths } of fileSets) {
