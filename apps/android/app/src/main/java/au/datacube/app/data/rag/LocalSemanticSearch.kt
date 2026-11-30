@@ -8,7 +8,6 @@ import androidx.work.WorkManager
 import androidx.work.workDataOf
 import au.datacube.app.data.DataCubeDatabase
 import au.datacube.app.data.ExtractedTextStore
-import java.security.MessageDigest
 import java.util.PriorityQueue
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -66,17 +65,14 @@ class LocalSemanticSearch(private val context: Context) {
                 ?: return@withContext emptyList()
             val source = ExtractedTextStore.fileFor(app.filesDir, documentId)
             if (!source.isFile || source.length() > 100L * 1024 * 1024) return@withContext emptyList()
-            val digest = MessageDigest.getInstance("SHA-256")
-            source.inputStream().buffered().use { input ->
-                val buffer = ByteArray(64 * 1024)
-                while (true) {
-                    currentCoroutineContext().ensureActive()
-                    val n = input.read(buffer)
-                    if (n < 0) break
-                    digest.update(buffer,0,n)
-                }
-            }
-            if (indexedHash != digest.digest().joinToString("") { "%02x".format(it) }) return@withContext emptyList()
+            // The app-owned lexical index stores the SHA-256 of the extracted file
+            // and verifies its size, modification time and version before use.
+            // Reuse that committed fingerprint instead of re-reading the file per query.
+            val index = LocalPassageIndex(app)
+            val current = try { index.snapshot(documentId, source) } finally { index.close() }
+            if (current == null || indexedHash != current.sourceHash ||
+                database.semanticChunks().count(documentId, LocalEmbeddingRuntime.INDEX_ID) != current.count)
+                return@withContext emptyList()
             val queryVector = preparedQuery ?: LocalEmbeddingRuntime.embed(app, query.take(6_000))
             val count = maxResults.coerceIn(1, 12)
             val best = PriorityQueue<SemanticSearchHit>(compareBy { it.score })
