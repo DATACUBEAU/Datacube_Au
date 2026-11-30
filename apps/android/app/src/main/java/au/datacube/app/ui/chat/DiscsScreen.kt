@@ -331,7 +331,7 @@ fun DiscsScreen(
                         val searcher = CrossDocumentSearch(context)
                         events += if (intelligence.queries.size > 1) "Planned ${intelligence.queries.size} focused searches" else "Selected a single retrieval"
                         au.datacube.app.data.rag.AuIntelligenceRouter.retrieve(intelligence, retrievalLimit,
-                            search = { query -> searcher.search(library, query, limit = retrievalLimit) },
+                            search = { query -> searcher.search(library, query, limit = retrievalLimit, effort = requestEffort) },
                             key = { Triple(it.documentId, it.page, it.text) },
                             report = { event -> session.searchingStage = event; events += event })
                     } else emptyList()
@@ -372,7 +372,7 @@ fun DiscsScreen(
                             .takeLast(20).map { it.question to it.answer }
                         val input = if (searchDocuments) {
                             val grounded = au.datacube.app.data.rag.GroundedRagPlanner.build(
-                                retrievalQuestion, contextPairs.map { au.datacube.app.data.rag.RagTurn(it.first, it.second) },
+                                followUp.query, contextPairs.map { au.datacube.app.data.rag.RagTurn(it.first, it.second) },
                                 matches.map { au.datacube.app.data.rag.RagEvidence(it.text,it.page,it.documentId,it.documentName) },
                                 compact = AuConversationContext.compactModel(ActiveLocalChatModel(context).selected()),
                                 effort = requestEffort, retrievalLimit = retrievalLimit)
