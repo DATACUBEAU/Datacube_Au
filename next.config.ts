@@ -198,16 +198,7 @@ const matchNextDataRoute = ({ request, url }: { request: Request; url: URL }) =>
   const matchedRoute = url.pathname.match(/^\/_next\/data\/[^/]+(\/.+)\.json$/i)?.[1] || '';
   if (!matchedRoute) return false;
 
-  const excludedPrefixes = [
-    '/conex',
-    '/dashboard',
-    '/login',
-    '/auth/callback',
-    '/mobile-auth',
-  ];
-  return !excludedPrefixes.some((prefix) => {
-    return matchedRoute === prefix || matchedRoute.startsWith(`${prefix}/`);
-  });
+  return ["/about","/features","/policy","/pricing","/offline","/~offline","/403"].includes(matchedRoute);
 };
 
 const matchPrefetchedRscRoute = ({
@@ -227,16 +218,7 @@ const matchPrefetchedRscRoute = ({
   if (pathname.startsWith('/api/')) return false;
 
   const normalizedPath = typeof pathname === 'string' && pathname.trim() ? pathname : '/';
-  const excludedPrefixes = [
-    '/conex',
-    '/dashboard',
-    '/login',
-    '/auth/callback',
-    '/mobile-auth',
-  ];
-  return !excludedPrefixes.some((prefix) => {
-    return normalizedPath === prefix || normalizedPath.startsWith(`${prefix}/`);
-  });
+  return ["/about","/features","/policy","/pricing","/offline","/~offline","/403"].includes(normalizedPath);
 };
 
 const matchRscRoute = ({
@@ -255,16 +237,7 @@ const matchRscRoute = ({
   if (pathname.startsWith('/api/')) return false;
 
   const normalizedPath = typeof pathname === 'string' && pathname.trim() ? pathname : '/';
-  const excludedPrefixes = [
-    '/conex',
-    '/dashboard',
-    '/login',
-    '/auth/callback',
-    '/mobile-auth',
-  ];
-  return !excludedPrefixes.some((prefix) => {
-    return normalizedPath === prefix || normalizedPath.startsWith(`${prefix}/`);
-  });
+  return ["/about","/features","/policy","/pricing","/offline","/~offline","/403"].includes(normalizedPath);
 };
 
 const matchNavigationRoute = ({
@@ -283,16 +256,7 @@ const matchNavigationRoute = ({
   if (pathname.startsWith('/api/')) return false;
 
   const normalizedPath = typeof pathname === 'string' && pathname.trim() ? pathname : '/';
-  const excludedPrefixes = [
-    '/conex',
-    '/dashboard',
-    '/login',
-    '/auth/callback',
-    '/mobile-auth',
-  ];
-  return !excludedPrefixes.some((prefix) => {
-    return normalizedPath === prefix || normalizedPath.startsWith(`${prefix}/`);
-  });
+  return ["/about","/features","/policy","/pricing","/offline","/~offline","/403"].includes(normalizedPath);
 };
 
 const PWA_PROTECTED_PRECACHE_PREFIXES = [
@@ -313,7 +277,7 @@ const PWA_PROTECTED_PRECACHE_PREFIXES = [
 
 const shouldExcludeProtectedPrecacheUrl = (url: string) => {
   const normalized = typeof url === 'string' && url.startsWith('/') ? url : `/${url}`;
-  return PWA_PROTECTED_PRECACHE_PREFIXES.some((prefix) => normalized.startsWith(prefix));
+  return normalized === "/" || normalized === "/login" || PWA_PROTECTED_PRECACHE_PREFIXES.some((prefix) => normalized.startsWith(prefix));
 };
 
 const withPWA = withPWAInit({
@@ -355,7 +319,7 @@ const withPWA = withPWAInit({
           if (request.method !== 'GET' || !sameOrigin) return false;
           const p = url.pathname;
           return p === '/' || p === '/download' || p === '/mobile-app-required'
-            || p === '/login' || p === '/auth/callback' || p.startsWith('/mobile-auth/');
+            || p === '/login' || p === '/auth/callback' || p.startsWith('/mobile-auth/') || p.startsWith('/api/auth/');
         },
         handler: 'NetworkOnly',
       },
@@ -364,33 +328,16 @@ const withPWA = withPWAInit({
           const requestUrl = typeof request.url === 'string' ? request.url.trim() : '';
           if (!requestUrl || !/^https?:/i.test(requestUrl)) return false;
           if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
-          // Exclude protected/session-scoped APIs. Entitlement, billing, admin,
-          // upload, chat, and generated-output reads must never be served stale.
-          if (/\/api\/health$/i.test(url.pathname)) return false;
-          if (/\/api\/(account|admin|au|auth|billing|chat|entitlements|feedback|limits|payments)(\/|$)/i.test(url.pathname)) return false;
-          if (/\/api\/feature-output$/i.test(url.pathname)) return false;
-          if (/\/api\/feature-flags$/i.test(url.pathname)) return false;
-          if (/\/api\/webhooks\//i.test(url.pathname)) return false;
-          if (/\/socket\.io\//i.test(url.pathname)) return false;
+          // Never serve API data from a shared service-worker cache, even
+          // when a newly added endpoint has not been classified yet.
+          if (url.pathname === '/api/health' || url.pathname.startsWith('/api/auth/')) return false;
           return sameOrigin && url.pathname.startsWith('/api/');
         },
         method: 'GET',
-        handler: 'NetworkFirst',
+        handler: 'NetworkOnly',
         options: {
-          cacheName: PWA_RUNTIME_CACHE_NAMES['api-get-swr'],
-          plugins: [
-            {
-              // Only cache successful responses
-              cacheWillUpdate: async ({ response }: { response: Response }) => {
-                return response && response.status === 200 ? response : null;
-              },
-            },
-            apiGetFailurePlugin,
-          ],
-          expiration: {
-            maxEntries: 128,
-            maxAgeSeconds: 60 * 60, // 1 hour
-          },
+          cacheName: PWA_RUNTIME_CACHE_NAMES['api-get-no-cache'],
+          plugins: [apiGetFailurePlugin],
         },
       },
       {
@@ -450,6 +397,7 @@ const withPWA = withPWAInit({
           return (
             request.method === 'GET' &&
             sameOrigin &&
+            (url.pathname.startsWith('/_next/static/') || url.pathname.startsWith('/assets/') || ['/icon.png','/favicon.ico','/avater.png'].includes(url.pathname)) &&
             request.destination !== '' &&
             ['style', 'script', 'font', 'image', 'worker'].includes(request.destination)
           );
