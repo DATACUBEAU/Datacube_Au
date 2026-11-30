@@ -17,7 +17,7 @@ internal object AuInteractiveLatency {
         else selected
 
     fun canUseLexicalOnly(question: String, effort: AuEffort, topPassage: String?): Boolean {
-        if (effort != AuEffort.FAST || topPassage.isNullOrBlank()) return false
+        if (effort.ordinal > AuEffort.BALANCED.ordinal || topPassage.isNullOrBlank()) return false
         val terms = topic(question)?.let { word.findAll(it.lowercase(Locale.ROOT)).map { m -> m.value }.toSet() }
             ?: return false
         val passage = word.findAll(topPassage.lowercase(Locale.ROOT)).map { it.value }.toSet()
