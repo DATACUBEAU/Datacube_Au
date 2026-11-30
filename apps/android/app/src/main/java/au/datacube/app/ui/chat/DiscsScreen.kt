@@ -333,7 +333,7 @@ fun DiscsScreen(
                         au.datacube.app.data.rag.AuIntelligenceRouter.retrieve(intelligence, retrievalLimit,
                             search = { query -> searcher.search(library, query, limit = retrievalLimit, effort = requestEffort) },
                             key = { Triple(it.documentId, it.page, it.text) },
-                            report = { event -> session.searchingStage = event; events += event })
+                            report = { event -> session.searchingStage = event; events += event }, coverageText = { it.text })
                     } else emptyList()
                     if (searchDocuments) {
                         events += "Searched extracted text across ${library.size} document(s)"
