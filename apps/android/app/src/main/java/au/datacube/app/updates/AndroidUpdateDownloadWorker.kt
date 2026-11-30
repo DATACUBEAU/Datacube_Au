@@ -40,6 +40,7 @@ internal class AndroidUpdateDownloads(context: Context) {
             check(prefs.edit().putString("requested_release", json).commit()) { "Cannot save update request." }
             val request = OneTimeWorkRequestBuilder<AndroidUpdateDownloadWorker>()
                 .setInputData(workDataOf(KEY_RELEASE to json))
+                .addTag(releaseTag(release.versionCode))
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED)
                     .setRequiresStorageNotLow(true).build())
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30L, TimeUnit.SECONDS)
@@ -52,6 +53,7 @@ internal class AndroidUpdateDownloads(context: Context) {
     companion object {
         private val enqueueLock = Mutex()
         const val WORK_NAME = "datacube-android-update-download"
+        fun releaseTag(version: Int) = "apk-release-$version"
         const val KEY_RELEASE = "release"
         const val KEY_PERCENT = "percent"
         const val KEY_ERROR = "error"
