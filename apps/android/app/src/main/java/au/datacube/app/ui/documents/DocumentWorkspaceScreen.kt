@@ -59,9 +59,10 @@ fun DocumentWorkspaceScreen(
     initialTab: Int = 0,
     accountId: String? = null,
     collectionId: String? = null,
-    collectionDocuments: List<LocalDocument> = emptyList()
+    collectionDocuments: List<LocalDocument> = emptyList(),
+    initialThreadId: String? = null
 ) {
-    var selectedTab by rememberSaveable(document.id, initialTab) { mutableIntStateOf(initialTab.coerceIn(0, workspaceTabs.lastIndex)) }
+    var selectedTab by rememberSaveable(document.id, initialTab, initialThreadId) { mutableIntStateOf(initialTab.coerceIn(0, workspaceTabs.lastIndex)) }
     var previousTools by rememberSaveable(document.id, initialTab) { mutableStateOf(intArrayOf()) }
     fun openTool(index: Int) {
         if (index == selectedTab) return
@@ -82,7 +83,7 @@ fun DocumentWorkspaceScreen(
     val toolsSpotlight=remember(document.id) { AuSpotlightState() }
     LaunchedEffect(accountId,previewLoading,textPreview.isNullOrBlank(),initialPrompt) {
         if(accountId!=null && !previewLoading && !textPreview.isNullOrBlank() &&
-            initialPrompt.isNullOrBlank() && !guidePrefs.getBoolean(accountId,false)) {
+            initialPrompt.isNullOrBlank() && initialThreadId.isNullOrBlank() && !guidePrefs.getBoolean(accountId,false)) {
             offerTools=true
         }
     }
@@ -262,6 +263,7 @@ fun DocumentWorkspaceScreen(
                 collectionDocuments = collectionDocuments,
                 documentName = document.name,
                 initialPrompt = initialPrompt,
+                initialThreadId = initialThreadId,
                 textPreview = textPreview,
                 previewLoading = previewLoading,
                 previewError = previewError,
