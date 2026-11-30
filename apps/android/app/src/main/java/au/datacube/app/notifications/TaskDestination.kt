@@ -17,9 +17,9 @@ object TaskDestination {
         if (documentId.matches(id)) "document/$documentId?tab=${tab.coerceIn(0,4)}" else "documents"
     fun gist(collectionId: String? = null): String =
         if (collectionId != null && collectionId.matches(id)) "collection-chat/$collectionId" else "discs"
-    const val UPDATES = "settings"
+    const val UPDATES = "app-updates"
     fun validated(route: String?): String? = route?.takeIf {
-        it in setOf("home", "documents", "discs", "models", "model-vault", "settings") ||
+        it in setOf("home", "documents", "discs", "models", "model-vault", "settings", UPDATES) ||
             documentRoute.matches(it) || collectionRoute.matches(it)
     }
     fun fromIntent(intent: Intent?): String? =
