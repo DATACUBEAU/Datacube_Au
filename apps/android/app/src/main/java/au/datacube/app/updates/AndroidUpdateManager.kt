@@ -282,8 +282,15 @@ object AndroidUpdateManager {
             "The update has not been downloaded yet."
         }
         withContext(Dispatchers.IO) {
-            require(hashFile(file) == release.sha256) { "Downloaded update failed integrity verification." }
-            verifyPackage(context, file, release.versionCode)
+            try {
+                require(hashFile(file) == release.sha256) { "Downloaded update failed integrity verification." }
+                verifyPackage(context, file, release.versionCode)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) {
+                file.delete()
+                context.getSharedPreferences("datacube_updates", Context.MODE_PRIVATE).edit().remove("verified_apk").commit()
+                throw failure
+            }
         }
         if (Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
             return InstallStatus.PERMISSION_REQUIRED
