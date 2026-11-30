@@ -27,6 +27,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -198,7 +199,7 @@ fun DocumentWorkspaceScreen(
                             if (selectedTab == index) MaterialTheme.colorScheme.primary.copy(alpha = .16f) else Color.Transparent,
                             animationSpec = tween(180), label = "tool selection")
                         DropdownMenuItem(
-                            modifier = Modifier.padding(horizontal = 6.dp).clip(RoundedCornerShape(14.dp)).background(highlight),
+                            modifier = Modifier.testTag("document-tool-$index").padding(horizontal = 6.dp).clip(RoundedCornerShape(14.dp)).background(highlight),
                             text = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(tab)

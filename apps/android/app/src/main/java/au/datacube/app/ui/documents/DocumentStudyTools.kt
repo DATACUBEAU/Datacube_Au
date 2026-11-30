@@ -1411,6 +1411,7 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
     var completed by remember(documentName) { mutableStateOf(false) }
     val answer = answers[currentIndex].orEmpty()
     val topics = remember(textPreview) { documentTopics(textPreview) }
+    val hasReadablePassages = remember(textPreview) { sourceSnippets(textPreview).isNotEmpty() }
     val questions = remember(session.response, session.sources, questionCount) {
         GeneratedPracticeParser.parse(session.response, session.sources).take(questionCount)
     }
@@ -1426,7 +1427,7 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
 
     ToolPage("Practice", "Test your understanding with questions based on this document.") {
         if (textPreview.isNullOrBlank()) SourceUnavailableCard(previewLoading, null)
-        else if (sourceSnippets(textPreview).isEmpty()) {
+        else if (!hasReadablePassages) {
             ToolCard {
                 Text("No readable passages found", style = MaterialTheme.typography.titleLarge)
                 Text("AU needs readable document text to generate practice questions.")
