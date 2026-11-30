@@ -13,6 +13,18 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class LocalComputeGateTest {
+    @Test fun modelResidencyUsesHeadroomNotReasoningEffort() {
+        val gib = 1024L * 1024 * 1024
+        val chat = LocalComputeGate.Engine.CHAT
+        val search = LocalComputeGate.Engine.EMBEDDING
+        assertEquals(true,LocalComputeGate.canRetainCompeting(8*gib,2*gib,false,search,false,180L*1024*1024))
+        assertEquals(true,LocalComputeGate.canRetainCompeting(8*gib,2*gib,false,chat,true,3*gib))
+        assertEquals(false,LocalComputeGate.canRetainCompeting(8*gib,2*gib,false,chat,false,3*gib))
+        assertEquals(false,LocalComputeGate.canRetainCompeting(4*gib,3*gib,false,search,false,0))
+        assertEquals(false,LocalComputeGate.canRetainCompeting(8*gib,4*gib,true,search,true,0))
+        assertEquals(false,LocalComputeGate.canRetainCompeting(8*gib,gib,false,search,true,0))
+    }
+
     @Test fun backgroundCannotEnterBetweenInteractiveRetrievalAndGeneration() = runBlocking {
         val retrievalDone = CompletableDeferred<Unit>()
         val continueRequest = CompletableDeferred<Unit>()
