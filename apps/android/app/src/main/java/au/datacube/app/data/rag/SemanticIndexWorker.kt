@@ -73,6 +73,8 @@ class SemanticIndexWorker(context: Context, params: WorkerParameters) : Coroutin
                     vectors += SemanticVectorChunk(id, staging, chunk.ordinal, chunk.page, chunk.text,
                         hash, vector.size, DenseVectorCodec.encode(vector))
                     rowId = nextRowId
+                    // Persist completed work before yielding to foreground inference.
+                    if (LocalComputeGate.interactivePending()) break
                 }
                 checkNotNull(db.documents().find(id)) { "Document deleted during indexing." }
                 dao.insertAll(vectors)
