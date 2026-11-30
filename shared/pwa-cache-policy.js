@@ -14,11 +14,10 @@ export const PWA_CACHE_EXCLUDED_PREFIXES = [
 ];
 
 export const PWA_OFFLINE_WARMUP_ROUTES = [
-  '/',
   '/about',
   '/features',
+  '/pricing',
   '/policy',
-  '/login',
   '/offline',
   '/~offline',
   '/403',
@@ -46,5 +45,5 @@ export function extractNextDataRoutePath(pathname) {
 export function shouldCacheNextDataPath(pathname) {
   const routePath = extractNextDataRoutePath(pathname);
   if (!routePath) return false;
-  return !isPwaCacheExcludedPathname(routePath);
+  return PWA_OFFLINE_WARMUP_ROUTES.includes(routePath) && !isPwaCacheExcludedPathname(routePath);
 }
