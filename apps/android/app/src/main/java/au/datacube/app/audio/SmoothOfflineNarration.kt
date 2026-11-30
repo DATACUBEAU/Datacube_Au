@@ -87,7 +87,8 @@ object SmoothOfflineNarration {
         onStage: suspend (String) -> Unit,
         distinguishSpeakers: Boolean = false,
         enginePackage: String? = null,
-        renderDirectory: java.io.File? = null
+        renderDirectory: java.io.File? = null,
+        onRendered: suspend (java.io.File, Int) -> Unit = { _, _ -> }
     ) = mutex.withLock {
         require(turns.isNotEmpty()) { "Create an audio conversation first." }
         val app = context.applicationContext
@@ -176,6 +177,7 @@ object SmoothOfflineNarration {
                         check(renderDirectory.listFiles().orEmpty().sumOf { it.length() } <= 128L * 1024 * 1024)
                     }
                     if (index + 1 < spoken.size) queue(index + 1)
+                    onRendered(destination, entry.first)
                 }
             }
         } catch (timeout: TimeoutCancellationException) {
