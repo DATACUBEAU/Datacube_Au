@@ -7,6 +7,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AuResponseParserTest {
+    @Test fun titlelessFlowchartRendersInsteadOfExposingProtocol() {
+        val raw = "[FLOW]\nStart: Dart calls a platform channel [1].\nNative handler executes the requested method [2].\nReturn the result to Flutter [1].\n[/FLOW]"
+        val clean = au.datacube.app.data.rag.ModelOutputCleaner.streamingVisible(raw,2,final=true)
+        val flow = AuResponseParser.parse(clean).single() as AuResponseBlock.Flow
+        assertEquals("Process",flow.title)
+        assertEquals(3,flow.steps.size)
+        assertTrue(flow.steps.first().contains("Dart"))
+    }
+
     @Test fun arithmeticBlockShowsIndependentResultNotFalseModelClaim() {
         val raw="[CALC] Check\n6*7 | 43\n[/CALC]"
         val result=AuResponseParser.parse(raw).single() as AuResponseBlock.Calculation
