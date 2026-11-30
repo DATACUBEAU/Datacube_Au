@@ -21,6 +21,25 @@ object DenseVectorCodec {
         }
     }
 
+    internal class PackedScorer(private val query: FloatArray) {
+        private val queryNorm = query.sumOf { it.toDouble() * it.toDouble() }
+        init { require(query.isNotEmpty() && query.all { it.isFinite() }) }
+        fun score(bytes: ByteArray, dimension: Int): Double {
+            require(dimension == query.size && dimension in 1..4096 && bytes.size == dimension * 4)
+            val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+            var dot = 0.0
+            var norm = 0.0
+            for (i in query.indices) {
+                val value = buffer.float.toDouble()
+                require(value.isFinite())
+                dot += query[i].toDouble() * value
+                norm += value * value
+            }
+            if (queryNorm == 0.0 || norm == 0.0) return 0.0
+            return (dot / sqrt(queryNorm * norm)).coerceIn(-1.0, 1.0)
+        }
+    }
+
     fun cosine(first: FloatArray, second: FloatArray): Double {
         require(first.isNotEmpty() && first.size == second.size) { "Mismatched embedding sizes." }
         var dot = 0.0
