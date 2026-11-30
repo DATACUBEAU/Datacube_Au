@@ -272,7 +272,8 @@ fun DocumentChatWorkspace(
     onScheduleRequest: ((String) -> Unit)? = null,
     accountId: String? = null,
     collectionId: String? = null,
-    collectionDocuments: List<au.datacube.app.data.LocalDocument> = emptyList()
+    collectionDocuments: List<au.datacube.app.data.LocalDocument> = emptyList(),
+    initialThreadId: String? = null
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -295,9 +296,18 @@ fun DocumentChatWorkspace(
     }
     val threads = remember(context) { LocalConversationThreads(context) }
     var threadIndex by remember(chatOwner) { mutableStateOf<ConversationThreadIndex?>(null) }
-    LaunchedEffect(chatOwner) {
-        threadIndex = runCatching { threads.list(chatOwner) }.getOrNull()
+    var taskMissing by remember(chatOwner, initialThreadId) { mutableStateOf(false) }
+    LaunchedEffect(chatOwner, initialThreadId) {
+        try {
+            threadIndex = if (!initialThreadId.isNullOrBlank()) {
+                threads.openNotification(chatOwner, initialThreadId) ?: threads.list(chatOwner).also { taskMissing = true }
+            } else threads.list(chatOwner)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (_: Exception) { taskMissing = true }
     }
+    if (taskMissing) DataCubeDialog(onDismissRequest = { taskMissing = false },
+        title = { Text("Chat unavailable") }, text = { Text("The requested conversation could not be opened. It may have been removed.") },
+        confirmButton = { TextButton(onClick = { taskMissing = false }) { Text("OK") } })
     LaunchedEffect(showHistoryPicker) {
         if (showHistoryPicker) threadIndex = runCatching { threads.list(chatOwner) }.getOrNull()
     }
@@ -483,11 +493,11 @@ fun DocumentChatWorkspace(
                 messages[answerIndex] = messages[answerIndex].copy(generating = false, generationError = "AU could not understand this attachment.")
             } finally {
                 session.finishRequest(firstResponseIndex, workStartedAt, kotlinx.coroutines.currentCoroutineContext().isActive) {
-                    au.datacube.app.notifications.LocalNotificationService(context.applicationContext).showAiReady("chat-answer-$chatOwner-$threadId", "AU response is ready", au.datacube.app.notifications.TaskDestination.document(documentId))
+                    au.datacube.app.notifications.LocalNotificationService(context.applicationContext).showAiReady("chat-answer-$chatOwner-$threadId", "AU response is ready", au.datacube.app.notifications.TaskDestination.chat(accountId, threadId, collectionId, documentId))
                 }
             }
         }
-        session.activeRequest?.let { AuBackgroundWork.track(context, it, "Preparing attachment response", au.datacube.app.notifications.TaskDestination.document(documentId)) }
+        session.activeRequest?.let { AuBackgroundWork.track(context, it, "Preparing attachment response", au.datacube.app.notifications.TaskDestination.chat(accountId, threadId, collectionId, documentId)) }
     }
 
     fun submitQuestion(
@@ -833,11 +843,11 @@ fun DocumentChatWorkspace(
                                     messages.add(ChatMessage(cleanPrompt, emptyList(), false, steps = events.toList(), generationError = "Document search could not finish. Try again."))
                                 } finally {
                                     session.finishRequest(firstResponseIndex, workStartedAt, kotlinx.coroutines.currentCoroutineContext().isActive) {
-                                        au.datacube.app.notifications.LocalNotificationService(context.applicationContext).showAiReady("chat-answer-$chatOwner-$threadId", "AU response is ready", au.datacube.app.notifications.TaskDestination.document(documentId))
+                                        au.datacube.app.notifications.LocalNotificationService(context.applicationContext).showAiReady("chat-answer-$chatOwner-$threadId", "AU response is ready", au.datacube.app.notifications.TaskDestination.chat(accountId, threadId, collectionId, documentId))
                                     }
                                 }
                             }
-                        session.activeRequest?.let { AuBackgroundWork.track(context, it, "Preparing document answer", au.datacube.app.notifications.TaskDestination.document(documentId)) }
+                        session.activeRequest?.let { AuBackgroundWork.track(context, it, "Preparing document answer", au.datacube.app.notifications.TaskDestination.chat(accountId, threadId, collectionId, documentId)) }
                         }
                     
     }
