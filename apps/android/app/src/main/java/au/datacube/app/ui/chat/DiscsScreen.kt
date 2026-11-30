@@ -439,7 +439,7 @@ fun DiscsScreen(
                     generationError = "AU could not finish this request."))
             } finally {
                 session.finishRequest(firstResponseIndex, workStartedAt, kotlinx.coroutines.currentCoroutineContext().isActive) {
-                    au.datacube.app.notifications.LocalNotificationService(context.applicationContext).showAiReady("chat-answer-" + SystemClock.elapsedRealtime(), "AU response is ready", au.datacube.app.notifications.TaskDestination.gist(collectionId))
+                    au.datacube.app.notifications.LocalNotificationService(context.applicationContext).showAiReady("chat-answer-$ownerId-$threadId", "AU response is ready", au.datacube.app.notifications.TaskDestination.gist(collectionId))
                 }
             }
         }
@@ -502,7 +502,7 @@ fun DiscsScreen(
                     generationError = "AU could not understand this attachment.")
             } finally {
                 session.finishRequest(firstResponseIndex, workStartedAt, kotlinx.coroutines.currentCoroutineContext().isActive) {
-                    au.datacube.app.notifications.LocalNotificationService(context.applicationContext).showAiReady("chat-answer-" + SystemClock.elapsedRealtime(), "AU response is ready", au.datacube.app.notifications.TaskDestination.gist(collectionId))
+                    au.datacube.app.notifications.LocalNotificationService(context.applicationContext).showAiReady("chat-answer-$ownerId-$threadId", "AU response is ready", au.datacube.app.notifications.TaskDestination.gist(collectionId))
                 }
             }
         }
@@ -595,7 +595,7 @@ fun DiscsScreen(
                             Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 if ("Memory saved" in message.steps) Text("Memory saved", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
                                 if (message.generating) {
-                                    AuWorkingStatus(session.searchingStage, { session.activeRequest?.cancel() },
+                                    AuWorkingStatus(session.searchingStage,
                                         steps = session.activitySteps.toList(), startedAt = session.requestStartedAt, firstVisibleMs = message.firstVisibleMs, hasAnswer = message.answer.isNotBlank())
                                 } else AuCompletedActivity(message.steps, message.workDurationMs, message.firstVisibleMs, message.generationError != null)
                                 if (message.answer.isNotBlank()) AuRichResponse(message.answer, streaming = message.generating, sourceCount = message.matches.size)
@@ -699,7 +699,7 @@ fun DiscsScreen(
 
 
         if (session.searching && !turns.any { it.generating }) {
-            AuWorkingStatus(stage = session.searchingStage, onStop = { session.activeRequest?.cancel() }, startedAt = session.requestStartedAt, steps = session.activitySteps.toList())
+            AuWorkingStatus(stage = session.searchingStage, startedAt = session.requestStartedAt, steps = session.activitySteps.toList())
         }
         ConversationWindow.warning(userTurns)?.let {
             Text(it, Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
