@@ -32,6 +32,13 @@ internal suspend fun resolveUpdateSources(
     return null
 }
 
+/** Keep a downloaded update installable. An abandoned or failed request must
+ * not mask a newer available release when the user explicitly refreshes. */
+internal fun chooseUpdateForRefresh(saved: AndroidUpdateRelease?, downloaded: Boolean,
+    discovered: AndroidUpdateRelease?): AndroidUpdateRelease? =
+    if (downloaded && saved != null) saved
+    else listOfNotNull(saved, discovered).maxByOrNull { it.versionCode }
+
 /** Public metadata only. No GitHub token, automatic APK download, or custom install path. */
 internal object GithubUpdateFallback {
     private const val RELEASE_ROOT = "https://github.com/DATACUBEAU/Datacube_Au/releases/download/"
