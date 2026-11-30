@@ -14,6 +14,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -30,7 +31,7 @@ internal class AndroidUpdateDownloads(context: Context) {
             .takeIf { it.versionCode > AndroidUpdateManager.installedVersion() }
     }.getOrNull()
 
-    suspend fun start(release: AndroidUpdateRelease) = withContext(Dispatchers.IO) {
+    suspend fun start(release: AndroidUpdateRelease) = withContext(Dispatchers.IO + NonCancellable) {
         enqueueLock.withLock {
             val json = encode(release)
             val verified = AndroidUpdateManager.parseManifest(JSONObject(json))
