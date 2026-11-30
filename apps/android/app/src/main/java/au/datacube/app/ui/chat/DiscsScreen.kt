@@ -399,9 +399,14 @@ fun DiscsScreen(
                                 "AU generated a document-grounded response"
                             else "AU generated a general-knowledge response"
                             val draft = raw.finish()
-                            val completedAnswer = if (searchDocuments) au.datacube.app.data.rag.AuConditionalReview.review(
+                            val reviewedAnswer = if (searchDocuments) au.datacube.app.data.rag.AuConditionalReview.review(
                                 context, followUp.query, draft, input, matches.size, requestEffort,
                                 report = { event -> session.searchingStage = event; events += event }) else draft
+                            val visual = withContext(Dispatchers.Default) {
+                                au.datacube.app.ui.common.AuVisualController.complete(followUp.query, reviewedAnswer)
+                            }
+                            visual.event?.let { events += it }
+                            val completedAnswer = visual.answer
                             turns[answerIndex] = turns[answerIndex].copy(
                                 answer = completedAnswer,
                                 generating = false,
@@ -483,7 +488,8 @@ fun DiscsScreen(
                     visualRequested = au.datacube.app.data.rag.AuTeachingPolicy.plan(question).visual == au.datacube.app.data.rag.AuTeachingPolicy.Visual.REQUESTED) { part ->
                     raw.append(part)
                 }
-                val completedAnswer = raw.finish()
+                val draft = raw.finish()
+                 val completedAnswer = withContext(Dispatchers.Default) { au.datacube.app.ui.common.AuVisualController.complete(question, draft).answer }
                 turns[answerIndex] = turns[answerIndex].copy(
                     answer = completedAnswer, generating = false)
             } catch (cancelled: CancellationException) {
