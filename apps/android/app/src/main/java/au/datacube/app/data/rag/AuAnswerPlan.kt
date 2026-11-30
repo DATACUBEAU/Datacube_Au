@@ -24,10 +24,12 @@ internal data class AuAnswerPlan(
             val budget = when {
                 brief -> minOf(effort.outputTokens, 384)
                 simple -> minOf(effort.outputTokens, 512)
+                effort == AuEffort.FAST && !detailed && !visual && !multimodal -> minOf(effort.outputTokens, 512)
+                effort == AuEffort.BALANCED && !detailed && !visual && !multimodal -> minOf(effort.outputTokens, 768)
                 else -> effort.outputTokens
             }
             val baseThinking = effort.thinkingBudget(modelId, lowRam)
-            val thinking = if ((brief || simple) && effort.ordinal <= AuEffort.BALANCED.ordinal)
+            val thinking = if ((brief || simple || (!detailed && !visual && !multimodal)) && effort.ordinal <= AuEffort.BALANCED.ordinal)
                 baseThinking?.let { 0 } else baseThinking
             val shape = when {
                 brief -> "Give the direct answer in a short paragraph. Follow explicit length instructions."

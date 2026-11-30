@@ -7,7 +7,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -16,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -249,12 +249,12 @@ internal object AuResponseParser {
                 } else break
             }
             // Only a small, complete, declarative flow is accepted. No HTML, URLs or scripts.
-            if (line.startsWith("[FLOW] ")) {
-                val end = (i + 1 until minOf(lines.size, i + 9)).firstOrNull { lines[it].trim() == "[/FLOW]" }
+            if (line == "[FLOW]" || line.startsWith("[FLOW] ")) {
+                val end = (i + 1 until minOf(lines.size, i + 11)).firstOrNull { lines[it].trim() == "[/FLOW]" }
                 if (end != null) {
-                    val title = line.removePrefix("[FLOW] ").trim()
+                    val title = line.removePrefix("[FLOW]").trim().ifBlank { "Process" }
                     val steps = lines.subList(i + 1, end).map(String::trim).filter(String::isNotBlank)
-                    if (title.length in 1..100 && steps.size in 2..6 && steps.all { it.length in 1..120 && !it.contains("[FLOW]") && !it.contains("[/FLOW]") }) {
+                    if (title.length in 1..100 && steps.size in 2..6 && steps.all { it.length in 1..220 && !it.contains("[FLOW]") && !it.contains("[/FLOW]") }) {
                         result += AuResponseBlock.Flow(title, steps)
                         i = end + 1
                         continue
@@ -337,16 +337,18 @@ internal object AuResponseParser {
     }
 }
 
-private fun inlineText(text: String): AnnotatedString = buildAnnotatedString {
-    val pattern = Regex("\\*\\*(.+?)\\*\\*|\\x60([^\\x60]+)\\x60")
+private fun inlineText(text: String, sourceCount: Int = 0): AnnotatedString = buildAnnotatedString {
+    val pattern = Regex("\\*\\*(.+?)\\*\\*|\\x60([^\\x60]+)\\x60|\\[(\\d{1,3})]")
     var end = 0
     pattern.findAll(text).forEach { match ->
         append(text.substring(end, match.range.first))
         if (match.groupValues[1].isNotEmpty()) withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
             append(match.groupValues[1])
-        } else withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) {
+        } else if (match.groupValues[2].isNotEmpty()) withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) {
             append(match.groupValues[2])
-        }
+        } else if ((match.groupValues[3].toIntOrNull() ?: 0) in 1..sourceCount) {
+            withStyle(SpanStyle(baselineShift = BaselineShift.Superscript, fontSize = 11.sp)) { append(match.groupValues[3]) }
+        } else { append(match.value) }
         end = match.range.last + 1
     }
     append(text.substring(end))
@@ -385,9 +387,10 @@ internal class AuIncrementalResponseParser {
 }
 
 @Composable
-internal fun AuRichResponse(answer: String, streaming: Boolean = false, onTextClick: ((String, Int) -> Unit)? = null) {
+internal fun AuRichResponse(answer: String, streaming: Boolean = false, sourceCount: Int = 0) {
     val incrementalParser = remember { AuIncrementalResponseParser() }
     val blocks = remember(answer) { incrementalParser.parse(answer) }
+    val body: @Composable () -> Unit = {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         blocks.forEachIndexed { blockIndex, block ->
             androidx.compose.runtime.key(blockIndex, block::class) {
@@ -398,17 +401,13 @@ internal fun AuRichResponse(answer: String, streaming: Boolean = false, onTextCl
                         3, 4, 5, 6 -> MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, lineHeight = 24.sp)
                         else -> MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp)
                     }
-                    val annotated = remember(block) { inlineText(block.text) }
+                    val annotated = remember(block, sourceCount) { inlineText(block.text, sourceCount) }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.Top) {
                         if (block.prefix.isNotBlank()) Text(block.prefix.trim(),
                             Modifier.widthIn(min = 20.dp), style = style, fontWeight = FontWeight.Medium)
                         Box(Modifier.weight(1f)) {
-                            if (onTextClick != null && !streaming) ClickableText(annotated,
-                                style = style.copy(color = MaterialTheme.colorScheme.onSurface),
-                                onClick = { onTextClick(annotated.text, it) })
-                            else if (streaming) Text(annotated, style = style)
-                            else SelectionContainer { Text(annotated, style = style) }
+                            Text(annotated, style = style)
                         }
                     }
                 }
@@ -430,7 +429,7 @@ internal fun AuRichResponse(answer: String, streaming: Boolean = false, onTextCl
                                             else -> null
                                         }
                                         if (index > 0 && kind != null) StatusText(kind, cell.removeSurrounding("**"))
-                                        else Text(inlineText(cell), style = MaterialTheme.typography.bodySmall,
+                                        else Text(inlineText(cell, sourceCount), style = MaterialTheme.typography.bodySmall,
                                             fontWeight = if (index == 0) FontWeight.Bold else FontWeight.Normal)
                                     }
                                 }
@@ -457,7 +456,7 @@ internal fun AuRichResponse(answer: String, streaming: Boolean = false, onTextCl
                 ) {
                     Column(Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text(inlineText(block.title), style = MaterialTheme.typography.titleSmall,
+                        Text(inlineText(block.title, sourceCount), style = MaterialTheme.typography.titleSmall,
                             modifier = Modifier.fillMaxWidth(), fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(3.dp))
                         block.steps.forEachIndexed { index, step ->
@@ -470,7 +469,7 @@ internal fun AuRichResponse(answer: String, streaming: Boolean = false, onTextCl
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text((index + 1).toString(), color = MaterialTheme.colorScheme.primary,
                                         fontWeight = FontWeight.SemiBold)
-                                    SelectionContainer { Text(inlineText(step), style = MaterialTheme.typography.bodyMedium) }
+                                    Text(inlineText(step, sourceCount), style = MaterialTheme.typography.bodyMedium)
                                 }
                             }
                         }
@@ -484,7 +483,7 @@ internal fun AuRichResponse(answer: String, streaming: Boolean = false, onTextCl
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text(inlineText(block.title), style = MaterialTheme.typography.titleMedium,
+                    Text(inlineText(block.title, sourceCount), style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth())
                     block.stages.forEachIndexed { index, stage ->
                         if (index > 0) Text("↓", style = MaterialTheme.typography.titleLarge,
@@ -502,10 +501,10 @@ internal fun AuRichResponse(answer: String, streaming: Boolean = false, onTextCl
                                     Column(Modifier.padding(if (stage.size > 1) 8.dp else 14.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text(inlineText(node.title), fontWeight = FontWeight.SemiBold,
+                                        Text(inlineText(node.title, sourceCount), fontWeight = FontWeight.SemiBold,
                                             style = if (stage.size > 1) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
                                             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                                        if (node.detail.isNotBlank()) Text(inlineText(node.detail),
+                                        if (node.detail.isNotBlank()) Text(inlineText(node.detail, sourceCount),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
@@ -524,7 +523,7 @@ internal fun AuRichResponse(answer: String, streaming: Boolean = false, onTextCl
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(inlineText(block.title), style = MaterialTheme.typography.titleSmall,
+                        Text(inlineText(block.title, sourceCount), style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold)
                         val maximum = block.rows.maxOf { it.second }.coerceAtLeast(0.000000001)
                         block.rows.forEach { (label, value) ->
@@ -546,7 +545,7 @@ internal fun AuRichResponse(answer: String, streaming: Boolean = false, onTextCl
                         Color(0xFF0F766E), Color(0xFF93C5FD), Color(0xFF475569), Color(0xFF60A5FA), Color(0xFF334155))
                     val total = block.rows.sumOf { it.second }
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(inlineText(block.title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(inlineText(block.title, sourceCount), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Canvas(Modifier.size(160.dp).align(Alignment.CenterHorizontally)) {
                             var start = -90f
                             block.rows.forEachIndexed { index, row ->
@@ -610,10 +609,10 @@ internal fun AuRichResponse(answer: String, streaming: Boolean = false, onTextCl
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(inlineText(block.title), style = MaterialTheme.typography.titleMedium,
+                        Text(inlineText(block.title, sourceCount), style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold)
                         SelectionContainer {
-                            Text(inlineText(block.body), style = MaterialTheme.typography.bodyMedium)
+                            Text(inlineText(block.body, sourceCount), style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
@@ -621,6 +620,8 @@ internal fun AuRichResponse(answer: String, streaming: Boolean = false, onTextCl
             }
         }
     }
+    }
+    if (streaming) body() else SelectionContainer { body() }
 }
 
 @Composable

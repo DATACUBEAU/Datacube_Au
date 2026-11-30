@@ -6,6 +6,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DenseVectorCodecTest {
+    @Test fun packedScorerMatchesDecodedCosine() {
+        val query = floatArrayOf(1f, -2f, 3f)
+        val row = floatArrayOf(.5f, 4f, -1f)
+        val score = DenseVectorCodec.PackedScorer(query).score(DenseVectorCodec.encode(row),3)
+        org.junit.Assert.assertEquals(DenseVectorCodec.cosine(query,row),score,1e-12)
+        val zero = DenseVectorCodec.PackedScorer(query).score(DenseVectorCodec.encode(FloatArray(3)),3)
+        org.junit.Assert.assertEquals(0.0,zero,0.0)
+    }
     @Test fun roundTripPreservesFloats() {
         val vector = floatArrayOf(0.4f, -0.2f, 0.8f, 0f)
         val encoded = DenseVectorCodec.encode(vector)

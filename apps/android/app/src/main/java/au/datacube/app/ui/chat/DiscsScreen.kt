@@ -331,9 +331,9 @@ fun DiscsScreen(
                         val searcher = CrossDocumentSearch(context)
                         events += if (intelligence.queries.size > 1) "Planned ${intelligence.queries.size} focused searches" else "Selected a single retrieval"
                         au.datacube.app.data.rag.AuIntelligenceRouter.retrieve(intelligence, retrievalLimit,
-                            search = { query -> searcher.search(library, query, limit = retrievalLimit) },
+                            search = { query -> searcher.search(library, query, limit = retrievalLimit, effort = requestEffort) },
                             key = { Triple(it.documentId, it.page, it.text) },
-                            report = { event -> session.searchingStage = event; events += event })
+                            report = { event -> session.searchingStage = event; events += event }, coverageText = { it.text })
                     } else emptyList()
                     if (searchDocuments) {
                         events += "Searched extracted text across ${library.size} document(s)"
@@ -372,7 +372,7 @@ fun DiscsScreen(
                             .takeLast(20).map { it.question to it.answer }
                         val input = if (searchDocuments) {
                             val grounded = au.datacube.app.data.rag.GroundedRagPlanner.build(
-                                retrievalQuestion, contextPairs.map { au.datacube.app.data.rag.RagTurn(it.first, it.second) },
+                                followUp.query, contextPairs.map { au.datacube.app.data.rag.RagTurn(it.first, it.second) },
                                 matches.map { au.datacube.app.data.rag.RagEvidence(it.text,it.page,it.documentId,it.documentName) },
                                 compact = AuConversationContext.compactModel(ActiveLocalChatModel(context).selected()),
                                 effort = requestEffort, retrievalLimit = retrievalLimit)
@@ -399,9 +399,14 @@ fun DiscsScreen(
                                 "AU generated a document-grounded response"
                             else "AU generated a general-knowledge response"
                             val draft = raw.finish()
-                            val completedAnswer = if (searchDocuments) au.datacube.app.data.rag.AuConditionalReview.review(
+                            val reviewedAnswer = if (searchDocuments) au.datacube.app.data.rag.AuConditionalReview.review(
                                 context, followUp.query, draft, input, matches.size, requestEffort,
                                 report = { event -> session.searchingStage = event; events += event }) else draft
+                            val visual = withContext(Dispatchers.Default) {
+                                au.datacube.app.ui.common.AuVisualController.complete(followUp.query, reviewedAnswer)
+                            }
+                            visual.event?.let { events += it }
+                            val completedAnswer = visual.answer
                             turns[answerIndex] = turns[answerIndex].copy(
                                 answer = completedAnswer,
                                 generating = false,
@@ -483,7 +488,8 @@ fun DiscsScreen(
                     visualRequested = au.datacube.app.data.rag.AuTeachingPolicy.plan(question).visual == au.datacube.app.data.rag.AuTeachingPolicy.Visual.REQUESTED) { part ->
                     raw.append(part)
                 }
-                val completedAnswer = raw.finish()
+                val draft = raw.finish()
+                 val completedAnswer = withContext(Dispatchers.Default) { au.datacube.app.ui.common.AuVisualController.complete(question, draft).answer }
                 turns[answerIndex] = turns[answerIndex].copy(
                     answer = completedAnswer, generating = false)
             } catch (cancelled: CancellationException) {
@@ -592,7 +598,7 @@ fun DiscsScreen(
                                     AuWorkingStatus(session.searchingStage, { session.activeRequest?.cancel() },
                                         steps = session.activitySteps.toList(), startedAt = session.requestStartedAt, firstVisibleMs = message.firstVisibleMs, hasAnswer = message.answer.isNotBlank())
                                 } else AuCompletedActivity(message.steps, message.workDurationMs, message.firstVisibleMs, message.generationError != null)
-                                if (message.answer.isNotBlank()) AuRichResponse(message.answer, streaming = message.generating)
+                                if (message.answer.isNotBlank()) AuRichResponse(message.answer, streaming = message.generating, sourceCount = message.matches.size)
                                 if (!message.generating && message.answer.isNotBlank() && message.generationError == null) {
                                     AuMessageActions(message.answer, speech, messageIndex) {
                                         AuResponseFeedback(accountId, "$ownerId:$threadId", messageIndex, message.createdAtEpochMs, "android_gist")

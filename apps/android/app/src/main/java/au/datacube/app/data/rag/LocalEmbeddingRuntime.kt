@@ -31,6 +31,8 @@ object LocalEmbeddingRuntime {
     private var activeBytes = -1L
     private var activeModified = -1L
     private var healthVerifiedStamp: String? = null
+    private var queryCacheStamp: String? = null
+    private val queryCache = LinkedHashMap<String, FloatArray>(16, .75f, true)
 
     fun available(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
@@ -39,7 +41,7 @@ object LocalEmbeddingRuntime {
         return File(folder, artifact.fileName).isFile
     }
 
-    suspend fun embed(context: Context, text: String, background: Boolean = false): FloatArray = withContext(Dispatchers.IO) {
+    suspend fun embed(context: Context, text: String, background: Boolean = false, cacheQuery: Boolean = false): FloatArray = withContext(Dispatchers.IO) {
         require(text.isNotBlank()) { "Cannot embed empty text." }
         require(text.length <= 6_000) { "Text must be chunked before embedding." }
         check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -47,10 +49,16 @@ object LocalEmbeddingRuntime {
         }
         LocalComputeGate.admit(interactive = !background) {
             currentCoroutineContext().ensureActive()
-            LocalComputeGate.prepare(context, LocalComputeGate.Engine.EMBEDDING)
             val artifact = requireNotNull(VerifiedModelDownloads.find(MODEL_ID))
             val model = File(context.filesDir, "models/installed/$MODEL_ID/${artifact.fileName}")
             check(model.isFile) { "Download the EmbeddingGemma 2 search model first." }
+            val stamp = model.absolutePath + ":" + model.length() + ":" + model.lastModified() + ":" + artifact.sha256
+            if (queryCacheStamp != stamp) {
+                queryCache.clear()
+                queryCacheStamp = stamp
+            }
+            if (cacheQuery && !background) queryCache[text]?.let { return@admit it.copyOf() }
+            LocalComputeGate.prepare(context, LocalComputeGate.Engine.EMBEDDING)
             if (activePath != model.absolutePath || activeBytes != model.length() ||
                 activeModified != model.lastModified() || active == null) {
                 active?.close()
@@ -68,7 +76,6 @@ object LocalEmbeddingRuntime {
                     cacheDir = context.cacheDir.absolutePath
                 ))
                 candidate.initialize()
-                val stamp = model.absolutePath + ":" + model.length() + ":" + model.lastModified() + ":" + actual
                 try {
                     if (healthVerifiedStamp != stamp) {
                     val first = compute(candidate, "A textbook explains concepts and definitions.")
@@ -89,7 +96,12 @@ object LocalEmbeddingRuntime {
                 activeBytes = model.length()
                 activeModified = model.lastModified()
             }
-            compute(checkNotNull(active), text)
+            val vector = compute(checkNotNull(active), text)
+            if (cacheQuery && !background) {
+                queryCache[text] = vector.copyOf()
+                while (queryCache.size > 16) queryCache.remove(queryCache.keys.first())
+            }
+            vector
         }
     }
 
@@ -122,7 +134,11 @@ object LocalEmbeddingRuntime {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    suspend fun close() = mutex.withLock { closeAdmitted() }
+    suspend fun close() = mutex.withLock {
+        closeAdmitted()
+        queryCache.clear()
+        queryCacheStamp = null
+    }
 
     internal fun closeAdmitted() {
         active?.close()
