@@ -96,7 +96,8 @@ fun DiscsScreen(
     onOpenDocuments: () -> Unit,
     collectionId: String? = null,
     collectionName: String? = null,
-    onOpenModels: () -> Unit = {}
+    onOpenModels: () -> Unit = {},
+    initialThreadId: String? = null
 ) {
     val context = LocalContext.current
     // Scope every conversation to the current authenticated account.
@@ -109,7 +110,18 @@ fun DiscsScreen(
     val clipboard = LocalClipboardManager.current
     val threads = remember(context) { LocalConversationThreads(context) }
     var index by remember(ownerId) { mutableStateOf<ConversationThreadIndex?>(null) }
-    LaunchedEffect(ownerId) { index = runCatching { threads.list(ownerId) }.getOrNull() }
+    var taskMissing by remember(ownerId, initialThreadId) { mutableStateOf(false) }
+    LaunchedEffect(ownerId, initialThreadId) {
+        try {
+            index = if (!initialThreadId.isNullOrBlank()) {
+                threads.openNotification(ownerId, initialThreadId) ?: threads.list(ownerId).also { taskMissing = true }
+            } else threads.list(ownerId)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (_: Exception) { taskMissing = true }
+    }
+    if (taskMissing) DataCubeDialog(onDismissRequest = { taskMissing = false },
+        title = { Text("Chat unavailable") }, text = { Text("The requested conversation could not be opened. It may have been removed.") },
+        confirmButton = { TextButton(onClick = { taskMissing = false }) { Text("OK") } })
     val threadId = index?.activeId ?: "main"
     var historyRevision by remember(ownerId) { mutableIntStateOf(0) }
     val speech = key(historyRevision) { rememberAuReadAloud("chat:$ownerId:$threadId") }
@@ -442,11 +454,11 @@ fun DiscsScreen(
                     generationError = "AU could not finish this request."))
             } finally {
                 session.finishRequest(firstResponseIndex, workStartedAt, kotlinx.coroutines.currentCoroutineContext().isActive) {
-                    au.datacube.app.notifications.LocalNotificationService(context.applicationContext).showAiReady("chat-answer-$ownerId-$threadId", "AU response is ready", au.datacube.app.notifications.TaskDestination.gist(collectionId))
+                    au.datacube.app.notifications.LocalNotificationService(context.applicationContext).showAiReady("chat-answer-$ownerId-$threadId", "AU response is ready", au.datacube.app.notifications.TaskDestination.chat(accountId, threadId, collectionId))
                 }
             }
         }
-        session.activeRequest?.let { AuBackgroundWork.track(context, it, "Preparing chat response", au.datacube.app.notifications.TaskDestination.gist(collectionId)) }
+        session.activeRequest?.let { AuBackgroundWork.track(context, it, "Preparing chat response", au.datacube.app.notifications.TaskDestination.chat(accountId, threadId, collectionId)) }
     }
 
     fun sendAttachment() {
@@ -505,11 +517,11 @@ fun DiscsScreen(
                     generationError = "AU could not understand this attachment.")
             } finally {
                 session.finishRequest(firstResponseIndex, workStartedAt, kotlinx.coroutines.currentCoroutineContext().isActive) {
-                    au.datacube.app.notifications.LocalNotificationService(context.applicationContext).showAiReady("chat-answer-$ownerId-$threadId", "AU response is ready", au.datacube.app.notifications.TaskDestination.gist(collectionId))
+                    au.datacube.app.notifications.LocalNotificationService(context.applicationContext).showAiReady("chat-answer-$ownerId-$threadId", "AU response is ready", au.datacube.app.notifications.TaskDestination.chat(accountId, threadId, collectionId))
                 }
             }
         }
-        session.activeRequest?.let { AuBackgroundWork.track(context, it, "Preparing attachment response", au.datacube.app.notifications.TaskDestination.gist(collectionId)) }
+        session.activeRequest?.let { AuBackgroundWork.track(context, it, "Preparing attachment response", au.datacube.app.notifications.TaskDestination.chat(accountId, threadId, collectionId)) }
     }
 
     Column(Modifier.fillMaxSize().dataCubeBackdrop().imePadding().navigationBarsPadding()) {
