@@ -74,6 +74,7 @@ class LocalSemanticSearch(private val context: Context) {
                 database.semanticChunks().count(documentId, LocalEmbeddingRuntime.INDEX_ID) != current.count)
                 return@withContext emptyList()
             val queryVector = preparedQuery ?: LocalEmbeddingRuntime.embed(app, query.take(6_000), cacheQuery = true)
+            val scorer = DenseVectorCodec.PackedScorer(queryVector)
             val count = maxResults.coerceIn(1, 12)
             val best = PriorityQueue<SemanticSearchHit>(compareBy { it.score })
             var after = -1
@@ -86,9 +87,7 @@ class LocalSemanticSearch(private val context: Context) {
                 for (chunk in page) {
                     if (chunk.sourceHash != indexedHash || queryVector.size != chunk.dimension) continue
                     val score = runCatching {
-                        DenseVectorCodec.cosine(
-                            queryVector, DenseVectorCodec.decode(chunk.vectorBytes, chunk.dimension)
-                        )
+                        scorer.score(chunk.vectorBytes, chunk.dimension)
                     }.getOrNull() ?: continue
                     if (!acceptScore(score)) continue
                     val candidate = SemanticSearchHit(chunk.text, chunk.page, score)
