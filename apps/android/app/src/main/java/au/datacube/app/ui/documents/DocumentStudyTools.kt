@@ -662,7 +662,7 @@ fun DocumentChatWorkspace(
                                         }
                                         val keywordMatches = if (indexedMatches != null) {
                                             indexedMatches.map { SourceSnippet(it.text, it.page) }
-                                        } else findRelevantSnippets(query, textPreview)
+                                        } else withContext(Dispatchers.Default) { findRelevantSnippets(query, textPreview) }
                                         events += if (indexedMatches != null)
                                             "Searched and ranked full-document passages"
                                         else "Ranked available preview excerpts using BM25"
