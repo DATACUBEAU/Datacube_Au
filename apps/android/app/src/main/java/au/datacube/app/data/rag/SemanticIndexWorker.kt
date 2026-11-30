@@ -52,9 +52,11 @@ class SemanticIndexWorker(context: Context, params: WorkerParameters) : Coroutin
             var rowId = if (done == 0) 0L else index.rowIdForOrdinal(id, done - 1)
                 ?: error("The source index changed during embedding preparation.")
             var dimension = dao.chunkPageAfter(id, staging, -1, 1).firstOrNull()?.dimension
-            val initialPercent = (done * 100L / total).toInt()
+            val initialPercent = (done * 100L / total.coerceAtLeast(1)).toInt()
             val foreground = notifications.startDocumentWorker(this@SemanticIndexWorker,
                 "Preparing semantic search · $initialPercent%", initialPercent, documentId = id)
+            var lastReportedPercent = initialPercent
+            var lastReportAt = android.os.SystemClock.elapsedRealtime()
             while (done < total) {
                 currentCoroutineContext().ensureActive()
                 check(applicationContext.filesDir.usableSpace > 32L * 1024 * 1024) { "Free storage before continuing semantic indexing." }
@@ -80,9 +82,14 @@ class SemanticIndexWorker(context: Context, params: WorkerParameters) : Coroutin
                 dao.insertAll(vectors)
                 done += vectors.size
                 val percent = (done * 100L / total).toInt()
-                setProgress(workDataOf(KEY_PROGRESS to percent, KEY_COUNT to done))
-                notifications.updateDocumentWorker(this@SemanticIndexWorker, id, foreground,
-                    "Embedding passages · $percent% ($done of $total)", percent)
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (SemanticProgressPolicy.shouldReport(lastReportedPercent, percent, now - lastReportAt, done == total)) {
+                    setProgress(workDataOf(KEY_PROGRESS to percent, KEY_COUNT to done))
+                    notifications.updateDocumentWorker(this@SemanticIndexWorker, id, foreground,
+                        "Embedding passages · $percent% ($done of $total)", percent)
+                    lastReportedPercent = percent
+                    lastReportAt = now
+                }
             }
             check(index.snapshot(id, extracted) == snapshot) { "Document changed during indexing." }
             db.withTransaction {
@@ -115,4 +122,10 @@ class SemanticIndexWorker(context: Context, params: WorkerParameters) : Coroutin
         const val KEY_COUNT = "indexedChunks"
         const val KEY_ERROR = "error"
     }
+}
+
+/** Keep vector checkpoints durable; coalesce only UI/WorkManager progress writes. */
+internal object SemanticProgressPolicy {
+    fun shouldReport(previousPercent: Int, percent: Int, elapsedMs: Long, complete: Boolean): Boolean =
+        complete || (percent != previousPercent && elapsedMs >= 1_000L)
 }
