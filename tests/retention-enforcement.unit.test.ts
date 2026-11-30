@@ -111,14 +111,14 @@ async function main() {
     assert.match(retention, /lastError: deleteError\.message/);
   });
 
-  await run('missing retention lease RPC falls back to a bounded local lease instead of crashing', () => {
+  await run('missing retention lease RPC stops execution instead of using a local lock', () => {
     const retention = readRepoFile('src', 'lib', 'server', 'retention.ts');
     assert.match(retention, /function isMissingFunctionError/);
     assert.match(retention, /code === '42883'/);
     assert.match(retention, /code === 'PGRST202'/);
-    assert.match(retention, /RETENTION_LOCAL_LEASE_TTL_MS = 15 \* 60 \* 1000/);
-    assert.match(retention, /return claimLocalRetentionLease\(workerId\)/);
-    assert.match(retention, /releaseLocalRetentionLease\(workerId\)/);
+    assert.match(retention, /Retention execution requires the distributed database lease/);
+    assert.doesNotMatch(retention, /claimLocalRetentionLease/);
+    assert.doesNotMatch(retention, /releaseLocalRetentionLease/);
   });
 
   await run('authenticated activity is updated through a server-only route', () => {
