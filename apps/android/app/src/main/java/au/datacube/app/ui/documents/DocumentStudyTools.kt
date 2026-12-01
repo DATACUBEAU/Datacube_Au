@@ -776,12 +776,14 @@ fun DocumentChatWorkspace(
                                             .filter { !it.isUser && it.answer.isNotBlank() && !it.generating && it.generationError == null && au.datacube.app.data.rag.AuMemoryCommand.parse(it.question) == null }
                                             .takeLast(20)
                                             .map { RagTurn(it.question, it.answer) }
-                                        val grounded = GroundedRagPlanner.build(
-                                            plan.contextualQuestion ?: cleanPrompt, previous,
-                                            matches.map { RagEvidence(it.text, it.page,it.documentId,it.documentName) },
-                                            compact = AuConversationContext.compactModel(ActiveLocalChatModel(context).selected()),
-                                            effort = requestEffort, retrievalLimit = retrievalLimit
-                                        )
+                                        val compact = AuConversationContext.compactModel(ActiveLocalChatModel(context).selected())
+                                        val evidence = matches.map { RagEvidence(it.text, it.page,it.documentId,it.documentName) }
+                                        val promptStarted = SystemClock.elapsedRealtime()
+                                        val grounded = withContext(Dispatchers.Default) {
+                                            GroundedRagPlanner.build(plan.contextualQuestion ?: cleanPrompt, previous,
+                                                evidence, compact = compact, effort = requestEffort, retrievalLimit = retrievalLimit)
+                                        }
+                                        events += "Context preparation · ${SystemClock.elapsedRealtime() - promptStarted} ms"
                                         events += "Built context from ${grounded.evidence.size} source passages"
                                         matches = grounded.evidence.map { SourceSnippet(it.text, it.page,it.documentId,it.documentName) }
                                         messages[resultIndex] = messages[resultIndex].copy(matches = matches)

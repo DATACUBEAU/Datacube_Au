@@ -384,23 +384,26 @@ fun DiscsScreen(
                             .filter { !it.isUser && it.answer.isNotBlank() && !it.generating && it.generationError == null && au.datacube.app.data.rag.AuMemoryCommand.parse(it.question) == null }
                             .takeLast(20).map { it.question to it.answer }
                         val promptStarted = SystemClock.elapsedRealtime()
+                        val compact = AuConversationContext.compactModel(ActiveLocalChatModel(context).selected())
+                        val generationEffort = if (searchDocuments) requestEffort else
+                            au.datacube.app.data.rag.AuInteractiveLatency.generalEffort(followUp.query, requestEffort)
                         val input = if (searchDocuments) {
-                            val grounded = au.datacube.app.data.rag.GroundedRagPlanner.build(
-                                followUp.query, contextPairs.map { au.datacube.app.data.rag.RagTurn(it.first, it.second) },
-                                matches.map { au.datacube.app.data.rag.RagEvidence(it.text,it.page,it.documentId,it.documentName) },
-                                compact = AuConversationContext.compactModel(ActiveLocalChatModel(context).selected()),
-                                effort = requestEffort, retrievalLimit = retrievalLimit)
+                            // Snapshot UI-owned state before doing CPU-heavy prompt work off Main.
+                            val evidence = matches.map { au.datacube.app.data.rag.RagEvidence(it.text,it.page,it.documentId,it.documentName) }
+                            val grounded = withContext(Dispatchers.Default) {
+                                au.datacube.app.data.rag.GroundedRagPlanner.build(
+                                    followUp.query, contextPairs.map { au.datacube.app.data.rag.RagTurn(it.first, it.second) },
+                                    evidence, compact = compact, effort = requestEffort, retrievalLimit = retrievalLimit)
+                            }
                             matches = grounded.evidence.map { SourceSnippet(it.text,it.page,it.documentId,it.documentName) }
                             turns[answerIndex] = turns[answerIndex].copy(matches = matches)
                             grounded.value
                         } else {
-                            GistPrompt.build(followUp.query, contextPairs,
-                                compact = AuConversationContext.compactModel(ActiveLocalChatModel(context).selected()),
-                                effort = au.datacube.app.data.rag.AuInteractiveLatency.generalEffort(followUp.query, requestEffort))
+                            withContext(Dispatchers.Default) {
+                                GistPrompt.build(followUp.query, contextPairs, compact = compact, effort = generationEffort)
+                            }
                         }
                         events += "Context preparation · ${SystemClock.elapsedRealtime() - promptStarted} ms"
-                        val generationEffort = if (searchDocuments) requestEffort else
-                            au.datacube.app.data.rag.AuInteractiveLatency.generalEffort(followUp.query, requestEffort)
                         val raw = session.streamingAnswer(answerIndex, matches.size)
                         try {
                             LocalGenerativeEngine.generate(context, input + personalization.contextFor(question, requestEffort), allowGeneral = !searchDocuments,

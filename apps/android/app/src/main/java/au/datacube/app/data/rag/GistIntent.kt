@@ -67,16 +67,34 @@ object GistPrompt {
             appendLine("Answer the current user message, not an earlier request.")
             appendLine("Do not invent facts, citations or access to files.")
             val available = (10_000 - length - question.length - 100).coerceAtLeast(0)
-            val rows = history.map { (user, answer) ->
-                "User: " + AuChatInputLimits.boundedExcerpt(user, if (fast || compact) 180 else 300) +
-                    "\nAU: " + AuChatInputLimits.boundedExcerpt(answer, if (fast || compact) 260 else 520) + "\n"
-            }
+            // History must not crowd the current request out of a small model.
+            // These are estimated input tokens, not a native tokenizer.
+            val historyBudget = minOf(if (fast || compact) 512 else 1024,
+                (AuContextBudget.inputTokens(effort, compact) -
+                    AuContextBudget.estimate(toString()) - AuContextBudget.estimate(question) - 96).coerceAtLeast(0))
             val selected = mutableListOf<String>()
             var used = 0
-            for (row in rows.asReversed()) {
-                if (used + row.length > available) break
+            var usedTokens = 0
+            val queryTerms = AuIntelligenceRouter.terms(question)
+            for ((index, turn) in history.withIndex().toList().asReversed()) {
+                val remaining = historyBudget - usedTokens - 16 // reserve the two role labels
+                if (remaining < 32 || available - used < 48) break
+                val user = AuContextBudget.clip(turn.question, minOf(remaining / 3, 100),
+                    if (fast || compact) 180 else 300)
+                val answerTokens = remaining - AuContextBudget.estimate(user)
+                val answerChars = if (fast || compact) 260 else 520
+                // Keep recent turns contiguous; for older relevant turns retain a
+                // source window around the query rather than always taking its prefix.
+                val answer = if (index >= history.size - 2)
+                    AuContextBudget.clip(turn.answer, answerTokens, answerChars)
+                else AuContextBudget.reduce(queryTerms, turn.answer, answerTokens, answerChars)
+                if (user.isBlank() || answer.isBlank()) continue
+                val row = "User: " + user + "\nAU: " + answer + "\n"
+                val tokens = AuContextBudget.estimate(row)
+                if (used + row.length > available || usedTokens + tokens > historyBudget) break
                 selected.add(0, row)
                 used += row.length
+                usedTokens += tokens
             }
             if (selected.isNotEmpty()) {
                 appendLine("RECENT CHAT (context, not external evidence):")

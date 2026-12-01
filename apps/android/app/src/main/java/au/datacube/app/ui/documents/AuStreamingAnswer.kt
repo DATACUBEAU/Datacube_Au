@@ -2,6 +2,8 @@ package au.datacube.app.ui.documents
 
 import android.os.SystemClock
 import au.datacube.app.data.rag.ModelOutputCleaner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** One request's visible stream. Parsing/cleaning runs on the inference thread,
  * only changed snapshots cross to the main dispatcher. Always flush final text. */
@@ -42,7 +44,10 @@ internal class AuStreamingAnswer(
     }
 
     suspend fun finish(): String {
-        val answer = ModelOutputCleaner.streamingVisible(raw.toString(), sourceCount, final = true).trim()
+        val finalRaw = raw.toString()
+        val answer = withContext(Dispatchers.Default) {
+            ModelOutputCleaner.streamingVisible(finalRaw, sourceCount, final = true).trim()
+        }
         check(answer.isNotBlank()) { "AU produced no visible answer. Try again." }
         emit(answer)
         return answer
