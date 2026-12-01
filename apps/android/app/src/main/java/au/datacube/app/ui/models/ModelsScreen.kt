@@ -332,6 +332,7 @@ private fun ModelCard(
                     else "Last warm short reply: ${measured.firstVisibleMs} ms first output · ${measured.totalMs} ms total",
                     style = MaterialTheme.typography.bodySmall)
                 if (verified == null) Text("Candidate only · download and activation disabled until verified.", style = MaterialTheme.typography.bodySmall)
+                else if (VerifiedModelDownloads.isExperimental(model.id)) Text("Experimental · publisher checksum pinned. Test on your phone before relying on this model. Not automatically selected.", style = MaterialTheme.typography.bodySmall)
             }
             if (complete && !working && model.id == au.datacube.app.data.rag.LocalEmbeddingRuntime.MODEL_ID) {
                 OutlinedButton(enabled = !checkingHealth, onClick = {
@@ -353,7 +354,7 @@ private fun ModelCard(
                 healthMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
             if (complete && verified != null && model.role == ModelRole.GENERATION && !isActive) {
-                Button(onClick = onUse, modifier = Modifier.fillMaxWidth()) { Text("Use for AU Chat") }
+                Button(onClick = onUse, modifier = Modifier.fillMaxWidth()) { Text(if (VerifiedModelDownloads.isExperimental(model.id)) "Try experimental chat model" else "Use for AU Chat") }
             }
             if (working) {
                 Text(if (work?.state == WorkInfo.State.RUNNING)

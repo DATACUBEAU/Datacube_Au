@@ -40,6 +40,20 @@ object VerifiedModelDownloads {
         license = "Apache-2.0"
     )
 
+    /** Publisher's merged PR #1 pins the 373,719,040-byte Apache-2.0 file.
+     * Experimental: runtime compatibility is not yet verified on AU Android. */
+    private val smolLm2 = VerifiedModelArtifact(
+        modelId = "smollm2-360m",
+        fileName = "SmolLM2_360M_instruct.litertlm",
+        url = "https://huggingface.co/litert-community/SmolLM2-360M-Instruct/resolve/507c99cfe6541ba2bcd84818786f7b025935e5e1/SmolLM2_360M_instruct.litertlm",
+        sha256 = "8e2834da211b439751af968ed650febdde5a8cb8d88bc6c1a3059f049caa5c2e",
+        maximumBytes = 400_000_000L,
+        displaySize = "374 MB",
+        license = "Apache-2.0"
+    )
+
+    fun isExperimental(modelId: String): Boolean = modelId == smolLm2.modelId
+
     /**
      * Public Apache-2.0 EmbeddingGemma 2 text model, official LiteRT community export.
      * Pinned upstream commit and SHA-256 from Hugging Face LFS pointer (2026-11-23).
@@ -97,6 +111,7 @@ object VerifiedModelDownloads {
     fun find(modelId: String): VerifiedModelArtifact? =
         when (modelId) {
             qwen3Small.modelId -> qwen3Small
+            smolLm2.modelId -> smolLm2
             embeddingGemma2.modelId -> embeddingGemma2
             gemma4E2B.modelId -> gemma4E2B
             gemma4E4B.modelId -> gemma4E4B

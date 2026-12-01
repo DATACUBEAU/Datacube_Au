@@ -53,7 +53,7 @@ object ModelCatalog {
         ),
         ModelSpec("smollm2-360m", "SmolLM2 360M Instruct", ModelRole.GENERATION,
             "https://huggingface.co/litert-community/SmolLM2-360M-Instruct", 3,
-            "Lightweight candidate · publisher artifact review pending"),
+            "Lightweight experimental chat · 374 MB · physical-device test required"),
         ModelSpec("qwen2.5-0.5b", "Qwen2.5 0.5B Instruct", ModelRole.GENERATION,
             "https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct", 3,
             "Lightweight candidate · LiteRT-LM format verification pending"),
