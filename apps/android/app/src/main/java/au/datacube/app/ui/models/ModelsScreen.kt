@@ -227,6 +227,11 @@ private fun ModelCard(
     } ?: works.lastOrNull()
     val working = work?.state == WorkInfo.State.RUNNING ||
         work?.state == WorkInfo.State.ENQUEUED || work?.state == WorkInfo.State.BLOCKED
+    val backupJobs = remember(context) { ModelVaultBackupJobs(context) }
+    val backupFlow = remember(model.id) { backupJobs.observe(model.id) }
+    val backupInfos by backupFlow.collectAsState(initial = emptyList())
+    val backupWork = backupInfos.firstOrNull { !it.state.isFinished } ?: backupInfos.lastOrNull()
+    val backupActive = backupWork?.state?.isFinished == false
     val complete = installed()
     var healthMessage by remember(model.id, complete) { mutableStateOf<String?>(null) }
     var checkingHealth by remember(model.id, complete) { mutableStateOf(false) }
@@ -466,8 +471,12 @@ private fun ModelCard(
                 Button(onClick = onUse, modifier = Modifier.fillMaxWidth()) { Text(if (VerifiedModelDownloads.isExperimental(model.id)) "Try experimental chat model" else "Use for AU Chat") }
             }
             deletionStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            if (complete && backupActive) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text(backupWork?.progress?.getString(ModelVaultBackupWorker.KEY_STAGE) ?: "Preparing optional backup", style = MaterialTheme.typography.bodySmall)
+            }
             if (complete && !working) {
-                OutlinedButton(modifier = Modifier.fillMaxWidth(), enabled = !deleting && !speedRunning, onClick = { deleteOpen = true }) {
+                OutlinedButton(modifier = Modifier.fillMaxWidth(), enabled = !deleting && !speedRunning && !backupActive, onClick = { deleteOpen = true }) {
                     Icon(Icons.Outlined.Delete, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Delete installed model", color = MaterialTheme.colorScheme.error)
@@ -499,7 +508,7 @@ private fun ModelCard(
                         modifier = Modifier.weight(1f)) { Text("Cancel") }
                 }
             } else if (complete && verified != null) {
-                ModelBackupCheck(model.id, refreshKey = work?.id to work?.state)
+                ModelBackupCheck(model.id, refreshKey = listOf(work?.id, work?.state, backupWork?.id, backupWork?.state))
                 if (!error.isNullOrBlank() && work?.state == WorkInfo.State.FAILED) {
                     Text(error, color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall)
@@ -509,7 +518,7 @@ private fun ModelCard(
                         downloader.start(model.id, wifiOnly = false, backup = true)
                         revision += 1
                     } else onChooseFolder()
-                }, modifier = Modifier.fillMaxWidth()) {
+                }, enabled = !backupActive, modifier = Modifier.fillMaxWidth()) {
                     Text(if (!canDownload) "Choose backup folder"
                         else "Back up again")
                 }

@@ -60,7 +60,7 @@ internal object ModelRemoval {
      * as a model. Walk without following symlinks. Only a catalog ID is accepted. */
     internal fun removeInstalledDirectory(filesDir: File, id: String): Boolean {
         require(ModelCatalog.models.any { it.id == id }) { "Unknown model." }
-        val root = File(filesDir, "models/installed")
+        val root = File(filesDir.canonicalFile, "models/installed")
         val source = File(root, id)
         require(root.canonicalFile == root.absoluteFile && source.canonicalFile == source.absoluteFile &&
             !Files.isSymbolicLink(source.toPath())) { "Unsafe installed model directory." }
