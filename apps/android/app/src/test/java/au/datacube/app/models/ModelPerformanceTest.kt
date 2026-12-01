@@ -41,6 +41,16 @@ class ModelPerformanceTest {
         assertTrue(VerifiedModelDownloads.find("qwen3-0.6b-litert")!!.directDownload)
     }
 
+    @Test fun qwen2AlternativeHasSeparateIdAndVerifiedArtifact() {
+        val alternative = requireNotNull(VerifiedModelDownloads.find("qwen2-0.5b-litert"))
+        assertEquals("0f01cc004b8eb62b92ba6be85ed05a248ba0d2f78af94c4949b313eccfb4c157", alternative.sha256)
+        assertTrue(alternative.url.contains("/resolve/0e209e163e1bc302c19d0fb67101e6ca2cdd1fcb/"))
+        assertTrue(alternative.directDownload)
+        assertTrue(VerifiedModelDownloads.isExperimental(alternative.modelId))
+        assertNull(VerifiedModelDownloads.find("qwen2.5-0.5b"))
+        assertTrue(au.datacube.app.data.rag.AuConversationContext.compactModel(alternative.modelId))
+    }
+
     @Test fun candidateModelsAreNotDownloadableOrAutomaticallySelected() {
         for (id in listOf("qwen2.5-0.5b")) {
             assertEquals(ModelRole.GENERATION, ModelCatalog.find(id).role)

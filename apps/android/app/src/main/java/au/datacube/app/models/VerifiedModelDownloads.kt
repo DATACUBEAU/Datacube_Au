@@ -88,8 +88,20 @@ object VerifiedModelDownloads {
         directDownload = false
     )
 
+    /** Official Qwen2 (not Qwen2.5) public INT8 export, independently selectable.
+     * Runtime and memory behavior require physical-device testing. */
+    private val qwen2Small = VerifiedModelArtifact(
+        modelId = "qwen2-0.5b-litert",
+        fileName = "Qwen2_0.5B_Instruct.litertlm",
+        url = "https://huggingface.co/litert-community/Qwen2-0.5B-Instruct/resolve/0e209e163e1bc302c19d0fb67101e6ca2cdd1fcb/Qwen2_0.5B_Instruct.litertlm",
+        sha256 = "0f01cc004b8eb62b92ba6be85ed05a248ba0d2f78af94c4949b313eccfb4c157",
+        maximumBytes = 700_000_000L,
+        displaySize = "647 MB",
+        license = "Apache-2.0"
+    )
+
     fun isExperimental(modelId: String): Boolean =
-        modelId in setOf(smolLm2.modelId, qwen25Medium.modelId, qwen3Medium.modelId, gemma3Small.modelId)
+        modelId in setOf(smolLm2.modelId, qwen25Medium.modelId, qwen3Medium.modelId, gemma3Small.modelId, qwen2Small.modelId)
 
     /**
      * Public Apache-2.0 EmbeddingGemma 2 text model, official LiteRT community export.
@@ -148,6 +160,7 @@ object VerifiedModelDownloads {
     fun find(modelId: String): VerifiedModelArtifact? =
         when (modelId) {
             qwen3Small.modelId -> qwen3Small
+            qwen2Small.modelId -> qwen2Small
             smolLm2.modelId -> smolLm2
             qwen25Medium.modelId -> qwen25Medium
             qwen3Medium.modelId -> qwen3Medium

@@ -18,11 +18,12 @@ assert config.get("model_type") == "qwen2", "Unexpected model family"
 assert config.get("hidden_size") == 896 and config.get("num_hidden_layers") == 24, "Unexpected checkpoint dimensions"
 PY
 mkdir -p "$output"
-python -m pip freeze > "$output/converter-dependencies.txt"
+python -m pip freeze > "$output/converter-dependencies-before.txt"
 litert convert "$checkpoint" --task text_generation --target cpu --quantize dynamic_wi8_afp32 --prefill-lengths 128,512 --cache-length 4096 --dry-run
 litert convert "$checkpoint" --task text_generation --target cpu --quantize dynamic_wi8_afp32 --prefill-lengths 128,512 --cache-length 4096 --output "$output/model"
 mapfile -d '' bundles < <(find "$output/model" -type f -name '*.litertlm' -print0)
 [[ ${#bundles[@]} -eq 1 ]] || { echo "Expected one LiteRT-LM bundle" >&2; exit 1; }
-sha256sum "${bundles[0]}" > "$output/SHA256SUMS"
+python -m pip freeze > "$output/converter-dependencies.txt"
+(cd "$(dirname "${bundles[0]}")" && sha256sum "$(basename "${bundles[0]}")") > "$output/SHA256SUMS"
 wc -c < "${bundles[0]}" > "$output/model-size.txt"
 echo "Experimental conversion only. Android 0.18.1 testing and publication review required."

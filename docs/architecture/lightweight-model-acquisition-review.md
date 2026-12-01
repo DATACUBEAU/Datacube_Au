@@ -22,3 +22,6 @@ Review source: https://gemma.ai/resources/terms/
 ## Release gate
 
 Both models must pass integrity checks, native model initialization, a short general question, grounded document retrieval, cancellation, warm latency and memory-pressure tests. No automatic recommendation until real device evidence supports it. Do not publish newly converted bytes or enable the mirror merely because ordinary CI passes.
+
+## Implementation update
+The separate official Qwen2 0.5B INT8 export is registered as experimental, not mislabeled as Qwen2.5. Its publisher file is approximately 647 MB, so it is not necessarily faster or smaller than the existing 614 MB Qwen3 0.6B. The scoped conversion workflow attempts the exact Qwen2.5 0.5B checkpoint using a pinned upstream revision and converter package; uploads a temporary review artifact and provenance only, never publishes it or modifies the app registry automatically. The nightly converter remains experimental and its resolved dependencies are recorded, not fully locked in advance. Gemma remains import-only pending authorized distribution review.
