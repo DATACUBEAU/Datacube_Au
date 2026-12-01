@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireUserFromRequest } from '@/app/api/proxy/_supabase-auth';
+import { newCheckoutAvailability } from '@/lib/billing/local-launch-policy';
 import { createCheckout } from '@/lib/server/billing';
 import { BillingApiError, serializeBillingApiError } from '@/lib/server/billing-config';
 import {
@@ -20,6 +21,8 @@ const CHECKOUT_RATE_LIMIT_MAX_HITS = 4;
 
 export async function POST(req: NextRequest) {
   const requestId = crypto.randomUUID();
+  const launch = newCheckoutAvailability();
+  if (!launch.enabled) return NextResponse.json({ error: launch.code, message: launch.message, requestId }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
   const supabase = createSupabaseAdminClient();
   let idempotencyKey = '';
   let requestHash = '';

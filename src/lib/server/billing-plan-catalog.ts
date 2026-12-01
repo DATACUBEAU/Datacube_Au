@@ -1,5 +1,6 @@
 import { normalizeCanonicalBillingPlanKey } from '../billing/plans';
 import { firstEnv } from './env';
+import { AU_LAUNCH_POLICY } from '../billing/local-launch-policy';
 
 export type BillingPlanInterval = 'weekly' | 'monthly';
 
@@ -29,7 +30,7 @@ export const DEFAULT_BILLING_PLAN_CATALOG: BillingPlanCatalogEntry[] = [
   {
     planKey: 'pro_monthly',
     interval: 'monthly',
-    amountKobo: 450000,
+    amountKobo: AU_LAUNCH_POLICY.pro.monthlyKobo,
     envCodes: [
       'PAYSTACK_PLAN_MONTHLY_CODE',
       'PAYSTACK_PRO_MONTHLY_PLAN_CODE',
@@ -40,7 +41,7 @@ export const DEFAULT_BILLING_PLAN_CATALOG: BillingPlanCatalogEntry[] = [
   {
     planKey: 'pro_weekly',
     interval: 'weekly',
-    amountKobo: 150000,
+    amountKobo: AU_LAUNCH_POLICY.pro.weeklyKobo,
     envCodes: [
       'PAYSTACK_PLAN_WEEKLY_CODE',
       'PAYSTACK_PRO_WEEKLY_PLAN_CODE',

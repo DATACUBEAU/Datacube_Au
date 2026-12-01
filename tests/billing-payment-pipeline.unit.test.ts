@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { AU_LAUNCH_POLICY, newCheckoutAvailability } from '../src/lib/billing/local-launch-policy.js';
 import {
   BILLING_PLAN_CODES,
   DEFAULT_BILLING_PLAN_CATALOG,
@@ -101,6 +102,27 @@ function withEnv(
 }
 
 async function main() {
+  await run('local launch is fail-closed without changing existing billing rights', () => {
+    assert.equal(newCheckoutAvailability().enabled, false);
+    assert.equal(newCheckoutAvailability().code, 'local_pro_not_launched');
+    assert.equal(AU_LAUNCH_POLICY.adsEnabled, false);
+    assert.equal(AU_LAUNCH_POLICY.rewardsEnabled, false);
+    assert.equal(AU_LAUNCH_POLICY.cloudEnabled, false);
+    assert.equal(AU_LAUNCH_POLICY.pro.premiumToolsConfirmed, false);
+    assert.equal(AU_LAUNCH_POLICY.pro.weeklyKobo, 150000);
+    assert.equal(AU_LAUNCH_POLICY.pro.monthlyKobo, 450000);
+    assert.ok(AU_LAUNCH_POLICY.freeCore.includes('text_chat'));
+    const initialize = readFileSync('src/app/api/payments/initialize/route.ts','utf8');
+    assert.ok(initialize.indexOf('if (!launch.enabled)') < initialize.indexOf('const supabase = createSupabaseAdminClient()'));
+    const alias = readFileSync('src/app/api/billing/checkout/route.ts','utf8');
+    assert.match(alias, /return initializePOST\(req\)/);
+    const billing = readFileSync('src/lib/server/billing.ts','utf8');
+    const create = billing.slice(billing.indexOf('export async function createCheckout('));
+    assert.ok(create.indexOf('if (!launch.enabled)') < create.indexOf('await ensurePlanCatalog'));
+    const capability = billing.slice(billing.indexOf('function buildCheckoutCapability('), billing.indexOf('function paystackCallbackUrl('));
+    assert.match(capability, /if \(!launch.enabled\) return/);
+  });
+
   await run('rotated Paystack plan codes are the canonical defaults', () => {
     assert.equal(BILLING_PLAN_CODES.pro_weekly, 'PLN_h3teb0z285iuyet');
     assert.equal(BILLING_PLAN_CODES.pro_monthly, 'PLN_bo7k3ulauwdhzjli');

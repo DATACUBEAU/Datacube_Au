@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'crypto';
+import { newCheckoutAvailability } from '@/lib/billing/local-launch-policy';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   normalizeCanonicalBillingPlanKey,
@@ -143,6 +144,9 @@ function buildCheckoutCapability(input: {
 }): BillingCheckoutCapability {
   const supportedPaymentMethods = getSupportedPaymentMethodsForGateway(input.gateway);
   const defaultPaymentMethod = getDefaultPaymentMethodForGateway(input.gateway);
+
+  const launch = newCheckoutAvailability();
+  if (!launch.enabled) return { ...launch, gateway: input.gateway, supportedPaymentMethods, defaultPaymentMethod };
 
   if (!input.billingEnabled) {
     return {
@@ -1048,6 +1052,8 @@ export async function createCheckout(input: {
   origin: string;
 }): Promise<CheckoutResult> {
   const { supabase, userId, email, planKeyRaw, paymentMethodRaw, origin } = input;
+  const launch = newCheckoutAvailability();
+  if (!launch.enabled) throw new BillingApiError(503, launch.code, launch.message);
   assertOwnerBillingMutationAllowed(userId);
   await ensurePlanCatalog(supabase);
   const effectiveEntitlements = await getEffectiveEntitlementsSnapshot(supabase, userId);

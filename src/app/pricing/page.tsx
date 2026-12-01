@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { AU_LAUNCH_POLICY } from '@/lib/billing/local-launch-policy';
 import { Button } from '@/components/ui/button';
 import { CompanyFooter } from '@/components/company-footer';
 
@@ -19,7 +20,7 @@ export default function PricingPage() {
           <section className="rounded-2xl border bg-card p-6">
             <h2 className="text-xl font-semibold">AU Pro</h2>
             <p className="mt-2 text-lg font-semibold">Coming soon</p>
-            <p className="mt-2 text-sm text-muted-foreground">Proposed launch prices: ₦1,500 weekly or ₦4,500 monthly. Final prices will be confirmed before checkout opens.</p>
+            <p className="mt-2 text-sm text-muted-foreground">Proposed launch prices: ₦{(AU_LAUNCH_POLICY.pro.weeklyKobo / 100).toLocaleString('en-NG')} weekly or ₦{(AU_LAUNCH_POLICY.pro.monthlyKobo / 100).toLocaleString('en-NG')} monthly. Final prices will be confirmed before checkout opens.</p>
             <p className="mt-3 text-sm text-muted-foreground">Planned ad-free experience and access to selected local tools without a paid usage allowance. Exact tools, pricing and availability will be confirmed before launch.</p>
             <p className="mt-6 text-sm text-muted-foreground">New purchases are not available for this offering yet.</p>
           </section>
