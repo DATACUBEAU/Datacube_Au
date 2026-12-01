@@ -12,6 +12,10 @@ import au.datacube.app.data.rag.AuRetrievalMode
 import au.datacube.app.data.rag.AuRuntimePreferences
 import au.datacube.app.ui.common.DataCubeDialog
 import kotlin.math.roundToInt
+import au.datacube.app.data.rag.AuInferenceDiagnostics
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 
 @Composable
 internal fun AuRuntimeSettingsDialog(onDismiss: () -> Unit) {
@@ -20,6 +24,11 @@ internal fun AuRuntimeSettingsDialog(onDismiss: () -> Unit) {
     val recommended = remember { prefs.recommended() }
     val autoDefault = remember { prefs.initialEffort() }
     var settings by remember { mutableStateOf(prefs.read()) }
+    val diagnosticScope = rememberCoroutineScope()
+    var diagnosticJob by remember { mutableStateOf<Job?>(null) }
+    var diagnosticRunning by remember { mutableStateOf(false) }
+    var diagnosticError by remember { mutableStateOf<String?>(null) }
+    val samples = remember { mutableStateListOf<AuInferenceDiagnostics.Sample>() }
     val manual = !settings.automatic
     val aboveRecommended = manual && (settings.chunks > recommended.sourceLimit ||
         settings.outputCap > recommended.outputTokens)
@@ -51,6 +60,41 @@ internal fun AuRuntimeSettingsDialog(onDismiss: () -> Unit) {
             HorizontalDivider()
             Text("Generation parameters")
             Text("Accelerator: CPU (stable)")
+            Text("On-device speed test", style = MaterialTheme.typography.titleSmall)
+            Text("Runs two short replies using your installed model and saved settings. No document text is used or sent. It measures this phone rather than predicting speed.", style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick = {
+                if (diagnosticRunning) diagnosticJob?.cancel()
+                else {
+                    diagnosticRunning = true
+                    diagnosticError = null
+                    samples.clear()
+                    diagnosticJob = diagnosticScope.launch {
+                        try {
+                            AuInferenceDiagnostics.run(context) { sample ->
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) { samples.add(sample) }
+                            }
+                        } catch (cancelled: CancellationException) { throw cancelled }
+                        catch (failure: Exception) { diagnosticError = failure.message ?: "Speed test could not complete." }
+                        finally { diagnosticRunning = false }
+                    }
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text(if (diagnosticRunning) "Cancel speed test" else "Run speed test") }
+            if (diagnosticRunning) LinearProgressIndicator(Modifier.fillMaxWidth())
+            samples.forEachIndexed { index, sample ->
+                Text("Run ${index + 1} · ${if (sample.warm) "warm model" else "model loaded"} · ${sample.model}",
+                    style = MaterialTheme.typography.labelMedium)
+                Text("First visible output: ${sample.firstVisibleMs} ms · Total: ${sample.totalMs} ms", style = MaterialTheme.typography.bodySmall)
+                sample.firstNativeMs?.let { Text("First native stream chunk: $it ms", style = MaterialTheme.typography.bodySmall) }
+                if (sample.availableBeforeMiB != null && sample.availableAfterMiB != null) {
+                    Text("System available RAM: ${sample.availableBeforeMiB} → ${sample.availableAfterMiB} MiB (not peak app memory)",
+                        style = MaterialTheme.typography.labelSmall)
+                }
+                sample.stages.filter { it.contains(" ms") || it.contains("Reused") }.takeLast(8).forEach {
+                    Text(it, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            diagnosticError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            HorizontalDivider()
             Text("Text context window (experimental)")
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(0, 4096, 8192).forEach { window ->

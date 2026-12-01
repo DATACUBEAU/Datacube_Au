@@ -27,6 +27,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,9 +60,10 @@ fun DocumentWorkspaceScreen(
     initialTab: Int = 0,
     accountId: String? = null,
     collectionId: String? = null,
-    collectionDocuments: List<LocalDocument> = emptyList()
+    collectionDocuments: List<LocalDocument> = emptyList(),
+    initialThreadId: String? = null
 ) {
-    var selectedTab by rememberSaveable(document.id, initialTab) { mutableIntStateOf(initialTab.coerceIn(0, workspaceTabs.lastIndex)) }
+    var selectedTab by rememberSaveable(document.id, initialTab, initialThreadId) { mutableIntStateOf(initialTab.coerceIn(0, workspaceTabs.lastIndex)) }
     var previousTools by rememberSaveable(document.id, initialTab) { mutableStateOf(intArrayOf()) }
     fun openTool(index: Int) {
         if (index == selectedTab) return
@@ -82,7 +84,7 @@ fun DocumentWorkspaceScreen(
     val toolsSpotlight=remember(document.id) { AuSpotlightState() }
     LaunchedEffect(accountId,previewLoading,textPreview.isNullOrBlank(),initialPrompt) {
         if(accountId!=null && !previewLoading && !textPreview.isNullOrBlank() &&
-            initialPrompt.isNullOrBlank() && !guidePrefs.getBoolean(accountId,false)) {
+            initialPrompt.isNullOrBlank() && initialThreadId.isNullOrBlank() && !guidePrefs.getBoolean(accountId,false)) {
             offerTools=true
         }
     }
@@ -197,7 +199,7 @@ fun DocumentWorkspaceScreen(
                             if (selectedTab == index) MaterialTheme.colorScheme.primary.copy(alpha = .16f) else Color.Transparent,
                             animationSpec = tween(180), label = "tool selection")
                         DropdownMenuItem(
-                            modifier = Modifier.padding(horizontal = 6.dp).clip(RoundedCornerShape(14.dp)).background(highlight),
+                            modifier = Modifier.testTag("document-tool-$index").padding(horizontal = 6.dp).clip(RoundedCornerShape(14.dp)).background(highlight),
                             text = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(tab)
@@ -262,6 +264,7 @@ fun DocumentWorkspaceScreen(
                 collectionDocuments = collectionDocuments,
                 documentName = document.name,
                 initialPrompt = initialPrompt,
+                initialThreadId = initialThreadId,
                 textPreview = textPreview,
                 previewLoading = previewLoading,
                 previewError = previewError,

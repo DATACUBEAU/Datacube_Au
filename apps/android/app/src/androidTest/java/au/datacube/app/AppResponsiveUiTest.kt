@@ -300,22 +300,25 @@ class AppResponsiveUiTest {
         }
 
         composeRule.onNodeWithContentDescription("Document options and tools").performClick()
-        composeRule.onNodeWithText("Smart Note").performClick()
+        composeRule.onNodeWithTag("document-tool-1").performScrollTo().performClick()
         composeRule.onNodeWithText("Generate Smart Note").assertIsDisplayed()
 
         composeRule.onNodeWithContentDescription("Document options and tools").performClick()
-        composeRule.onNodeWithText("Prediction").performClick()
+        composeRule.onNodeWithTag("document-tool-2").performScrollTo().performClick()
         composeRule.onNodeWithText("Generate revision forecast").assertIsDisplayed()
         composeRule.onNodeWithText("Attach optional reference").assertIsDisplayed()
 
         composeRule.onNodeWithContentDescription("Document options and tools").performClick()
-        composeRule.onNodeWithText("Practice").performClick()
+        composeRule.onNodeWithTag("document-tool-3").performScrollTo().performClick()
         // Practice requires real on-device inference; CI has no downloaded weights.
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("Generate practice").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Generate practice").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Open Models").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithContentDescription("Document options and tools").performClick()
-        composeRule.onNodeWithText("Podcast").performClick()
+        composeRule.onNodeWithTag("document-tool-4").performScrollTo().performClick()
         composeRule.onNodeWithText("AU Podcast").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Create podcast").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Narration").assertDoesNotExist()
@@ -324,6 +327,9 @@ class AppResponsiveUiTest {
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
             .sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
         composeRule.waitForIdle()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("Generate practice").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Generate practice").performScrollTo().assertIsDisplayed()
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
             .sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
@@ -342,7 +348,7 @@ class AppResponsiveUiTest {
         composeRule.waitForIdle()
         composeRule.runOnIdle { assertEquals(0, exits) }
         composeRule.onNodeWithContentDescription("Document options and tools").performClick()
-        composeRule.onNodeWithText("Smart Note").performClick()
+        composeRule.onNodeWithTag("document-tool-1").performScrollTo().performClick()
         composeRule.onNodeWithContentDescription("Exit workspace").performClick()
         composeRule.runOnIdle { assertEquals(1, exits) }
     }

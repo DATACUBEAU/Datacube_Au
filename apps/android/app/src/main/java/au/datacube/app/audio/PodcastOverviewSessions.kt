@@ -88,6 +88,7 @@ class PodcastOverviewSession(private val documentId: String) {
         val app = context.applicationContext
         val token = ++playbackRevision
         val dialogue = turns.toList()
+        val startTurn = resumeTurn.coerceIn(0, dialogue.lastIndex)
         playbackError = null
         voiceNotice = null
         paused = false
@@ -99,7 +100,7 @@ class PodcastOverviewSession(private val documentId: String) {
         durationMs = 0L
         waveform = emptyList()
         activeSpeakerIndex = -1
-        playbackStage = "Preparing the voices"
+        playbackStage = if (startTurn == 0) "Preparing the voices" else "Resuming part ${startTurn + 1}"
         playbackJob = AuAudioPlayback.launch(app, "Preparing or playing podcast", onFinished = {
             if (token == playbackRevision) {
                 listening = false
@@ -107,7 +108,7 @@ class PodcastOverviewSession(private val documentId: String) {
                 playbackJob = null
             }
         }) {
-            var offset = 0
+            var offset = startTurn
             val directory = File(app.cacheDir, "podcast-stream/" + UUID.randomUUID().toString())
             try {
                 val onSpeaker: suspend (Int) -> Unit = { index ->
@@ -141,7 +142,7 @@ class PodcastOverviewSession(private val documentId: String) {
                             val lastPosition = AtomicLong(0L)
                             val lastMovement = AtomicLong(SystemClock.elapsedRealtime())
                             val neural = async {
-                                NeuralNarration.speakDialogue(app, dialogue, speed, onSpeaker, onStage,
+                                NeuralNarration.speakDialogue(app, dialogue.drop(offset), speed, onSpeaker, onStage,
                                     cacheDirectory = File(app.filesDir, "podcast-audio/$documentId"),
                                     isPaused = { pauseRequested }, onProgress = { position, duration ->
                                         progress(position,duration)
@@ -166,8 +167,8 @@ class PodcastOverviewSession(private val documentId: String) {
                         useAndroid = true
                     } catch (_: Exception) { useAndroid = true }
                     if (useAndroid) {
-                        offset = activeSpeakerIndex.coerceAtLeast(0)
-                        voiceNotice = "Kokoro stalled · switched to Android voice from the current part"
+                        offset = activeSpeakerIndex.coerceAtLeast(startTurn)
+                        voiceNotice = "Kokoro stalled · Android voice continues from the current part; timeline restarts for remaining audio"
                         positionMs = 0L; durationMs = 0L; waveform = emptyList()
                         pendingSeek.set(-1L)
                     }
@@ -182,7 +183,10 @@ class PodcastOverviewSession(private val documentId: String) {
                 if (token == playbackRevision) { resumeTurn = 0; playbackStage = "Completed" }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
-                if (token == playbackRevision) playbackError = failure.message ?: "Audio playback failed."
+                if (token == playbackRevision) {
+                    playbackError = failure.message ?: "Audio playback failed."
+                    playbackStage = "Playback interrupted · retry to resume the current part"
+                }
             } finally {
                 if (token == playbackRevision) {
                     listening = false; paused = false; pauseRequested = false; activeSpeakerIndex = -1

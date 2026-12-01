@@ -3,6 +3,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TaskDestinationTest {
+    @Test fun exactThreadRoutingIsAccountBoundAndCollectionAware() {
+        val account = "account-123"
+        val thread = "thread-456"
+        val global = TaskDestination.chat(account,thread)
+        assertEquals("discs?thread=thread-456",TaskDestination.navigationRoute(global,account))
+        assertNull(TaskDestination.navigationRoute(global,"different-account"))
+        val collection = TaskDestination.chat(account,thread,"collection-id")
+        assertEquals("collection-chat/collection-id?thread=thread-456",TaskDestination.navigationRoute(collection,account))
+        val document = TaskDestination.chat(account,thread,"collection-id","document-id")
+        assertEquals("document/document-id?tab=0&collection=collection-id&thread=thread-456",TaskDestination.navigationRoute(document,account))
+        assertEquals("document/document-id?tab=0&thread=thread-456",TaskDestination.navigationRoute(TaskDestination.chat(account,thread,documentId="document-id"),account))
+        assertNull(TaskDestination.validated("chat-task/account-123/global/none/none/../other"))
+        assertEquals("app-updates",TaskDestination.navigationRoute(TaskDestination.UPDATES,account))
+    }
+
     @Test fun updateNotificationsOpenSpecificUpdateDestination() {
         assertEquals("app-updates", TaskDestination.forCompletion("apk-123"))
         assertEquals("app-updates", TaskDestination.validated(TaskDestination.UPDATES))

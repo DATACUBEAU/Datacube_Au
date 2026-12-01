@@ -67,8 +67,8 @@ class LocalNotificationService(private val context: Context) {
 
     /** WorkManager owns foreground-service lifetime; background-start restrictions
      * may deny promotion, in which case the durable worker still runs normally. */
-    suspend fun startDocumentWorker(worker: CoroutineWorker, detail: String, percent: Int? = null): Boolean {
-        val notification = workerNotification(detail, percent)
+    suspend fun startDocumentWorker(worker: CoroutineWorker, detail: String, percent: Int? = null, documentId: String? = null): Boolean {
+        val notification = workerNotification(detail, percent, documentId)
         return try {
             val info = if (Build.VERSION.SDK_INT >= 29)
                 ForegroundInfo(workerId(worker), notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)

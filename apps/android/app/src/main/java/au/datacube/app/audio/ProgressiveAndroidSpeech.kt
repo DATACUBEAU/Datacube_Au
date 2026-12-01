@@ -111,6 +111,8 @@ internal object ProgressiveAndroidSpeech {
                         if (!started) { started = true; onStarted() }
                         var running = false
                         var jumped = false
+                        var lastPosition = offset
+                        var lastMovement = android.os.SystemClock.elapsedRealtime()
                         while (!completed.isCompleted) {
                             currentCoroutineContext().ensureActive()
                             val requested = takeSeekMs()
@@ -123,12 +125,17 @@ internal object ProgressiveAndroidSpeech {
                             if (isPaused()) {
                                 if (running) { player.pause(); running = false }
                                 report("Paused")
+                                lastMovement = android.os.SystemClock.elapsedRealtime()
                             } else {
-                                if (!running) { player.start(); running = true }
+                                if (!running) { player.start(); running = true; lastMovement = android.os.SystemClock.elapsedRealtime() }
                                 report("Playing")
                             }
                             if (running) {
-                                position = (base+player.currentPosition.toLong()).coerceIn(base,end)
+                                val played = player.currentPosition.toLong()
+                                val now = android.os.SystemClock.elapsedRealtime()
+                                if (played != lastPosition) { lastPosition = played; lastMovement = now }
+                                else check(now - lastMovement < 15_000L) { "Android audio stopped progressing. Retry playback or choose another offline voice." }
+                                position = (base+played).coerceIn(base,end)
                                 onProgress(position,total)
                             }
                             delay(100)

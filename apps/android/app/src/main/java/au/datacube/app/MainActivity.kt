@@ -193,10 +193,10 @@ private sealed class Screen(val route: String) {
     object Auth : Screen("auth")
     object Home : Screen("home")
     object Documents : Screen("documents")
-    object Discs : Screen("discs")
+    object Discs : Screen("discs?thread={thread}")
     object Collection : Screen("collection/{id}")
-    object CollectionChat : Screen("collection-chat/{id}")
-    object Document : Screen("document/{id}?prompt={prompt}&tab={tab}&collection={collection}")
+    object CollectionChat : Screen("collection-chat/{id}?thread={thread}")
+    object Document : Screen("document/{id}?prompt={prompt}&tab={tab}&collection={collection}&thread={thread}")
     object Settings : Screen("settings")
     object Updates : Screen("app-updates")
     object Models : Screen("models")
@@ -580,14 +580,17 @@ private fun AuthenticatedWorkspace(
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
     LaunchedEffect(notificationRoute, currentRoute != null) {
-        val route = au.datacube.app.notifications.TaskDestination.validated(notificationRoute)
+        val route = au.datacube.app.notifications.TaskDestination.navigationRoute(notificationRoute, accountId)
         if (route != null && currentRoute != null) {
             tourIndex = -1
             initialCommunity = false
             manualCommunity = false
             tutorialOffer = false
-            navController.navigate(route) { launchSingleTop = true }
+            navController.navigate(route) { launchSingleTop = !route.contains("thread=") }
             onNotificationOpened()
+        } else if (notificationRoute != null && currentRoute != null) {
+            onNotificationOpened()
+            scope.launch { snackbar.showSnackbar("This notification is not available for the current account.") }
         }
     }
     val isWorkspaceRoute = currentRoute == Screen.Collection.route || currentRoute == Screen.Document.route
@@ -604,7 +607,7 @@ private fun AuthenticatedWorkspace(
             if(tourRoute==Screen.Home.route) {
                 if(!navController.popBackStack(Screen.Home.route,false))
                     navController.navigate(Screen.Home.route) { launchSingleTop=true }
-            } else navController.navigate(tourRoute) {
+            } else navController.navigate(if (tourRoute == Screen.Discs.route) "discs" else tourRoute) {
                 popUpTo(Screen.Home.route) { inclusive=false }
                 launchSingleTop=true
             }
@@ -643,7 +646,7 @@ private fun AuthenticatedWorkspace(
                     recentDocuments = documents,
                     onImportDocument = { requestImport() },
                     onNavigateToDocuments = { navController.navigate(Screen.Documents.route) },
-                    onNavigateToGist = { navController.navigate(Screen.Discs.route) },
+                    onNavigateToGist = { navController.navigate("discs") },
                     onNavigateToChat = { navController.navigate(Screen.Documents.route) },
                     onOpenDocument = { id -> navController.navigate("document/$id") },
                     onSendPromptToDocument = { id, prompt ->
@@ -653,8 +656,9 @@ private fun AuthenticatedWorkspace(
                     onOpenModels = { navController.navigate(Screen.Models.route) }
                 )
             }
-            composable(Screen.Discs.route) {
+            composable(Screen.Discs.route, arguments = listOf(androidx.navigation.navArgument("thread") { type = androidx.navigation.NavType.StringType; defaultValue = "" })) { entry ->
                 DiscsScreen(
+                    initialThreadId = entry.arguments?.getString("thread"),
                     accountId = requireNotNull(authState.user).id,
                     documents = documents,
                     onBack = { navController.popBackStack() },
@@ -670,7 +674,7 @@ private fun AuthenticatedWorkspace(
                     onImport = { requestImport() },
                     onNavigateHome = { navController.navigate(Screen.Home.route) },
                     onNavigateSettings = { navController.navigate(Screen.Settings.route) },
-                    onNavigateToDiscs = { navController.navigate(Screen.Discs.route) },
+                    onNavigateToDiscs = { navController.navigate("discs") },
                     onCreateCollection = { name, done -> documentsViewModel.createCollection(name, done = done) },
                     onOpenCollection = { id -> navController.navigate("collection/$id") },
                     onDeleteCollection = documentsViewModel::deleteCollection,
@@ -701,7 +705,7 @@ private fun AuthenticatedWorkspace(
                     }
                 )
             }
-            composable(Screen.CollectionChat.route) { entry ->
+            composable(Screen.CollectionChat.route, arguments = listOf(androidx.navigation.navArgument("thread") { type = androidx.navigation.NavType.StringType; defaultValue = "" })) { entry ->
                 val collectionId = entry.arguments?.getString("id").orEmpty()
                 val collection = collections.firstOrNull { it.id == collectionId }
                 val collectionDocumentsFlow = remember(collectionId) {
@@ -721,6 +725,7 @@ private fun AuthenticatedWorkspace(
                     onOpenDocuments = { navController.navigate("collection/$collectionId") },
                     collectionId = collectionId,
                     collectionName = collection?.name ?: "Collection AU",
+                    initialThreadId = entry.arguments?.getString("thread"),
                     onOpenModels = { navController.navigate(Screen.Models.route) }
                 )
             }
@@ -738,17 +743,19 @@ private fun AuthenticatedWorkspace(
                     androidx.navigation.navArgument("collection") {
                         type = androidx.navigation.NavType.StringType
                         defaultValue = ""
-                    }
+                    },
+                    androidx.navigation.navArgument("thread") { type = androidx.navigation.NavType.StringType; defaultValue = "" }
                 )
             ) { entry ->
                 val documentId = entry.arguments?.getString("id").orEmpty()
                 val initialPrompt = entry.arguments?.getString("prompt")
                 val initialTab = entry.arguments?.getInt("tab") ?: 0
+                val initialThread = entry.arguments?.getString("thread").orEmpty()
                 val sourceCollection = entry.arguments?.getString("collection").orEmpty()
                 val relatedFlow = remember(sourceCollection) { documentsViewModel.observeCollectionDocuments(sourceCollection) }
-                val related by relatedFlow.collectAsStateWithLifecycle(initialValue = emptyList())
-                val collectionScope = sourceCollection.takeIf { it.isNotBlank() && related.any { doc -> doc.id == documentId } }
-                val relatedDocuments = if (collectionScope != null) related else emptyList()
+                val related: List<LocalDocument>? by relatedFlow.collectAsStateWithLifecycle(initialValue = null)
+                val collectionScope = sourceCollection.takeIf { it.isNotBlank() && related.orEmpty().any { doc -> doc.id == documentId } }
+                val relatedDocuments = if (collectionScope != null) related.orEmpty() else emptyList()
                 val selectedProcessing = documents.firstOrNull { it.document.id == documentId }
                 val selectedDocument = selectedProcessing?.document
                 var textPreview by remember(documentId) { mutableStateOf<String?>(null) }
@@ -775,7 +782,11 @@ private fun AuthenticatedWorkspace(
                     LocalJobStatus.COMPLETED, LocalJobStatus.FAILED, LocalJobStatus.CANCELLED -> true
                     else -> !textPreview.isNullOrBlank()
                 }
-                if (selectedDocument != null && !extractionReady) {
+                if (sourceCollection.isNotBlank() && initialThread.isNotBlank() && related == null) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                } else if (sourceCollection.isNotBlank() && initialThread.isNotBlank() && collectionScope == null) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("This collection document is no longer available.") }
+                } else if (selectedDocument != null && !extractionReady) {
                     DocumentPreparationScreen(
                         documentName = selectedDocument.name,
                         extractionStatus = selectedProcessing?.extractionStatus,
@@ -788,6 +799,7 @@ private fun AuthenticatedWorkspace(
                         accountId = requireNotNull(authState.user).id,
                         initialPrompt = initialPrompt,
                         initialTab = initialTab,
+                        initialThreadId = initialThread,
                         collectionId = collectionScope,
                         collectionDocuments = relatedDocuments,
                         extractionStatus = selectedProcessing?.extractionStatus,
