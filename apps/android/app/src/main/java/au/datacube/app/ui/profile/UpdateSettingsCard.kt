@@ -35,6 +35,7 @@ fun UpdateSettingsCard() {
     var checking by remember { mutableStateOf(false) }
     var submitting by remember { mutableStateOf(false) }
     var installing by remember { mutableStateOf(false) }
+    var cancelling by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var needsPermission by remember { mutableStateOf(false) }
     val active = works.firstOrNull { !it.state.isFinished }
@@ -47,8 +48,8 @@ fun UpdateSettingsCard() {
     // A worker only succeeds after full checksum, version, package and signer verification.
     val complete = current != null && !downloading &&
         AndroidUpdateManager.existingDownload(context, current)
-    val percent = active?.progress?.getInt(AndroidUpdateDownloads.KEY_PERCENT, 0) ?: 0
-    val busy = checking || submitting || installing || downloading
+    val percent = active?.progress?.getInt(AndroidUpdateDownloads.KEY_PERCENT, -1) ?: -1
+    val busy = checking || submitting || installing || cancelling || downloading
 
     fun check(explicit: Boolean = false) {
         if (busy) return
@@ -90,15 +91,25 @@ fun UpdateSettingsCard() {
             Text("Installed: " + BuildConfig.VERSION_NAME + " · Updates preserve your documents and app settings.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             if (downloading) {
-                if (active?.state == WorkInfo.State.RUNNING && percent < 100) {
+                if (active?.state == WorkInfo.State.RUNNING && percent in 0..99) {
                     LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
                 } else LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(when {
-                    active?.state != WorkInfo.State.RUNNING -> "Queued · waiting for Android or internet"
+                    active?.state != WorkInfo.State.RUNNING -> if ((active?.runAttemptCount ?: 0) > 0) "Connection interrupted · waiting to retry" else "Queued · waiting for Android, network or storage"
+                    percent < 0 -> "Connecting to the release server…"
                     percent >= 100 -> "Verifying downloaded APK"
                     else -> "$percent% downloaded · safe to leave this screen"
                 }, style = MaterialTheme.typography.labelSmall)
-            } else if (checking || submitting || installing) LinearProgressIndicator(Modifier.fillMaxWidth())
+                OutlinedButton(modifier = Modifier.fillMaxWidth(), enabled = !cancelling, onClick = {
+                    cancelling = true
+                    scope.launch {
+                        try { downloads.cancel(); status = "Download stopped. Saved bytes are retained for retry." }
+                        catch (cancelled: CancellationException) { throw cancelled }
+                        catch (failure: Exception) { status = failure.message ?: "Could not stop download." }
+                        finally { cancelling = false }
+                    }
+                }) { Text(if (cancelling) "Stopping…" else "Stop download") }
+            } else if (checking || submitting || installing || cancelling) LinearProgressIndicator(Modifier.fillMaxWidth())
             val detail = when {
                 status.isNotBlank() -> status
                 complete -> "Update downloaded. Install whenever you are ready."

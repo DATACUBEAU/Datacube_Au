@@ -154,17 +154,12 @@ object AndroidUpdateManager {
         // A process/network interruption retains bytes. The immutable release URL,
         // exact Content-Range, final size, SHA-256 and package signer bind every retry.
         if (received < release.sizeBytes) {
-            val connection = (URL(release.apkUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000
-                readTimeout = 30_000
-                requestMethod = "GET"
-                setRequestProperty("Accept-Encoding", "identity")
-                if (received > 0) setRequestProperty("Range", "bytes=$received-")
-            }
+            onProgress(-1)
+            val connection = openDownloadConnection(release.apkUrl, received)
             try {
                 val code = connection.responseCode
                 check(connection.url.protocol == "https") { "Unsecured APK download refused." }
-                if (code == 408 || code == 429 || code in 500..599) throw IOException("Update server temporarily unavailable (HTTP $code).")
+                if (code == 403 || code == 408 || code == 429 || code in 500..599) throw IOException("Update server temporarily unavailable (HTTP $code).")
                 if (code == 416 && received > 0) {
                     partial.delete()
                     throw IOException("Server rejected resume; restarting safely.")
@@ -209,6 +204,42 @@ object AndroidUpdateManager {
         catch (failure: Exception) { destination.delete(); throw failure }
         markVerified(context, release)
         destination
+    }
+
+    /** Follow only official HTTPS release redirects; reopen from the immutable
+     * GitHub URL on retry so expired signed CDN links are never persisted. */
+    internal fun trustedDownloadUrl(url: URL): Boolean =
+        url.protocol == "https" && url.host.lowercase(Locale.ROOT) in setOf(
+            "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com") &&
+            url.userInfo == null && (url.port == -1 || url.port == 443)
+
+    private suspend fun openDownloadConnection(address: String, offset: Long): HttpURLConnection {
+        var url = URL(address)
+        repeat(5) {
+            currentCoroutineContext().ensureActive()
+            require(trustedDownloadUrl(url)) { "Untrusted APK download redirect." }
+            val connection = (url.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15_000
+                readTimeout = 30_000
+                requestMethod = "GET"
+                instanceFollowRedirects = false
+                setRequestProperty("Accept-Encoding", "identity")
+                setRequestProperty("User-Agent", "DataCube-AU-Android-Updater")
+                if (offset > 0L) setRequestProperty("Range", "bytes=$offset-")
+            }
+            var handedOff = false
+            try {
+                if (connection.responseCode !in setOf(301, 302, 303, 307, 308)) {
+                    handedOff = true
+                    return connection
+                }
+                url = URL(url, connection.getHeaderField("Location")
+                    ?: throw IOException("Update redirect has no destination."))
+            } finally {
+                if (!handedOff) connection.disconnect()
+            }
+        }
+        throw IOException("Too many APK redirects.")
     }
 
     private fun markVerified(context: Context, release: AndroidUpdateRelease) {
