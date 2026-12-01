@@ -20,8 +20,20 @@ class ModelPerformanceTest {
         assertTrue(VerifiedModelDownloads.isExperimental(artifact.modelId))
         assertEquals("qwen3-0.6b-litert", ModelRecommendations.bestChatModel(3, 4))
     }
+    @Test fun mediumModelsUsePublisherPinnedMetadataAndRemainOptIn() {
+        val q25 = requireNotNull(VerifiedModelDownloads.find("qwen2.5-1.5b"))
+        assertEquals("c4a9b7289365ab80fe599b844b77ad253eb3c53fb0e5d963d699146a6f01255e", q25.sha256)
+        assertTrue(q25.url.contains("/resolve/5e6e7a58d03777898b31330a15d2e0a5a9107de3/"))
+        val q3 = requireNotNull(VerifiedModelDownloads.find("qwen3-1.7b"))
+        assertEquals("2a72330b504a6596d53a2c00923c57173b10f1b83e6a541213ffec08d1fc5de8", q3.sha256)
+        assertTrue(q3.url.contains("/resolve/87603f0ff3fe74b9b77ed0477edb773b4b596f32/"))
+        assertTrue(q3.maximumBytes < q25.maximumBytes)
+        for (model in listOf(q25, q3)) assertTrue(VerifiedModelDownloads.isExperimental(model.modelId))
+        assertEquals("qwen3-0.6b-litert", ModelRecommendations.bestChatModel(5, 8))
+    }
+
     @Test fun candidateModelsAreNotDownloadableOrAutomaticallySelected() {
-        for (id in listOf("qwen2.5-0.5b","gemma3-1b","qwen2.5-1.5b","qwen3-1.7b")) {
+        for (id in listOf("qwen2.5-0.5b","gemma3-1b")) {
             assertEquals(ModelRole.GENERATION, ModelCatalog.find(id).role)
             assertNull(VerifiedModelDownloads.find(id))
         }

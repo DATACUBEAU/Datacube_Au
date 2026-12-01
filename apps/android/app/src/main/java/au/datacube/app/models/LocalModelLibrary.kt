@@ -62,10 +62,10 @@ object ModelCatalog {
             "Compact candidate · publisher license acceptance and runtime review required"),
         ModelSpec("qwen2.5-1.5b", "Qwen2.5 1.5B Instruct", ModelRole.GENERATION,
             "https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct", 5,
-            "Mid-range candidate · chat template and runtime verification pending"),
+            "Mid-range experimental chat · INT8 · 1.60 GB"),
         ModelSpec("qwen3-1.7b", "Qwen3 1.7B", ModelRole.GENERATION,
             "https://huggingface.co/litert-community/Qwen3-1.7B", 5,
-            "Mid-range candidate · runtime and thermal validation pending"),
+            "Mid-range experimental chat · INT4 · 977 MB"),
         ModelSpec(
             "qwen3-0.6b-litert", "Qwen3 0.6B", ModelRole.GENERATION,
             "https://huggingface.co/litert-community/Qwen3-0.6B",
