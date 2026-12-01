@@ -93,6 +93,30 @@ class AuIntelligenceDeviceTest {
         }
     }
 
+    /** Explicit single-model certification probe. No downloads or model switching;
+     * fails (rather than skips) when requested weights are absent or not selected. */
+    @Test fun optInSelectedModelStudyCompatibility() = runBlocking {
+        val requested = InstrumentationRegistry.getArguments().getString("auStudyModelProbe")
+        assumeTrue(!requested.isNullOrBlank())
+        assertEquals(requested, ActiveLocalChatModel(context).selected())
+        assertTrue("Requested model must be installed", LocalGenerativeEngine.installed(context))
+        try {
+            suspend fun reply(prompt: String, question: String, general: Boolean): String {
+                val raw = StringBuilder()
+                LocalGenerativeEngine.generate(context, groundedPrompt = prompt,
+                    generalOnly = general, effort = AuEffort.FAST, question = question,
+                    onStage = {}) { raw.append(it) }
+                return ModelOutputCleaner.streamingVisible(raw.toString(), if (general) 0 else 1, final = true)
+            }
+            val math = reply("What is two plus two? Answer briefly.", "What is two plus two?", true)
+            assertTrue("Short arithmetic answer", Regex("""\b(?:4|four)\b""", RegexOption.IGNORE_CASE).containsMatchIn(math))
+            val evidence = "[1] The fictional course uses the code LANTERN. Answer only using the provided evidence."
+            val answer = reply("$evidence\nQuestion: What is the course code?", "What is the course code?", false)
+            assertTrue("Grounded retrieval answer", answer.contains("LANTERN", ignoreCase = true))
+            android.util.Log.i("AuDeviceProbe", "Study compatibility passed: $requested")
+        } finally { LocalGenerativeEngine.release() }
+    }
+
     // Run on a physical device with a verified installed chat model. Do not enable
     // GPU in production merely because one device passes. Native crashes are possible.
     @Test fun optInCpuGpuCompatibilityProbe() = runBlocking {

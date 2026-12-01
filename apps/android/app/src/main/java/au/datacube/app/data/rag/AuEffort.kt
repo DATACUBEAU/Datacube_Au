@@ -33,5 +33,6 @@ enum class AuEffort(
     fun thinkingBudget(modelId: String, lowRam: Boolean): Int? =
         if (modelId in setOf("gemma-4-e2b", "gemma-4-e4b"))
             if (lowRam) minOf(thinkingTokens, 512) else thinkingTokens
+        else if (modelId == "qwen3-1.7b") 0 // Keep optional Qwen thinking off for bounded study latency.
         else null
 }

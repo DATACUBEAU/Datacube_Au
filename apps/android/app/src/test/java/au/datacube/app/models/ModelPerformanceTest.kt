@@ -20,8 +20,23 @@ class ModelPerformanceTest {
         assertTrue(VerifiedModelDownloads.isExperimental(artifact.modelId))
         assertEquals("qwen3-0.6b-litert", ModelRecommendations.bestChatModel(3, 4))
     }
+    @Test fun mediumModelsUsePinnedReviewedExportsAndRemainExperimental() {
+        requireNotNull(VerifiedModelDownloads.find("qwen2.5-1.5b")).let {
+            assertEquals("c4a9b7289365ab80fe599b844b77ad253eb3c53fb0e5d963d699146a6f01255e", it.sha256)
+            assertTrue(it.url.contains("/resolve/5e6e7a58d03777898b31330a15d2e0a5a9107de3/"))
+            assertTrue(it.fileName.endsWith(".litertlm"))
+            assertTrue(VerifiedModelDownloads.isExperimental(it.modelId))
+        }
+        requireNotNull(VerifiedModelDownloads.find("qwen3-1.7b")).let {
+            assertEquals("2eeffef7b51bc3e1225ea69fe7aa5f417397934b56a5b6c20cc068d6fd2c918b", it.sha256)
+            assertTrue(it.url.contains("/resolve/d9b8a9126e5ac18591306eacd4311ba43b92421e/"))
+            assertTrue(it.fileName.endsWith(".litertlm"))
+            assertTrue(VerifiedModelDownloads.isExperimental(it.modelId))
+        }
+        assertEquals("qwen3-0.6b-litert", ModelRecommendations.bestChatModel(5, 8))
+    }
     @Test fun candidateModelsAreNotDownloadableOrAutomaticallySelected() {
-        for (id in listOf("qwen2.5-0.5b","gemma3-1b","qwen2.5-1.5b","qwen3-1.7b")) {
+        for (id in listOf("qwen2.5-0.5b","gemma3-1b")) {
             assertEquals(ModelRole.GENERATION, ModelCatalog.find(id).role)
             assertNull(VerifiedModelDownloads.find(id))
         }
