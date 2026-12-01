@@ -15,6 +15,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -84,6 +85,8 @@ fun ModelsScreen(
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Set up AU",fontWeight=FontWeight.SemiBold)
                         Text("${device.ramGb} GB RAM · ${device.freeStorageGb} GB free", style = MaterialTheme.typography.bodySmall)
+                        if (device.availableRamMiB >= 0) Text("${device.availableRamMiB} MiB available · ${device.cpuCores} CPU cores", style = MaterialTheme.typography.bodySmall)
+                        Text("Fit scores estimate hardware suitability, not measured speed. CPU is the current runtime; GPU needs a separate compatibility test.", style = MaterialTheme.typography.bodySmall)
                         Text(ModelSetupGuide.missingText(readiness),style=MaterialTheme.typography.bodySmall)
                         if (recommendedCount > 0) {
                             LinearProgressIndicator(progress={availableCount.toFloat()/recommendedCount},
@@ -132,7 +135,7 @@ fun ModelsScreen(
                     val spec=ModelCatalog.find(id)
                     ModelCard(spec,{installed(id)},onGet,onImport,
                         canDownload=hasFolder,onChooseFolder=onChooseFolder,
-                        isActive=activeChat==id,
+                        isActive=activeChat==id, device=device,
                         onUse={ ActiveLocalChatModel(context).setSelected(id);activeRevision++ },
                         onAvailabilityChanged=refreshRecommendations)
                 } else Text("No compatible chat model fits the current device budget. Free up storage or review other models.",
@@ -161,9 +164,23 @@ fun ModelsScreen(
                 }
             }
             if (advanced) {
-                ModelCatalog.models.filter {
-                    it.id !in recommendedIds
-                }.forEach { spec ->
+                val others = ModelCatalog.models.filter { it.id !in recommendedIds }
+                listOf("Light models", "Mid-range models", "High-memory models").forEach { group ->
+                    val groupModels = others.filter { it.role == ModelRole.GENERATION && ModelPerformance.group(it) == group }
+                    if (groupModels.isNotEmpty()) item(key = "group-$group") {
+                        Text(group, style = MaterialTheme.typography.titleMedium)
+                    }
+                    groupModels.forEach { spec ->
+                        item(key = spec.id) {
+                            ModelCard(spec, { installed(spec.id) }, onGet, onImport,
+                                canDownload = hasFolder, onChooseFolder = onChooseFolder,
+                                isActive = activeChat == spec.id, device = device,
+                                onUse = { ActiveLocalChatModel(context).setSelected(spec.id); activeRevision++ },
+                                onAvailabilityChanged = refreshRecommendations)
+                        }
+                    }
+                }
+                others.filter { it.role != ModelRole.GENERATION }.forEach { spec ->
                     item(key = spec.id) {
                         ModelCard(spec, { installed(spec.id) }, onGet, onImport,
                             canDownload = hasFolder, onChooseFolder = onChooseFolder,
@@ -189,7 +206,8 @@ private fun ModelCard(
     onChooseFolder: () -> Unit,
     isActive: Boolean = false,
     onUse: () -> Unit = {},
-    onAvailabilityChanged: () -> Unit = {}
+    onAvailabilityChanged: () -> Unit = {},
+    device: DeviceCapability? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -300,6 +318,21 @@ private fun ModelCard(
                 }, style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (model.role == ModelRole.GENERATION && device != null) {
+                val fit = ModelPerformance.fit(model, device, complete)
+                val measured = remember(model.id, complete, device) { ModelSpeedHistory(context).read(model.id) }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Device fit · ${fit.label}", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                    Text("${fit.percent}%", style = MaterialTheme.typography.labelMedium)
+                }
+                LinearProgressIndicator(progress = { fit.percent / 100f }, modifier = Modifier.fillMaxWidth(),
+                    color = if (fit.percent >= 80) Color(0xFF228B45) else if (fit.percent >= 60) Color(0xFFD18B00) else MaterialTheme.colorScheme.error)
+                Text(fit.reason, style = MaterialTheme.typography.bodySmall)
+                Text(if (measured == null) "Response time: not measured · run a speed test after installation"
+                    else "Last warm short reply: ${measured.firstVisibleMs} ms first output · ${measured.totalMs} ms total",
+                    style = MaterialTheme.typography.bodySmall)
+                if (verified == null) Text("Candidate only · download and activation disabled until verified.", style = MaterialTheme.typography.bodySmall)
+            }
             if (complete && !working && model.id == au.datacube.app.data.rag.LocalEmbeddingRuntime.MODEL_ID) {
                 OutlinedButton(enabled = !checkingHealth, onClick = {
                     checkingHealth = true
@@ -319,7 +352,7 @@ private fun ModelCard(
                 }
                 healthMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
-            if (complete && model.role == ModelRole.GENERATION && !isActive) {
+            if (complete && verified != null && model.role == ModelRole.GENERATION && !isActive) {
                 Button(onClick = onUse, modifier = Modifier.fillMaxWidth()) { Text("Use for AU Chat") }
             }
             if (working) {
@@ -390,7 +423,7 @@ private fun ModelCard(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { onGet(model) }, modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Publisher") }
-                    OutlinedButton(onClick = { onImport(model) }, modifier = Modifier.weight(1f).testTag("import-" + model.id),
+                    OutlinedButton(onClick = { onImport(model) }, enabled = model.role != ModelRole.GENERATION || verified != null, modifier = Modifier.weight(1f).testTag("import-" + model.id),
                         contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Import files") }
                 }
             }
