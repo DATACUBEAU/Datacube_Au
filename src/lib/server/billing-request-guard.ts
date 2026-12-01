@@ -25,6 +25,8 @@ type StoredRequestIdempotencyRecord = {
 };
 
 const routeBuckets = new Map<string, RateLimitBucket>();
+const MAX_RATE_BUCKETS = 4096;
+let nextSweepAt = 0;
 
 function isSchemaDriftError(error: any): boolean {
   const code = String(error?.code || '').trim();
@@ -76,10 +78,17 @@ export function consumeBillingRateLimit(input: {
   windowMs: number;
 }): { limited: boolean; retryAfterSeconds: number } {
   const now = Date.now();
-  const cacheKey = `${input.scope}:${input.key}`;
+  if (now >= nextSweepAt || routeBuckets.size >= MAX_RATE_BUCKETS) {
+    for (const [key, bucket] of routeBuckets) if (bucket.resetAt <= now) routeBuckets.delete(key);
+    nextSweepAt = now + 30_000;
+  }
+  const cacheKey = createHash('sha256').update(JSON.stringify([input.scope, input.key])).digest('hex');
   const current = routeBuckets.get(cacheKey);
 
   if (!current || current.resetAt <= now) {
+    if (!current && routeBuckets.size >= MAX_RATE_BUCKETS) {
+      return { limited: true, retryAfterSeconds: 30 };
+    }
     routeBuckets.set(cacheKey, {
       count: 1,
       resetAt: now + input.windowMs,

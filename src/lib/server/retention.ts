@@ -19,9 +19,6 @@ import { isProtectedOwnerUserId } from '@/lib/admin/protected-owner';
 
 const DEFAULT_BUCKET = firstEnv('BUCKET', 'NEXT_PUBLIC_SUPABASE_BUCKET') || 'documents';
 const DEFAULT_PREVIEW_LIMIT = 50;
-const RETENTION_LOCAL_LEASE_TTL_MS = 15 * 60 * 1000;
-
-let localRetentionLease: { workerId: string; expiresAtMs: number } | null = null;
 
 type SupabaseAdmin = ReturnType<typeof createSupabaseAdminClient>;
 
@@ -309,25 +306,6 @@ function isReadOnlyRelationError(error: unknown): boolean {
     message.includes('not automatically updatable') ||
     message.includes('read-only')
   );
-}
-
-function claimLocalRetentionLease(workerId: string): boolean {
-  const nowMs = Date.now();
-  if (localRetentionLease && localRetentionLease.expiresAtMs > nowMs) {
-    return localRetentionLease.workerId === workerId;
-  }
-
-  localRetentionLease = {
-    workerId,
-    expiresAtMs: nowMs + RETENTION_LOCAL_LEASE_TTL_MS,
-  };
-  return true;
-}
-
-function releaseLocalRetentionLease(workerId: string): void {
-  if (localRetentionLease?.workerId === workerId) {
-    localRetentionLease = null;
-  }
 }
 
 function isAuthUserMissingError(error: unknown): boolean {
@@ -662,8 +640,8 @@ async function claimLease(supabase: SupabaseAdmin, workerId: string): Promise<bo
   });
   if (error) {
     if (isMissingFunctionError(error)) {
-      logRetention('lease-fallback', { reason: 'db_lease_rpc_missing' });
-      return claimLocalRetentionLease(workerId);
+      logRetention('lease-unavailable', { reason: 'db_lease_rpc_missing' });
+      throw new Error('Retention execution requires the distributed database lease.');
     }
     throw error;
   }
@@ -678,14 +656,7 @@ async function releaseLease(supabase: SupabaseAdmin, workerId: string): Promise<
     p_lease_key: 'retention_cleanup',
     p_worker_id: workerId,
   });
-  if (error && isMissingFunctionError(error)) {
-    releaseLocalRetentionLease(workerId);
-    return;
-  }
-  if (error && !isMissingRelationError(error)) {
-    throw error;
-  }
-  releaseLocalRetentionLease(workerId);
+  if (error) throw error;
 }
 
 function buildUserSnapshots(
