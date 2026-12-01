@@ -51,6 +51,21 @@ object ModelCatalog {
             "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm",
             8, "Advanced offline chat"
         ),
+        ModelSpec("smollm2-360m", "SmolLM2 360M Instruct", ModelRole.GENERATION,
+            "https://huggingface.co/litert-community/SmolLM2-360M-Instruct", 3,
+            "Lightweight experimental chat · 374 MB · physical-device test required"),
+        ModelSpec("qwen2.5-0.5b", "Qwen2.5 0.5B Instruct", ModelRole.GENERATION,
+            "https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct", 3,
+            "Lightweight candidate · LiteRT-LM format verification pending"),
+        ModelSpec("gemma3-1b", "Gemma 3 1B IT", ModelRole.GENERATION,
+            "https://huggingface.co/litert-community/Gemma3-1B-IT", 4,
+            "Compact candidate · publisher license acceptance and runtime review required"),
+        ModelSpec("qwen2.5-1.5b", "Qwen2.5 1.5B Instruct", ModelRole.GENERATION,
+            "https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct", 5,
+            "Mid-range candidate · chat template and runtime verification pending"),
+        ModelSpec("qwen3-1.7b", "Qwen3 1.7B", ModelRole.GENERATION,
+            "https://huggingface.co/litert-community/Qwen3-1.7B", 5,
+            "Mid-range candidate · runtime and thermal validation pending"),
         ModelSpec(
             "qwen3-0.6b-litert", "Qwen3 0.6B", ModelRole.GENERATION,
             "https://huggingface.co/litert-community/Qwen3-0.6B",
@@ -64,7 +79,11 @@ data class DeviceCapability(
     val ramGb: Int,
     val freeStorageGb: Int,
     val architecture: String,
-    val recommendedModel: String
+    val recommendedModel: String,
+    val availableRamMiB: Long = -1,
+    val cpuCores: Int = 0,
+    val lowMemory: Boolean = false,
+    val vulkanAdvertised: Boolean = false
 )
 
 object DeviceCapabilityScanner {
@@ -78,7 +97,9 @@ object DeviceCapabilityScanner {
             ModelCatalog.find(it).name
         } ?: "Search model only"
         return DeviceCapability(
-            ramGb, freeGb, if (Build.SUPPORTED_ABIS.contains("arm64-v8a")) "arm64-v8a" else Build.SUPPORTED_ABIS.firstOrNull() ?: "Unknown", recommended
+            ramGb, freeGb, if (Build.SUPPORTED_ABIS.contains("arm64-v8a")) "arm64-v8a" else Build.SUPPORTED_ABIS.firstOrNull() ?: "Unknown", recommended,
+            memoryInfo.availMem / 1_048_576L, Runtime.getRuntime().availableProcessors(), memoryInfo.lowMemory,
+            context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_VULKAN_HARDWARE_LEVEL)
         )
     }
 }

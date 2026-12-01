@@ -9,6 +9,8 @@ import au.datacube.app.ui.common.auTourTarget
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import au.datacube.app.schedule.AuScheduleDialog
 import androidx.compose.animation.animateColorAsState
@@ -78,6 +80,8 @@ fun DocumentWorkspaceScreen(
     var schedulesOpen by remember(document.id) { mutableStateOf(false) }
     var scheduleTitle by remember(document.id) { mutableStateOf("Review " + document.name) }
     val context=LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val guidePrefs=remember(context) { context.getSharedPreferences("au_document_guide",android.content.Context.MODE_PRIVATE) }
     var offerTools by rememberSaveable(accountId,document.id) { mutableStateOf(false) }
     var guideTools by rememberSaveable(accountId,document.id) { mutableStateOf(false) }
@@ -168,7 +172,7 @@ fun DocumentWorkspaceScreen(
                 )
             }
             Box {
-                IconButton(onClick = { menuExpanded = true },modifier=Modifier.auTourTarget(TourTarget.DOCUMENT_TOOLS)) {
+                IconButton(onClick = { focusManager.clearFocus(); keyboard?.hide(); menuExpanded = true },modifier=Modifier.auTourTarget(TourTarget.DOCUMENT_TOOLS)) {
                     Icon(Icons.Outlined.MoreVert, contentDescription = "Document options and tools")
                 }
                 DropdownMenu(
@@ -211,8 +215,8 @@ fun DocumentWorkspaceScreen(
                             },
                             leadingIcon = { Icon(icon, null) },
                             onClick = {
-                                openTool(index)
                                 menuExpanded = false
+                                openTool(index)
                             }
                         )
                     }

@@ -70,7 +70,7 @@ internal fun ModelSetupTour(onDismiss:()->Unit,onOpenModels:()->Unit) {
                                 GuideStep("1","Chat","Explains, reasons and creates notes.")
                                 GuideStep("2","Search (required for imports)","Creates a persistent semantic index so AU can retrieve related passages.")
                                 GuideStep("3","Voice (optional)","Natural read-aloud and podcasts.")
-                                GuideStep("4","Choose a backup folder","Select Documents or an SD card. Then tap Download on each recommended model.")
+                                GuideStep("4","Optional backup folder","Choose Documents or an SD card if you want a portable backup. Download models with or without a backup.")
                                 Text("Review the download sizes. Choose Wi-Fi or mobile data before confirming.",
                                     style=MaterialTheme.typography.bodySmall)
                             }

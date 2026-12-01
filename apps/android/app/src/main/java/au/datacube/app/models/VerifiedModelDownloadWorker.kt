@@ -24,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 
 /**
  * A real model file downloader, NOT an inference engine.
@@ -39,16 +40,19 @@ class VerifiedModelDownloadWorker(
         val id = inputData.getString(KEY_MODEL_ID).orEmpty()
         val artifact = VerifiedModelDownloads.find(id)
             ?: return@withContext Result.failure(workDataOf(KEY_ERROR to "Unknown model."))
+        ModelRemoval.lockFor(id).withLock {
         try {
-            // Installation is not completion: a previous run may have been stopped
-            // while writing the external ZIP. Never skip the backup on restart.
+            // Legacy requests retain their prior explicit backup behavior. New requests
+            // complete after verified installation unless the user opts into a backup.
+            val backup = inputData.getBoolean(KEY_BACKUP_REQUESTED, true)
             if (!LocalModelLibrary(applicationContext).installed(id)) {
                 download(artifact)
             }
-            savePortableCopy(artifact)
+            if (backup) savePortableCopy(artifact)
+            else setProgress(workDataOf(KEY_PROGRESS to 100, KEY_STAGE to "Installed"))
             runCatching { au.datacube.app.notifications.LocalNotificationService(applicationContext)
-                .showAiReady("model-$id", "Model installed and backup verified") }
-            Result.success(workDataOf(KEY_BACKUP_VERIFIED to true, KEY_STAGE to "Installed · backup verified"))
+                .showAiReady("model-$id", if (backup) "Model installed and backup verified" else "Model installed") }
+            Result.success(workDataOf(KEY_BACKUP_VERIFIED to backup, KEY_STAGE to if (backup) "Installed · backup verified" else "Installed"))
         } catch (cancelled: CancellationException) {
             // Keep the partial file for explicit Pause -> Resume and process recovery.
             throw cancelled
@@ -70,6 +74,7 @@ class VerifiedModelDownloadWorker(
             runCatching { au.datacube.app.notifications.LocalNotificationService(applicationContext)
                 .showAiReady("model-$id", "Model download needs attention. Open Models to review.") }
             Result.failure(workDataOf(KEY_ERROR to (failure.message ?: "Cannot download this model.")))
+        }
         }
     }
 
@@ -313,6 +318,7 @@ class VerifiedModelDownloadWorker(
 
     companion object {
         const val KEY_MODEL_ID = "modelId"
+        const val KEY_BACKUP_REQUESTED = "backupRequested"
         const val KEY_PROGRESS = "percentage"
         const val KEY_BYTES = "downloadedBytes"
         const val KEY_TOTAL = "totalBytes"

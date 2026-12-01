@@ -114,7 +114,7 @@ fun AuComposer(
                     modifier = Modifier.testTag("au-message-too-long"))
             }
             Row(
-                Modifier.fillMaxWidth().height(48.dp).testTag("au-composer-actions"),
+                Modifier.fillMaxWidth().requiredHeight(48.dp).testTag("au-composer-actions"),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 leadingActions()

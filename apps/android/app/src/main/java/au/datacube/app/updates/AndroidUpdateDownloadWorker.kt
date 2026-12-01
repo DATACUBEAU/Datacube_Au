@@ -50,6 +50,10 @@ internal class AndroidUpdateDownloads(context: Context) {
         }
     }
 
+    suspend fun cancel() = withContext(Dispatchers.IO + NonCancellable) {
+        enqueueLock.withLock { work.cancelUniqueWork(WORK_NAME).result.get(); Unit }
+    }
+
     companion object {
         private val enqueueLock = Mutex()
         const val WORK_NAME = "datacube-android-update-download"
@@ -109,8 +113,8 @@ class AndroidUpdateDownloadWorker(context: Context, params: WorkerParameters) : 
             return Result.success(workDataOf(AndroidUpdateDownloads.KEY_PERCENT to 100))
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (network: IOException) {
-            if (runAttemptCount < 8) return Result.retry()
-            val message = "Connection interrupted. Saved download can be retried."
+            if (runAttemptCount < 3) return Result.retry()
+            val message = "Update connection failed after several attempts. Saved bytes can be resumed; try another connection or the official download page."
             runCatching { notices.showAiReady("apk-${release.versionCode}", message, TaskDestination.UPDATES) }
             return Result.failure(workDataOf(AndroidUpdateDownloads.KEY_ERROR to message))
         } catch (failure: Exception) {

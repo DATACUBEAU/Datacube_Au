@@ -29,12 +29,12 @@ internal fun ModelBackupCheck(
     LaunchedEffect(modelId, archive, folder, refreshKey) {
         if (archive != null) return@LaunchedEffect
         if (folder == null) {
-            status = "Choose your backup folder."
+            status = "No backup folder selected (optional)."
             return@LaunchedEffect
         }
         try {
             found = vault.latestArchive(modelId)
-            status = if (found == null) "No backup ZIP found. Back up again." else null
+            status = if (found == null) "No backup ZIP found. Save one if you want a recovery copy." else null
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

@@ -31,20 +31,20 @@ class VerifiedModelDownloadManager(context: Context) {
 
     fun paused(id: String): Boolean = preferences.getBoolean("paused_$id", false)
 
-    fun start(id: String, wifiOnly: Boolean) {
+    fun start(id: String, wifiOnly: Boolean, backup: Boolean = false) {
         requireNotNull(VerifiedModelDownloads.find(id)) { "No verified download for this model." }
         val alreadyInstalled = LocalModelLibrary(app).installed(id)
-        check(ModelVaultStore(app).folder() != null) {
+        check(!backup || ModelVaultStore(app).folder() != null) {
             "Choose your model folder before downloading."
         }
-        preferences.edit().putBoolean("paused_$id", false).putBoolean("wifi_$id", wifiOnly).apply()
+        preferences.edit().putBoolean("paused_$id", false).putBoolean("wifi_$id", wifiOnly).putBoolean("backup_$id", backup).apply()
         work.enqueueUniqueWork(workName(id), ExistingWorkPolicy.KEEP,
-            request(id, alreadyInstalled, wifiOnly).build())
+            request(id, alreadyInstalled, wifiOnly, backup).build())
     }
 
-    private fun request(id: String, alreadyInstalled: Boolean, wifiOnly: Boolean) =
+    private fun request(id: String, alreadyInstalled: Boolean, wifiOnly: Boolean, backup: Boolean) =
         OneTimeWorkRequestBuilder<VerifiedModelDownloadWorker>()
-            .setInputData(workDataOf(VerifiedModelDownloadWorker.KEY_MODEL_ID to id))
+            .setInputData(workDataOf(VerifiedModelDownloadWorker.KEY_MODEL_ID to id, VerifiedModelDownloadWorker.KEY_BACKUP_REQUESTED to backup))
             .setConstraints(downloadConstraints(alreadyInstalled, wifiOnly))
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30L, TimeUnit.SECONDS)
             .addTag("datacube-verified-model")
@@ -61,7 +61,7 @@ class VerifiedModelDownloadManager(context: Context) {
             current.constraints.requiredNetworkType == NetworkType.UNMETERED)
         if (wifiOnly == null && !current.constraints.requiresBatteryNotLow()) return@withContext
         val installed = LocalModelLibrary(app).installed(id)
-        work.updateWork(request(id, installed, selected).setId(workId).build()).get()
+        work.updateWork(request(id, installed, selected, preferences.getBoolean("backup_$id", true)).setId(workId).build()).get()
         preferences.edit().putBoolean("wifi_$id", selected).apply()
     }
 
@@ -80,7 +80,7 @@ class VerifiedModelDownloadManager(context: Context) {
             info.constraints.requiresBatteryNotLow() && percent in 0..15, storageLow, info.runAttemptCount)
     }
 
-    fun resume(id: String) = start(id, wifiOnly = preferences.getBoolean("wifi_$id", true))
+    fun resume(id: String) = start(id, wifiOnly = preferences.getBoolean("wifi_$id", true), backup = preferences.getBoolean("backup_$id", true))
 
     suspend fun pause(id: String) = withContext(Dispatchers.IO) {
         preferences.edit().putBoolean("paused_$id", true).commit()

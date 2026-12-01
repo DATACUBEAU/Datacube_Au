@@ -39,6 +39,11 @@ class ModelRecommendationsTest {
         assertNull(ModelRecommendations.setupPlan(8,12,35,false).chat)
     }
 
+    @Test fun optionalBackupDoesNotDoubleRequiredInstallStorage() {
+        val plan = ModelRecommendations.setupPlan(3, 2, 35, true)
+        assertEquals("qwen3-0.6b-litert", plan.chat)
+    }
+
     @Test fun setupPlanKeepsCompatibleInstalledChatAndDoesNotChargeForItAgain() {
         val plan = ModelRecommendations.setupPlan(8,4,35,true,setOf("gemma-4-e2b"))
         assertEquals("gemma-4-e2b",plan.chat)

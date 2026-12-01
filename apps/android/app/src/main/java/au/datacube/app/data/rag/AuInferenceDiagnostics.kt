@@ -46,7 +46,9 @@ internal object AuInferenceDiagnostics {
                 val visible = ModelOutputCleaner.streamingVisible(raw.toString(),0,final = true)
                 check(visible.isNotBlank()) { "The model returned no visible answer." }
                 val elapsed = SystemClock.elapsedRealtime() - started
-                onSample(Sample(model, stages.any { it == "Reused loaded chat model" },
+                val warm = stages.any { it == "Reused loaded chat model" }
+                if (warm && firstVisible >= 0) au.datacube.app.models.ModelSpeedHistory(context).save(model, firstVisible, elapsed)
+                onSample(Sample(model, warm,
                     if (firstVisible < 0) elapsed else firstVisible, elapsed, stages.toList(),
                     firstNative, before, availableMemoryMiB(context)))
             }

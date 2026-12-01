@@ -15,6 +15,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -37,7 +38,8 @@ fun ModelsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     scanDevice: (android.content.Context) -> DeviceCapability = DeviceCapabilityScanner::scan,
-    runtimeSdk: Int = android.os.Build.VERSION.SDK_INT
+    runtimeSdk: Int = android.os.Build.VERSION.SDK_INT,
+    onModelsChanged: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val listState=rememberLazyListState()
@@ -54,7 +56,7 @@ fun ModelsScreen(
     var advanced by remember { mutableStateOf(false) }
     var activeRevision by remember { mutableIntStateOf(0) }
     val activeChat = remember(context, activeRevision) { ActiveLocalChatModel(context).selected() }
-    val installedIds = ModelCatalog.models.filter { installed(it.id) }.map { it.id }.toSet()
+    val installedIds = remember(activeRevision, folderRevision) { ModelCatalog.models.filter { installed(it.id) }.map { it.id }.toSet() }
     val arm64 = device.architecture == "arm64-v8a"
     val plan = ModelRecommendations.setupPlan(device.ramGb,device.freeStorageGb,
         runtimeSdk,arm64,installedIds)
@@ -65,6 +67,7 @@ fun ModelsScreen(
     val refreshRecommendations: () -> Unit = {
         device = scanDevice(context)
         activeRevision++
+        onModelsChanged()
     }
     Scaffold(modifier = modifier, topBar = {
         TopAppBar(title = { Text("On-device models", fontWeight = FontWeight.Bold) },
@@ -84,6 +87,9 @@ fun ModelsScreen(
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Set up AU",fontWeight=FontWeight.SemiBold)
                         Text("${device.ramGb} GB RAM · ${device.freeStorageGb} GB free", style = MaterialTheme.typography.bodySmall)
+                        if (device.availableRamMiB >= 0) Text("${device.availableRamMiB} MiB available · ${device.cpuCores} CPU cores", style = MaterialTheme.typography.bodySmall)
+                        Text(if (device.vulkanAdvertised) "GPU: Vulkan advertised · AU currently uses CPU" else "GPU acceleration: not verified · AU currently uses CPU", style = MaterialTheme.typography.bodySmall)
+                        Text("Fit scores estimate hardware suitability, not measured speed. Actual generation speed is measured with a local test.", style = MaterialTheme.typography.bodySmall)
                         Text(ModelSetupGuide.missingText(readiness),style=MaterialTheme.typography.bodySmall)
                         if (recommendedCount > 0) {
                             LinearProgressIndicator(progress={availableCount.toFloat()/recommendedCount},
@@ -94,7 +100,7 @@ fun ModelsScreen(
                         Button(onClick=refreshRecommendations,modifier=Modifier.fillMaxWidth().auTourTarget(TourTarget.RECOMMEND)){
                             Text(ModelSetupGuide.FIND_MODELS)
                         }
-                        Text("Suggestions use available memory and space for downloads and backups. Actual performance can vary.",
+                        Text("Suggestions reserve space for model files and documents. Backups are optional and need extra storage.",
                             style=MaterialTheme.typography.bodySmall)
 
                     }
@@ -105,10 +111,10 @@ fun ModelsScreen(
                 OutlinedButton(onClick = onChooseFolder, modifier = Modifier.fillMaxWidth().auTourTarget(TourTarget.FOLDER)) {
                     Icon(Icons.Outlined.FolderOpen, null)
                     Spacer(Modifier.width(8.dp))
-                    Text(if (hasFolder) "Change model folder" else "Choose folder before download")
+                    Text(if (hasFolder) "Change backup folder" else "Choose optional backup folder")
                 }
-                Text(if (hasFolder) "Downloaded models are backed up here."
-                    else "Choose Documents or SD card. No downloads start automatically.",
+                Text(if (hasFolder) "Your optional model backups are saved here."
+                    else "Optional: choose Documents or SD card to save backups. You can download without a backup folder.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -132,7 +138,7 @@ fun ModelsScreen(
                     val spec=ModelCatalog.find(id)
                     ModelCard(spec,{installed(id)},onGet,onImport,
                         canDownload=hasFolder,onChooseFolder=onChooseFolder,
-                        isActive=activeChat==id,
+                        isActive=activeChat==id, device=device,
                         onUse={ ActiveLocalChatModel(context).setSelected(id);activeRevision++ },
                         onAvailabilityChanged=refreshRecommendations)
                 } else Text("No compatible chat model fits the current device budget. Free up storage or review other models.",
@@ -161,9 +167,23 @@ fun ModelsScreen(
                 }
             }
             if (advanced) {
-                ModelCatalog.models.filter {
-                    it.id !in recommendedIds
-                }.forEach { spec ->
+                val others = ModelCatalog.models.filter { it.id !in recommendedIds }
+                listOf("Light models", "Mid-range models", "High-memory models").forEach { group ->
+                    val groupModels = others.filter { it.role == ModelRole.GENERATION && ModelPerformance.group(it) == group }
+                    if (groupModels.isNotEmpty()) item(key = "group-$group") {
+                        Text(group, style = MaterialTheme.typography.titleMedium)
+                    }
+                    groupModels.forEach { spec ->
+                        item(key = spec.id) {
+                            ModelCard(spec, { installed(spec.id) }, onGet, onImport,
+                                canDownload = hasFolder, onChooseFolder = onChooseFolder,
+                                isActive = activeChat == spec.id, device = device,
+                                onUse = { ActiveLocalChatModel(context).setSelected(spec.id); activeRevision++ },
+                                onAvailabilityChanged = refreshRecommendations)
+                        }
+                    }
+                }
+                others.filter { it.role != ModelRole.GENERATION }.forEach { spec ->
                     item(key = spec.id) {
                         ModelCard(spec, { installed(spec.id) }, onGet, onImport,
                             canDownload = hasFolder, onChooseFolder = onChooseFolder,
@@ -189,7 +209,8 @@ private fun ModelCard(
     onChooseFolder: () -> Unit,
     isActive: Boolean = false,
     onUse: () -> Unit = {},
-    onAvailabilityChanged: () -> Unit = {}
+    onAvailabilityChanged: () -> Unit = {},
+    device: DeviceCapability? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -206,11 +227,24 @@ private fun ModelCard(
     } ?: works.lastOrNull()
     val working = work?.state == WorkInfo.State.RUNNING ||
         work?.state == WorkInfo.State.ENQUEUED || work?.state == WorkInfo.State.BLOCKED
+    val backupJobs = remember(context) { ModelVaultBackupJobs(context) }
+    val backupFlow = remember(model.id) { backupJobs.observe(model.id) }
+    val backupInfos by backupFlow.collectAsState(initial = emptyList())
+    val backupWork = backupInfos.firstOrNull { !it.state.isFinished } ?: backupInfos.lastOrNull()
+    val backupActive = backupWork?.state?.isFinished == false
     val complete = installed()
     var healthMessage by remember(model.id, complete) { mutableStateOf<String?>(null) }
     var checkingHealth by remember(model.id, complete) { mutableStateOf(false) }
+    var speedRevision by remember(model.id) { mutableIntStateOf(0) }
+    var speedJob by remember(model.id) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var speedRunning by remember(model.id) { mutableStateOf(false) }
+    var speedMessage by remember(model.id) { mutableStateOf<String?>(null) }
+    var deleteOpen by remember(model.id) { mutableStateOf(false) }
+    var deletionStatus by remember(model.id) { mutableStateOf<String?>(null) }
+    var deleting by remember(model.id) { mutableStateOf(false) }
     LaunchedEffect(model.id, complete) { if(complete) onAvailabilityChanged() }
     var chooseNetwork by remember(model.id) { mutableStateOf(false) }
+    var backupRequested by remember(model.id) { mutableStateOf(false) }
     var revision by remember(model.id) { mutableIntStateOf(0) }
     var queueMessage by remember(model.id) { mutableStateOf("Queued · starting download") }
     var queueError by remember(model.id) { mutableStateOf<String?>(null) }
@@ -249,18 +283,92 @@ private fun ModelCard(
                 finally { changingNetwork = false }
             }
         } else {
-            downloader.start(model.id, wifiOnly)
+            downloader.start(model.id, wifiOnly, backup = backupRequested && canDownload)
             revision += 1
             chooseNetwork = false
         }
+    }
+
+    if (deleteOpen && complete) {
+        var checking by remember { mutableStateOf(true) }
+        var backupFound by remember { mutableStateOf(false) }
+        var backupStatus by remember { mutableStateOf("Checking the selected backup folder…") }
+        var confirmWithoutBackup by remember { mutableStateOf(false) }
+        val vault = remember(context) { ModelVaultStore(context) }
+        LaunchedEffect(model.id, canDownload) {
+            checking = true
+            try {
+                val archive = if (canDownload) vault.latestArchive(model.id) else null
+                backupFound = archive != null
+                backupStatus = if (archive != null) "Backup ZIP found: " + archive.filename + ". Presence does not prove integrity."
+                    else "No backup found in the selected folder. You can still delete without backing up."
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { backupStatus = "Could not check the backup folder. You can back up first or delete anyway." }
+            finally { checking = false }
+        }
+        DataCubeDialog(
+            onDismissRequest = { if (!deleting) deleteOpen = false },
+            title = { Text("Delete " + model.name + "?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("This removes the installed model from this phone and frees its storage. Your saved backups, documents and chats will not be deleted.")
+                    Text("AU may need another compatible model until you restore or download this one again.")
+                    if (checking) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text(backupStatus, style = MaterialTheme.typography.bodySmall)
+                    if (backupFound) ModelBackupCheck(model.id)
+                    OutlinedButton(enabled = !checking && !deleting, modifier = Modifier.fillMaxWidth(), onClick = {
+                        deleteOpen = false
+                        if (canDownload) {
+                            runCatching { ModelVaultBackupJobs(context).start(model.id) }
+                                .onSuccess { deletionStatus = "Backup started. Return here after it finishes to delete the installed model." }
+                                .onFailure { deletionStatus = it.message ?: "Could not start backup." }
+                        } else onChooseFolder()
+                    }) { Text(if (canDownload) "Back up first" else "Choose folder to back up") }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = confirmWithoutBackup, onCheckedChange = { confirmWithoutBackup = it }, enabled = !deleting)
+                        Text("I understand I may need to download the model again.")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = confirmWithoutBackup && !checking && !deleting, onClick = {
+                    deleting = true
+                    scope.launch {
+                        try {
+                            val cleaned = ModelRemoval.remove(context, model.id)
+                            deletionStatus = if (cleaned) "Installed model deleted. Backups are unchanged."
+                                else "Model removed from AU, but Android could not reclaim all its files."
+                            deleteOpen = false
+                            onAvailabilityChanged()
+                        } catch (failure: Exception) {
+                            deletionStatus = failure.message ?: "Could not delete the model."
+                            deleteOpen = false
+                        } finally { deleting = false }
+                    }
+                }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                    Text(if (deleting) "Deleting…" else "Delete installed model")
+                }
+            },
+            dismissButton = { TextButton(onClick = { deleteOpen = false }, enabled = !deleting) { Text("Cancel") } }
+        )
     }
 
     if (chooseNetwork && verified != null) {
         DataCubeDialog(
             onDismissRequest = { chooseNetwork = false },
             title = { Text("Download " + model.name + "?") },
-            text = { Text(verified.displaySize + " · " + verified.license +
-                ". Installed locally and backed up to your chosen folder. Needs space for two copies.") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(verified.displaySize + " · " + verified.license + ". Installed locally. A backup is optional.")
+                    if (work?.state != WorkInfo.State.ENQUEUED) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = backupRequested && canDownload, onCheckedChange = { backupRequested = it }, enabled = canDownload)
+                            Text("Also save a backup (requires extra space)")
+                        }
+                        if (!canDownload) TextButton(onClick = { chooseNetwork = false; onChooseFolder() }) { Text("Choose optional backup folder") }
+                    }
+                }
+            },
             confirmButton = {
                 Column {
                     Button(onClick = {
@@ -300,6 +408,22 @@ private fun ModelCard(
                 }, style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (model.role == ModelRole.GENERATION && device != null) {
+                val fit = ModelPerformance.fit(model, device, complete)
+                val measured = remember(model.id, complete, device, speedRevision) { ModelSpeedHistory(context).read(model.id) }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Device fit · ${fit.label}", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                    Text("${fit.percent}%", style = MaterialTheme.typography.labelMedium)
+                }
+                LinearProgressIndicator(progress = { fit.percent / 100f }, modifier = Modifier.fillMaxWidth(),
+                    color = if (fit.percent >= 80) Color(0xFF228B45) else if (fit.percent >= 60) Color(0xFFD18B00) else MaterialTheme.colorScheme.error)
+                Text(fit.reason, style = MaterialTheme.typography.bodySmall)
+                Text(if (measured == null) "Response time: not measured · run a speed test after installation"
+                    else "Last warm short reply: ${measured.firstVisibleMs} ms first output · ${measured.totalMs} ms total",
+                    style = MaterialTheme.typography.bodySmall)
+                if (verified == null) Text("Candidate only · download and activation disabled until verified.", style = MaterialTheme.typography.bodySmall)
+                else if (VerifiedModelDownloads.isExperimental(model.id)) Text("Experimental · publisher checksum pinned. Test on your phone before relying on this model. Not automatically selected.", style = MaterialTheme.typography.bodySmall)
+            }
             if (complete && !working && model.id == au.datacube.app.data.rag.LocalEmbeddingRuntime.MODEL_ID) {
                 OutlinedButton(enabled = !checkingHealth, onClick = {
                     checkingHealth = true
@@ -319,8 +443,44 @@ private fun ModelCard(
                 }
                 healthMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
-            if (complete && model.role == ModelRole.GENERATION && !isActive) {
-                Button(onClick = onUse, modifier = Modifier.fillMaxWidth()) { Text("Use for AU Chat") }
+            if (complete && verified != null && model.role == ModelRole.GENERATION && isActive) {
+                OutlinedButton(modifier = Modifier.fillMaxWidth(), enabled = !working, onClick = {
+                    if (speedRunning) speedJob?.cancel()
+                    else {
+                        speedRunning = true
+                        speedMessage = null
+                        speedJob = scope.launch {
+                            try {
+                                au.datacube.app.data.rag.AuInferenceDiagnostics.run(context) { sample ->
+                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                                        speedMessage = (if (sample.warm) "Warm" else "Loaded") +
+                                            " · first visible output ${sample.firstVisibleMs} ms · total ${sample.totalMs} ms"
+                                        speedRevision++
+                                    }
+                                }
+                            } catch (cancelled: CancellationException) { throw cancelled }
+                            catch (error: Exception) { speedMessage = "Speed test failed: " + (error.message ?: "Model unavailable").take(180) }
+                            finally { speedRunning = false }
+                        }
+                    }
+                }) { Text(if (speedRunning) "Cancel speed test" else "Test response speed") }
+                if (speedRunning) LinearProgressIndicator(Modifier.fillMaxWidth())
+                speedMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            }
+            if (complete && verified != null && model.role == ModelRole.GENERATION && !isActive) {
+                Button(onClick = onUse, modifier = Modifier.fillMaxWidth()) { Text(if (VerifiedModelDownloads.isExperimental(model.id)) "Try experimental chat model" else "Use for AU Chat") }
+            }
+            deletionStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            if (complete && backupActive) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text(backupWork?.progress?.getString(ModelVaultBackupWorker.KEY_STAGE) ?: "Preparing optional backup", style = MaterialTheme.typography.bodySmall)
+            }
+            if (complete && !working) {
+                OutlinedButton(modifier = Modifier.fillMaxWidth(), enabled = !deleting && !speedRunning && !backupActive, onClick = { deleteOpen = true }) {
+                    Icon(Icons.Outlined.Delete, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Delete installed model", color = MaterialTheme.colorScheme.error)
+                }
             }
             if (working) {
                 Text(if (work?.state == WorkInfo.State.RUNNING)
@@ -348,17 +508,17 @@ private fun ModelCard(
                         modifier = Modifier.weight(1f)) { Text("Cancel") }
                 }
             } else if (complete && verified != null) {
-                ModelBackupCheck(model.id, refreshKey = work?.id to work?.state)
+                ModelBackupCheck(model.id, refreshKey = listOf(work?.id, work?.state, backupWork?.id, backupWork?.state))
                 if (!error.isNullOrBlank() && work?.state == WorkInfo.State.FAILED) {
                     Text(error, color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall)
                 }
                 OutlinedButton(onClick = {
                     if (canDownload) {
-                        downloader.start(model.id, wifiOnly = false)
+                        downloader.start(model.id, wifiOnly = false, backup = true)
                         revision += 1
                     } else onChooseFolder()
-                }, modifier = Modifier.fillMaxWidth()) {
+                }, enabled = !backupActive, modifier = Modifier.fillMaxWidth()) {
                     Text(if (!canDownload) "Choose backup folder"
                         else "Back up again")
                 }
@@ -379,18 +539,17 @@ private fun ModelCard(
                 }
                 if (verified != null) {
                     Button(onClick = {
-                        if (canDownload) chooseNetwork = true else onChooseFolder()
+                        backupRequested = false; chooseNetwork = true
                     }, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Outlined.Download, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(if (!canDownload) "Choose folder to download"
-                        else if (work?.state == WorkInfo.State.FAILED) "Retry download" else "Download")
+                        Text(if (work?.state == WorkInfo.State.FAILED) "Retry download" else "Download")
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { onGet(model) }, modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Publisher") }
-                    OutlinedButton(onClick = { onImport(model) }, modifier = Modifier.weight(1f).testTag("import-" + model.id),
+                    OutlinedButton(onClick = { onImport(model) }, enabled = model.role != ModelRole.GENERATION || verified != null, modifier = Modifier.weight(1f).testTag("import-" + model.id),
                         contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Import files") }
                 }
             }

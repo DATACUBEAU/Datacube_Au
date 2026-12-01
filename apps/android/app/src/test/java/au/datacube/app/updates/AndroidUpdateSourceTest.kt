@@ -10,6 +10,17 @@ import org.junit.Test
 class AndroidUpdateSourceTest {
     private val update = AndroidUpdateRelease(25, "1.0.25", "apk", 1024, "hash", "notes")
 
+    @Test fun apkRedirectsRequireOfficialHttpsHosts() {
+        for (url in listOf("https://github.com/file", "https://release-assets.githubusercontent.com/file?sig=temporary",
+            "https://objects.githubusercontent.com/file")) {
+            assertEquals(true, AndroidUpdateManager.trustedDownloadUrl(java.net.URL(url)))
+        }
+        for (url in listOf("http://github.com/file", "https://github.com.evil.test/file",
+            "https://github.com:444/file", "https://user@github.com/file", "https://example.test/file")) {
+            assertEquals(false, AndroidUpdateManager.trustedDownloadUrl(java.net.URL(url)))
+        }
+    }
+
     @Test fun explicitRefreshCanReplaceFailedRequestButKeepsDownloadedApk() {
         val newer = update.copy(versionCode = 26, versionName = "1.0.26")
         assertEquals(newer, chooseUpdateForRefresh(update, false, newer))

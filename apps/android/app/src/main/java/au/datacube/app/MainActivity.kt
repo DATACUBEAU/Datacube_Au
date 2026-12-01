@@ -885,6 +885,7 @@ private fun AuthenticatedWorkspace(
             composable(Screen.Models.route) {
                 ModelsScreen(
                     installed = { id -> modelStore.installed(id) },
+                    onModelsChanged = { modelRevision++ },
                     onOpenVault = { navController.navigate(Screen.ModelVault.route) },
                     onChooseFolder = { modelVaultFolderPicker.launch(null) },
                     folderRevision = vaultRevision,
