@@ -38,7 +38,8 @@ fun ModelsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     scanDevice: (android.content.Context) -> DeviceCapability = DeviceCapabilityScanner::scan,
-    runtimeSdk: Int = android.os.Build.VERSION.SDK_INT
+    runtimeSdk: Int = android.os.Build.VERSION.SDK_INT,
+    onModelsChanged: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val listState=rememberLazyListState()
@@ -55,7 +56,7 @@ fun ModelsScreen(
     var advanced by remember { mutableStateOf(false) }
     var activeRevision by remember { mutableIntStateOf(0) }
     val activeChat = remember(context, activeRevision) { ActiveLocalChatModel(context).selected() }
-    val installedIds = ModelCatalog.models.filter { installed(it.id) }.map { it.id }.toSet()
+    val installedIds = remember(activeRevision, folderRevision) { ModelCatalog.models.filter { installed(it.id) }.map { it.id }.toSet() }
     val arm64 = device.architecture == "arm64-v8a"
     val plan = ModelRecommendations.setupPlan(device.ramGb,device.freeStorageGb,
         runtimeSdk,arm64,installedIds)
@@ -66,6 +67,7 @@ fun ModelsScreen(
     val refreshRecommendations: () -> Unit = {
         device = scanDevice(context)
         activeRevision++
+        onModelsChanged()
     }
     Scaffold(modifier = modifier, topBar = {
         TopAppBar(title = { Text("On-device models", fontWeight = FontWeight.Bold) },
@@ -232,6 +234,9 @@ private fun ModelCard(
     var speedJob by remember(model.id) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var speedRunning by remember(model.id) { mutableStateOf(false) }
     var speedMessage by remember(model.id) { mutableStateOf<String?>(null) }
+    var deleteOpen by remember(model.id) { mutableStateOf(false) }
+    var deletionStatus by remember(model.id) { mutableStateOf<String?>(null) }
+    var deleting by remember(model.id) { mutableStateOf(false) }
     LaunchedEffect(model.id, complete) { if(complete) onAvailabilityChanged() }
     var chooseNetwork by remember(model.id) { mutableStateOf(false) }
     var backupRequested by remember(model.id) { mutableStateOf(false) }
@@ -277,6 +282,70 @@ private fun ModelCard(
             revision += 1
             chooseNetwork = false
         }
+    }
+
+    if (deleteOpen && complete) {
+        var checking by remember { mutableStateOf(true) }
+        var backupFound by remember { mutableStateOf(false) }
+        var backupStatus by remember { mutableStateOf("Checking the selected backup folder…") }
+        var confirmWithoutBackup by remember { mutableStateOf(false) }
+        val vault = remember(context) { ModelVaultStore(context) }
+        LaunchedEffect(model.id, canDownload) {
+            checking = true
+            try {
+                val archive = if (canDownload) vault.latestArchive(model.id) else null
+                backupFound = archive != null
+                backupStatus = if (archive != null) "Backup ZIP found: " + archive.filename + ". Presence does not prove integrity."
+                    else "No backup found in the selected folder. You can still delete without backing up."
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { backupStatus = "Could not check the backup folder. You can back up first or delete anyway." }
+            finally { checking = false }
+        }
+        DataCubeDialog(
+            onDismissRequest = { if (!deleting) deleteOpen = false },
+            title = { Text("Delete " + model.name + "?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("This removes the installed model from this phone and frees its storage. Your saved backups, documents and chats will not be deleted.")
+                    Text("AU may need another compatible model until you restore or download this one again.")
+                    if (checking) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text(backupStatus, style = MaterialTheme.typography.bodySmall)
+                    if (backupFound) ModelBackupCheck(model.id)
+                    OutlinedButton(enabled = !checking && !deleting, modifier = Modifier.fillMaxWidth(), onClick = {
+                        deleteOpen = false
+                        if (canDownload) {
+                            runCatching { ModelVaultBackupJobs(context).start(model.id) }
+                                .onSuccess { deletionStatus = "Backup started. Return here after it finishes to delete the installed model." }
+                                .onFailure { deletionStatus = it.message ?: "Could not start backup." }
+                        } else onChooseFolder()
+                    }) { Text(if (canDownload) "Back up first" else "Choose folder to back up") }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = confirmWithoutBackup, onCheckedChange = { confirmWithoutBackup = it }, enabled = !deleting)
+                        Text("I understand I may need to download the model again.")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = confirmWithoutBackup && !checking && !deleting, onClick = {
+                    deleting = true
+                    scope.launch {
+                        try {
+                            val cleaned = ModelRemoval.remove(context, model.id)
+                            deletionStatus = if (cleaned) "Installed model deleted. Backups are unchanged."
+                                else "Model removed from AU, but Android could not reclaim all its files."
+                            deleteOpen = false
+                            onAvailabilityChanged()
+                        } catch (failure: Exception) {
+                            deletionStatus = failure.message ?: "Could not delete the model."
+                            deleteOpen = false
+                        } finally { deleting = false }
+                    }
+                }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                    Text(if (deleting) "Deleting…" else "Delete installed model")
+                }
+            },
+            dismissButton = { TextButton(onClick = { deleteOpen = false }, enabled = !deleting) { Text("Cancel") } }
+        )
     }
 
     if (chooseNetwork && verified != null) {
@@ -395,6 +464,14 @@ private fun ModelCard(
             }
             if (complete && verified != null && model.role == ModelRole.GENERATION && !isActive) {
                 Button(onClick = onUse, modifier = Modifier.fillMaxWidth()) { Text(if (VerifiedModelDownloads.isExperimental(model.id)) "Try experimental chat model" else "Use for AU Chat") }
+            }
+            deletionStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            if (complete && !working) {
+                OutlinedButton(modifier = Modifier.fillMaxWidth(), enabled = !deleting && !speedRunning, onClick = { deleteOpen = true }) {
+                    Icon(Icons.Outlined.Delete, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Delete installed model", color = MaterialTheme.colorScheme.error)
+                }
             }
             if (working) {
                 Text(if (work?.state == WorkInfo.State.RUNNING)

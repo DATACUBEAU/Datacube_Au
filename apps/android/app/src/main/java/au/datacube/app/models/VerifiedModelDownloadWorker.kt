@@ -24,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 
 /**
  * A real model file downloader, NOT an inference engine.
@@ -39,6 +40,7 @@ class VerifiedModelDownloadWorker(
         val id = inputData.getString(KEY_MODEL_ID).orEmpty()
         val artifact = VerifiedModelDownloads.find(id)
             ?: return@withContext Result.failure(workDataOf(KEY_ERROR to "Unknown model."))
+        ModelRemoval.lockFor(id).withLock {
         try {
             // Legacy requests retain their prior explicit backup behavior. New requests
             // complete after verified installation unless the user opts into a backup.
@@ -72,6 +74,7 @@ class VerifiedModelDownloadWorker(
             runCatching { au.datacube.app.notifications.LocalNotificationService(applicationContext)
                 .showAiReady("model-$id", "Model download needs attention. Open Models to review.") }
             Result.failure(workDataOf(KEY_ERROR to (failure.message ?: "Cannot download this model.")))
+        }
         }
     }
 

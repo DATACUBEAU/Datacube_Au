@@ -194,6 +194,11 @@ class ModelVaultStore(context: Context) {
 
     companion object {
         private val saveMutex = Mutex()
+
+        internal suspend fun <T> withIdleBackup(action: suspend () -> T): T {
+            check(saveMutex.tryLock()) { "A model backup is running. Finish or cancel it before deleting a model." }
+            try { return action() } finally { saveMutex.unlock() }
+        }
         private const val KEY_FOLDER = "folder"
         private const val MAX_ARCHIVES = 64
     }

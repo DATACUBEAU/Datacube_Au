@@ -13,8 +13,8 @@ internal object ModelPerformance {
             return Fit(15, "Not recommended", "Insufficient memory headroom")
         val artifact = VerifiedModelDownloads.find(model.id)
         val storage = device.freeStorageGb.toLong() * 1_073_741_824L
-        if (!installed && artifact != null && storage < artifact.maximumBytes * 2 + 1_073_741_824L)
-            return Fit(20, "Storage constrained", "Allow room for model, backup and documents")
+        if (!installed && artifact != null && storage < artifact.maximumBytes + 1_073_741_824L)
+            return Fit(20, "Storage constrained", "Allow room for the model and documents")
         val headroom = (device.ramGb - model.minRamGb).coerceIn(0, 4)
         val available = if (device.availableRamMiB < 0) 0 else
             ((device.availableRamMiB - 768) / 256).coerceIn(-3, 4).toInt()
