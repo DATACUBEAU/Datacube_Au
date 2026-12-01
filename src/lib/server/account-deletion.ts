@@ -27,8 +27,8 @@ const USER_DATA: ReadonlyArray<readonly [string, string]> = [
   ['au_messages', 'user_id'],
   ['au_sessions', 'user_id'],
   ['au_sessions', 'owner_id'],
-  ['au_documents', 'owner_id'],
-  ['au_documents', 'user_id'],
+  // au_documents is an intentionally inaccessible, empty compatibility shell.
+  // Do not grant service_role access or revive the retired cloud document pipeline.
   ['au_feedback', 'user_id'],
   ['au_user_feedback', 'user_id'],
   ['au_activity_log', 'user_id'],

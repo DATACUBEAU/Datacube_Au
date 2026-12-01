@@ -49,6 +49,8 @@ try {
       check(await storage.upload(name, new Blob(['local fixture only'], { type: 'text/plain' })), 'upload fixture');
     }
   }
+  const retired = await admin.from('au_documents').select('id').limit(1);
+  assert.equal(retired.error?.code, '42501', 'Retired document shell must remain inaccessible');
   console.log('Account deletion fixture: invoking guarded deletion');
   await deleteOwnAccount(admin, a.id, a.session.access_token);
   console.log('Account deletion fixture: verifying isolation');

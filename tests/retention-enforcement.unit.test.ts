@@ -49,10 +49,11 @@ async function main() {
         return {
           select() { return {eq() { return {
             maybeSingle:async()=>({data:null,error:null}),
+            limit:async()=>({data:[],error:null}),
             in:()=>({limit:async()=>({data:[],error:null})}),
             then:(resolve:(value:unknown)=>unknown)=>Promise.resolve(resolve({error:null,count:0})),
           }; }}; },
-          delete() { return {eq:async()=>{operations.push(table);return {error:table==='au_documents'?new Error('cleanup failed'):null};}}; },
+          delete() { return {eq:async()=>{operations.push(table);return {error:table==='au_sessions'?{code:'23503'}:null};}}; },
         };
       },
       storage:{listBuckets:async()=>({data:[],error:null})},
@@ -61,8 +62,9 @@ async function main() {
         deleteUser:async()=>{operations.push('auth-delete');return {error:null};},
       }},
     } as unknown as SupabaseClient;
-    await assert.rejects(deleteOwnAccount(client,'00000000-0000-4000-8000-000000000001','fixture'),/cleanup failed/);
-    assert.ok(operations.includes('au_documents'));
+    await assert.rejects(deleteOwnAccount(client,'00000000-0000-4000-8000-000000000001','fixture'),/row removal au_sessions\.user_id \(23503\)/);
+    assert.ok(operations.includes('au_sessions'));
+    assert.ok(!operations.includes('au_documents'));
     assert.ok(!operations.includes('auth-delete'));
     assert.ok(!operations.includes('signout'));
   });
