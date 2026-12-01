@@ -32,8 +32,9 @@ class VerifiedModelDownloadManager(context: Context) {
     fun paused(id: String): Boolean = preferences.getBoolean("paused_$id", false)
 
     fun start(id: String, wifiOnly: Boolean, backup: Boolean = false) {
-        requireNotNull(VerifiedModelDownloads.find(id)) { "No verified download for this model." }
+        val artifact = requireNotNull(VerifiedModelDownloads.find(id)) { "No verified download for this model." }
         val alreadyInstalled = LocalModelLibrary(app).installed(id)
+        check(artifact.directDownload || alreadyInstalled && backup) { "This model requires authorized import; direct download is unavailable." }
         check(!backup || ModelVaultStore(app).folder() != null) {
             "Choose your model folder before downloading."
         }

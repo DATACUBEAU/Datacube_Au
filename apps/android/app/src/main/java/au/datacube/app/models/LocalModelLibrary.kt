@@ -11,6 +11,8 @@ import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 enum class ModelRole { EMBEDDING, GENERATION, VOICE }
 
@@ -59,7 +61,7 @@ object ModelCatalog {
             "Lightweight candidate · LiteRT-LM format verification pending"),
         ModelSpec("gemma3-1b", "Gemma 3 1B IT", ModelRole.GENERATION,
             "https://huggingface.co/litert-community/Gemma3-1B-IT", 4,
-            "Compact candidate · publisher license acceptance and runtime review required"),
+            "Compact experimental INT4 · authorized import only · 584 MB"),
         ModelSpec("qwen2.5-1.5b", "Qwen2.5 1.5B Instruct", ModelRole.GENERATION,
             "https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct", 5,
             "Mid-range experimental chat · INT8 · 1.60 GB"),
@@ -122,6 +124,9 @@ class LocalModelLibrary(private val context: Context) {
     suspend fun install(spec: ModelSpec, uris: List<Uri>): InstalledModel = withContext(Dispatchers.IO) {
         require(uris.isNotEmpty()) { "Choose the model files first." }
         require(uris.size <= 32) { "Choose up to 32 files per model." }
+        val expected = VerifiedModelDownloads.find(spec.id)
+        val verifiedGeneration = if (spec.role == ModelRole.GENERATION) requireNotNull(expected) { "This chat model has no reviewed artifact." } else null
+        if (verifiedGeneration != null) require(uris.size == 1) { "Choose the single compatible model file." }
         require(!installed(spec.id)) { "This model is already installed." }
         require(stagingRoot.mkdirs() || stagingRoot.isDirectory)
         val staging = File(stagingRoot, UUID.randomUUID().toString())
@@ -131,11 +136,12 @@ class LocalModelLibrary(private val context: Context) {
         val fingerprints = mutableListOf<String>()
         try {
             for (uri in uris) {
-                val name = context.contentResolver.query(
+                val sourceName = context.contentResolver.query(
                     uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
                 )?.use { cursor ->
                     if (cursor.moveToFirst()) cursor.getString(0) else null
                 } ?: "model-" + seen.size + ".bin"
+                val name = verifiedGeneration?.fileName ?: sourceName
                 require(safeName.matches(name) && name != "." && name != "..") {
                     "Unsafe model file name. Rename the file and retry."
                 }
@@ -148,11 +154,12 @@ class LocalModelLibrary(private val context: Context) {
                     output.outputStream().buffered().use { target ->
                         val buffer = ByteArray(64 * 1024)
                         while (true) {
+                            currentCoroutineContext().ensureActive()
                             val count = source.read(buffer)
                             if (count < 0) break
                             if (count == 0) continue
                             totalBytes += count
-                            require(totalBytes <= 8L * 1024 * 1024 * 1024) {
+                            require(totalBytes <= (verifiedGeneration?.maximumBytes ?: 8L * 1024 * 1024 * 1024)) {
                                 "Selected model exceeds the 8 GB import limit."
                             }
                             digest.update(buffer, 0, count)
@@ -161,6 +168,7 @@ class LocalModelLibrary(private val context: Context) {
                     }
                 }
                 val hash = digest.digest().joinToString("") { "%02x".format(it) }
+                if (verifiedGeneration != null) require(hash == verifiedGeneration.sha256) { "Model checksum does not match the reviewed artifact. No files were installed." }
                 fingerprints += name + "\t" + output.length() + "\t" + hash
             }
             require(totalBytes > 0L) { "The selected model files are empty." }

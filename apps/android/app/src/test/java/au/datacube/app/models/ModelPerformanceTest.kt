@@ -32,8 +32,17 @@ class ModelPerformanceTest {
         assertEquals("qwen3-0.6b-litert", ModelRecommendations.bestChatModel(5, 8))
     }
 
+    @Test fun gemma3IsAnImportOnlyExperimentalArtifact() {
+        val gemma = requireNotNull(VerifiedModelDownloads.find("gemma3-1b"))
+        assertFalse(gemma.directDownload)
+        assertTrue(VerifiedModelDownloads.isExperimental(gemma.modelId))
+        assertEquals("1325ae366d31950f137c9c357b9fa89448b176d76998180c08ceaca78bba98be", gemma.sha256)
+        assertTrue(gemma.url.contains("/resolve/d448835d84411a08f577e25f3afebe528402d73b/"))
+        assertTrue(VerifiedModelDownloads.find("qwen3-0.6b-litert")!!.directDownload)
+    }
+
     @Test fun candidateModelsAreNotDownloadableOrAutomaticallySelected() {
-        for (id in listOf("qwen2.5-0.5b","gemma3-1b")) {
+        for (id in listOf("qwen2.5-0.5b")) {
             assertEquals(ModelRole.GENERATION, ModelCatalog.find(id).role)
             assertNull(VerifiedModelDownloads.find(id))
         }

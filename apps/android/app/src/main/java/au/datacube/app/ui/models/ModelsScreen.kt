@@ -422,7 +422,8 @@ private fun ModelCard(
                     else "Last warm short reply: ${measured.firstVisibleMs} ms first output · ${measured.totalMs} ms total",
                     style = MaterialTheme.typography.bodySmall)
                 if (verified == null) Text("Candidate only · download and activation disabled until verified.", style = MaterialTheme.typography.bodySmall)
-                else if (VerifiedModelDownloads.isExperimental(model.id)) Text("Experimental · publisher checksum pinned. Test on your phone before relying on this model. Not automatically selected.", style = MaterialTheme.typography.bodySmall)
+                else if (VerifiedModelDownloads.isExperimental(model.id)) Text("Experimental · expected checksum pinned. Test on your phone before relying on this model. Not automatically selected.", style = MaterialTheme.typography.bodySmall)
+                if (verified?.directDownload == false) Text("Authorized import only. The Gemma Terms of Use apply, including legal eligibility and use restrictions. AU does not retrieve gated files or accept terms on your behalf.", style = MaterialTheme.typography.bodySmall)
             }
             if (complete && !working && model.id == au.datacube.app.data.rag.LocalEmbeddingRuntime.MODEL_ID) {
                 OutlinedButton(enabled = !checkingHealth, onClick = {
@@ -537,7 +538,7 @@ private fun ModelCard(
                 if (!error.isNullOrBlank() && work?.state == WorkInfo.State.FAILED) {
                     Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
-                if (verified != null) {
+                if (verified?.directDownload == true) {
                     Button(onClick = {
                         backupRequested = false; chooseNetwork = true
                     }, modifier = Modifier.fillMaxWidth()) {
@@ -550,7 +551,7 @@ private fun ModelCard(
                     OutlinedButton(onClick = { onGet(model) }, modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Publisher") }
                     OutlinedButton(onClick = { onImport(model) }, enabled = model.role != ModelRole.GENERATION || verified != null, modifier = Modifier.weight(1f).testTag("import-" + model.id),
-                        contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Import files") }
+                        contentPadding = PaddingValues(horizontal = 8.dp)) { Text(if (verified?.directDownload == false) "Import authorized file" else "Import files") }
                 }
             }
         }

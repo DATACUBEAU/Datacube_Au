@@ -12,7 +12,8 @@ data class VerifiedModelArtifact(
     val sha256: String,
     val maximumBytes: Long,
     val displaySize: String,
-    val license: String
+    val license: String,
+    val directDownload: Boolean = true
 ) {
     init {
         require(modelId.matches(Regex("[a-z0-9][a-z0-9._-]{1,80}")))
@@ -74,8 +75,21 @@ object VerifiedModelDownloads {
         license = "Apache-2.0"
     )
 
+    // Official source is gated. Independent registries corroborate the expected
+    // upstream revision and digest; no mirror or anonymous download is enabled.
+    private val gemma3Small = VerifiedModelArtifact(
+        modelId = "gemma3-1b",
+        fileName = "Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm",
+        url = "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/d448835d84411a08f577e25f3afebe528402d73b/Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm",
+        sha256 = "1325ae366d31950f137c9c357b9fa89448b176d76998180c08ceaca78bba98be",
+        maximumBytes = 650_000_000L,
+        displaySize = "584 MB",
+        license = "Gemma Terms of Use",
+        directDownload = false
+    )
+
     fun isExperimental(modelId: String): Boolean =
-        modelId in setOf(smolLm2.modelId, qwen25Medium.modelId, qwen3Medium.modelId)
+        modelId in setOf(smolLm2.modelId, qwen25Medium.modelId, qwen3Medium.modelId, gemma3Small.modelId)
 
     /**
      * Public Apache-2.0 EmbeddingGemma 2 text model, official LiteRT community export.
@@ -137,6 +151,7 @@ object VerifiedModelDownloads {
             smolLm2.modelId -> smolLm2
             qwen25Medium.modelId -> qwen25Medium
             qwen3Medium.modelId -> qwen3Medium
+            gemma3Small.modelId -> gemma3Small
             embeddingGemma2.modelId -> embeddingGemma2
             gemma4E2B.modelId -> gemma4E2B
             gemma4E4B.modelId -> gemma4E4B
