@@ -5,7 +5,6 @@ import { usePathname } from 'next/navigation';
 
 const PLAN_USAGE_TABS = [
   { href: '/dashboard/settings/subscription', label: 'Plan & billing' },
-  { href: '/dashboard/settings/usage', label: 'Usage' },
 ] as const;
 
 export function PlanUsageTabs() {
@@ -13,7 +12,7 @@ export function PlanUsageTabs() {
 
   return (
     <nav
-      aria-label="Plan and usage settings"
+      aria-label="Billing settings"
       className="border-b border-border bg-background/95 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80 sm:px-6"
     >
       <div className="mx-auto flex max-w-6xl items-center justify-center gap-1 rounded-xl bg-muted/50 p-1 sm:w-fit">
