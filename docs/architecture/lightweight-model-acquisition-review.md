@@ -11,17 +11,13 @@ Review sources:
 - https://huggingface.co/warped-community/Qwen2.5-0.5B-Instruct-litert-lm
 - https://github.com/google-ai-edge/LiteRT-CLI
 
-## Gemma 3 1B IT
+## Gemma 3 1B IT — removed
 
-A third-party public redistribution candidate has a pinned Git LFS pointer with the expected SHA-256 1325ae366d31950f137c9c357b9fa89448b176d76998180c08ceaca78bba98be and size 584417280 bytes, and includes terms and notice: prathameshchougale/saley-gemma-3-1b-it-litertlm, revision b8a15be0bb0c7eba428f7e5830a40ccb1b662751. Another independently documented copy corroborates the same digest. This is provenance evidence, not a completed legal or runtime review.
-
-Gemma 3 remains import-only in AU. Third-party hosting does not remove the original terms. An authorized operator with legal capacity must review the current Gemma Terms, applicable use restrictions, recipient license and notice distribution, and eligibility for the intended educational audience before approving any distribution route. Do not use an alternate host to bypass access or eligibility restrictions. Do not embed credentials. Preserve the pinned checksum, keep the model experimental, and perform the per-model physical-device smoke test before release.
-
-Review source: https://gemma.ai/resources/terms/
+The product decision is to drop this optional model from the launch lineup. Remove its catalog entry, artifact registration, import activation and mirror plans. Gemma 4, Qwen, SmolLM2 and existing search and voice models are unchanged. Do not delete any user-owned backups or existing files as part of this catalog change.
 
 ## Release gate
 
-Both models must pass integrity checks, native model initialization, a short general question, grounded document retrieval, cancellation, warm latency and memory-pressure tests. No automatic recommendation until real device evidence supports it. Do not publish newly converted bytes or enable the mirror merely because ordinary CI passes.
+New model artifacts must pass integrity checks, native model initialization, a short general question, grounded document retrieval, cancellation, warm latency and memory-pressure tests. No automatic recommendation until real device evidence supports it. Do not publish newly converted bytes merely because ordinary CI passes.
 
 ## Implementation update
-The separate official Qwen2 0.5B INT8 export is registered as experimental, not mislabeled as Qwen2.5. Its publisher file is approximately 647 MB, so it is not necessarily faster or smaller than the existing 614 MB Qwen3 0.6B. The scoped conversion workflow attempts the exact Qwen2.5 0.5B checkpoint using a pinned upstream revision and converter package; uploads a temporary review artifact and provenance only, never publishes it or modifies the app registry automatically. The nightly converter remains experimental and its resolved dependencies are recorded, not fully locked in advance. Gemma remains import-only pending authorized distribution review.
+The separate official Qwen2 0.5B INT8 export is registered as experimental, not mislabeled as Qwen2.5. Its publisher file is approximately 647 MB, so it is not necessarily faster or smaller than the existing 614 MB Qwen3 0.6B. The scoped conversion workflow attempts the exact Qwen2.5 0.5B checkpoint using a pinned upstream revision and converter package; uploads a temporary review artifact and provenance only, never publishes it or modifies the app registry automatically. The nightly converter remains experimental and its resolved dependencies are recorded, not fully locked in advance. Gemma 3 is no longer a launch candidate.

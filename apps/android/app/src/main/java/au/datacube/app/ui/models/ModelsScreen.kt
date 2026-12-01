@@ -423,7 +423,7 @@ private fun ModelCard(
                     style = MaterialTheme.typography.bodySmall)
                 if (verified == null) Text("Candidate only · download and activation disabled until verified.", style = MaterialTheme.typography.bodySmall)
                 else if (VerifiedModelDownloads.isExperimental(model.id)) Text("Experimental · expected checksum pinned. Test on your phone before relying on this model. Not automatically selected.", style = MaterialTheme.typography.bodySmall)
-                if (verified?.directDownload == false) Text("Authorized import only. The Gemma Terms of Use apply, including legal eligibility and use restrictions. AU does not retrieve gated files or accept terms on your behalf.", style = MaterialTheme.typography.bodySmall)
+                if (verified?.directDownload == false) Text("Authorized import only. Follow the applicable model license and publisher requirements.", style = MaterialTheme.typography.bodySmall)
             }
             if (complete && !working && model.id == au.datacube.app.data.rag.LocalEmbeddingRuntime.MODEL_ID) {
                 OutlinedButton(enabled = !checkingHealth, onClick = {

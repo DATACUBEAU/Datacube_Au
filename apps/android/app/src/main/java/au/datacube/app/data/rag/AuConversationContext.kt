@@ -55,5 +55,5 @@ object AuConversationContext {
         return (recent + relevant + remaining).distinct().sorted().map { usable[it] }
     }
 
-    fun compactModel(modelId: String?): Boolean = modelId in setOf("qwen3-0.6b-litert", "smollm2-360m", "qwen2.5-0.5b", "qwen2-0.5b-litert", "gemma3-1b", "qwen2.5-1.5b", "qwen3-1.7b")
+    fun compactModel(modelId: String?): Boolean = modelId in setOf("qwen3-0.6b-litert", "smollm2-360m", "qwen2.5-0.5b", "qwen2-0.5b-litert", "qwen2.5-1.5b", "qwen3-1.7b")
 }
