@@ -19,7 +19,6 @@ jobs:
       HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
       HF_HUB_DISABLE_TELEMETRY: '1'
       PIP_NO_CACHE_DIR: '1'
-      HF_HOME: ${{ runner.temp }}/hf-qwen25
       OMP_NUM_THREADS: '2'
       MKL_NUM_THREADS: '2'
       QWEN_SOURCE_REVISION: 7ae557604adf67be50417f59c2c2f167def9a775
@@ -30,6 +29,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
+      - name: Configure isolated cache
+        run: echo "HF_HOME=$RUNNER_TEMP/hf-qwen25" >> "$GITHUB_ENV"
       - name: Install experimental converter
         run: |
           python -m pip install 'litert-cli-nightly[convert,lm]==0.3.0.dev20261128'
