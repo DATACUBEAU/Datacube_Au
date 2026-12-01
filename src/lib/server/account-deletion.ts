@@ -45,6 +45,14 @@ const USER_DATA: ReadonlyArray<readonly [string, string]> = [
   ['au_user_profiles', 'user_id'],
 ];
 
+/** Keep the operation label even when PostgREST returns an empty error body.
+ * Do not include account IDs, raw rows or tokens in error messages. */
+function deletionError(stage: string, cause: unknown): Error {
+  const detail = cause as { code?: unknown; message?: unknown } | null;
+  const code = typeof detail?.code === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(detail.code) ? ' (' + detail.code + ')' : '';
+  return new Error('Account deletion failed at ' + stage + code);
+}
+
 type StorageEntry = { name: string; id?: string | null; metadata?: unknown };
 
 /** Collect all files before mutating anything. Reject incomplete traversal. */
@@ -84,7 +92,7 @@ export async function deleteOwnAccount(supabase: SupabaseClient, userId: string,
   }
   const { data: subscription, error: billingError } = await supabase.from('billing_subscriptions')
     .select('status,cancel_at_period_end,paystack_subscription_code,metadata').eq('user_id', userId).maybeSingle();
-  if (billingError) throw billingError;
+  if (billingError) throw deletionError('subscription preflight', billingError);
   if (deletionBillingBlocked(subscription)) throw new AccountDeletionBlocked(
     'billing_cancellation_required', 'Turn off automatic renewal in Billing before deleting your account. If renewal cannot be verified, contact support.'
   );
@@ -92,11 +100,11 @@ export async function deleteOwnAccount(supabase: SupabaseClient, userId: string,
   // while a checkout is in flight can orphan a payment.
   const { data: transactions, error: transactionError } = await supabase.from('billing_transactions')
     .select('status').eq('user_id', userId).in('status', ['pending', 'processing', 'initialized']).limit(1);
-  if (transactionError) throw transactionError;
+  if (transactionError) throw deletionError('transaction preflight', transactionError);
   if (transactions?.length) throw new AccountDeletionBlocked('payment_pending', 'A payment is still being processed. Please resolve it before deleting your account.');
   // Both historic private buckets and both observed ownership layouts.
   const { data: buckets, error: bucketError } = await supabase.storage.listBuckets();
-  if (bucketError) throw bucketError;
+  if (bucketError) throw deletionError('bucket preflight', bucketError);
   const known = new Set(['DataCube', 'documents', process.env.NEXT_PUBLIC_SUPABASE_BUCKET, process.env.BUCKET].filter(Boolean));
   const fileSets: Array<{ bucket: string; paths: string[] }> = [];
   for (const bucket of buckets || []) {
@@ -106,7 +114,7 @@ export async function deleteOwnAccount(supabase: SupabaseClient, userId: string,
     for (const root of [userId, 'uploads/' + userId]) {
       const found = await collectAccountFiles(async (folder, offset) => {
         const { data, error } = await storage.list(folder, { limit: 100, offset, sortBy: { column: 'name', order: 'asc' } });
-        if (error) throw error;
+        if (error) throw deletionError('storage listing', error);
         return data || [];
       }, root);
       found.forEach(path => paths.add(path));
@@ -116,24 +124,25 @@ export async function deleteOwnAccount(supabase: SupabaseClient, userId: string,
   // Confirm the deployed schema exposes every planned ownership field before
   // the first irreversible operation. A stale schema must fail before cleanup.
   for (const [table, column] of USER_DATA) {
-    const { error } = await supabase.from(table).select(column, { head: true, count: 'exact' }).eq(column, userId);
-    if (error) throw error;
+    // A bounded GET retains PostgREST error codes; HEAD can discard error bodies.
+    const { error } = await supabase.from(table).select(column).eq(column, userId).limit(1);
+    if (error) throw deletionError('schema preflight ' + table + '.' + column, error);
   }
   // Stop on a real error rather than reporting success after partial cleanup.
   for (const { bucket, paths } of fileSets) {
     for (let i = 0; i < paths.length; i += 100) {
       const { error } = await supabase.storage.from(bucket).remove(paths.slice(i, i + 100));
-      if (error) throw error;
+      if (error) throw deletionError('storage removal', error);
     }
   }
   for (const [table, column] of USER_DATA) {
     const { error } = await supabase.from(table).delete().eq(column, userId);
-    if (error) throw error;
+    if (error) throw deletionError('row removal ' + table + '.' + column, error);
   }
   // The auth row is deliberately last; the remaining auth-linked data uses
   // foreign key cascades. Do not claim success if the final operation fails.
   const { error: logoutError } = await supabase.auth.admin.signOut(accessToken, 'global');
-  if (logoutError) throw logoutError;
+  if (logoutError) throw deletionError('global session revocation', logoutError);
   const { error: authError } = await supabase.auth.admin.deleteUser(userId);
-  if (authError) throw authError;
+  if (authError) throw deletionError('auth removal', authError);
 }

@@ -17,7 +17,7 @@ const files = [];
 let createdBucket = false;
 
 function check(result, label) {
-  if (result.error) throw new Error(label + ': ' + result.error.message);
+  if (result.error) throw new Error(label + ': ' + (result.error.code || result.error.status || 'unknown') + ' ' + (result.error.message || 'empty error body'));
   return result.data;
 }
 async function fixture() {
@@ -34,6 +34,7 @@ async function fixture() {
 }
 
 try {
+  console.log('Account deletion fixture: creating local accounts');
   const a = await fixture();
   const b = await fixture();
   const buckets = check(await admin.storage.listBuckets(), 'list local buckets');
@@ -48,7 +49,9 @@ try {
       check(await storage.upload(name, new Blob(['local fixture only'], { type: 'text/plain' })), 'upload fixture');
     }
   }
+  console.log('Account deletion fixture: invoking guarded deletion');
   await deleteOwnAccount(admin, a.id, a.session.access_token);
+  console.log('Account deletion fixture: verifying isolation');
   const deleted = await admin.auth.admin.getUserById(a.id);
   assert.ok(deleted.error && !deleted.data?.user, 'Deleted auth fixture must no longer exist');
   const refresh = await a.client.auth.refreshSession();
