@@ -108,7 +108,15 @@ test('service worker and public assets do not carry credential plumbing', () => 
   for (const file of publicFiles) {
     if (!existsSync(path.join(process.cwd(), file))) continue;
     const text = readFileSync(path.join(process.cwd(), file), 'utf8');
-    if (/Authorization|Bearer|service_role|SUPABASE_SERVICE_ROLE|OPENAI_API_KEY|OPENROUTER_API_KEY|ANTHROPIC_API_KEY|QDRANT_API_KEY|VPS_SHARED_SECRET/i.test(text)) {
+    // These exact response-Vary predicates reject credential-dependent content.
+    // Exempt only their complete expression in the generated service workers,
+    // not other occurrences of Authorization or any credential value.
+    const scanned = file === 'public/sw.js' || file === 'public/worker-b6b5fd1e189c1b82.js'
+      ? text
+          .split('/cookie|authorization|\\*/i.test(r.headers.get("Vary")||"")').join('')
+          .split('/cookie|authorization|\\*/i.test(String(s.headers.get("Vary")||""))').join('')
+      : text;
+    if (/Authorization|Bearer|service_role|SUPABASE_SERVICE_ROLE|OPENAI_API_KEY|OPENROUTER_API_KEY|ANTHROPIC_API_KEY|QDRANT_API_KEY|VPS_SHARED_SECRET/i.test(scanned)) {
       findings.push(file);
     }
   }

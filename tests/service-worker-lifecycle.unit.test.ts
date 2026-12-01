@@ -45,13 +45,18 @@ async function main() {
 
   await run('protected/private responses remain excluded from runtime caching', () => {
     const nextConfig = readRepoFile('next.config.ts');
-    assert.equal(
-      nextConfig.includes('/\\/api\\/(account|admin|au|auth|billing|chat|entitlements|feedback|limits|payments)(\\/|$)/i'),
-      true,
+    // All same-origin API GETs are network-only, not just the old endpoint
+    // denylist. Health and authentication use separate network-only routes.
+    const apiRoute = nextConfig.slice(
+      nextConfig.indexOf('// Never serve API data from a shared service-worker cache'),
+      nextConfig.indexOf("cacheName: PWA_RUNTIME_CACHE_NAMES['api-get-no-cache']"),
     );
-    assert.equal(nextConfig.includes('/\\/api\\/feature-output$/i'), true);
-    assert.equal(nextConfig.includes('/\\/api\\/feature-flags$/i'), true);
-    assert.match(nextConfig, /handler: 'NetworkOnly'/);
+    assert.match(apiRoute, /return sameOrigin && url\.pathname\.startsWith\('\/api\/'\);/);
+    assert.match(apiRoute, /method: 'GET',\s*handler: 'NetworkOnly'/);
+    assert.match(nextConfig, /p\.startsWith\('\/api\/auth\/'\);\s*\},\s*handler: 'NetworkOnly'/);
+    const healthRoute = nextConfig.slice(nextConfig.indexOf("&& /\\/api\\/health$/i.test(url.pathname)"), nextConfig.indexOf("cacheName: PWA_RUNTIME_CACHE_NAMES['health-no-cache']"));
+    assert.match(healthRoute, /handler: 'NetworkOnly'/);
+    assert.doesNotMatch(nextConfig, /PWA_RUNTIME_CACHE_NAMES\['api-get-swr'\]/);
     assert.match(nextConfig, /PWA_RUNTIME_CACHE_NAMES\['supabase-no-cache'\]/);
     assert.doesNotMatch(nextConfig, /PWA_RUNTIME_CACHE_NAMES\['supabase-swr'\]/);
   });
