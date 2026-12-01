@@ -86,7 +86,8 @@ fun ModelsScreen(
                         Text("Set up AU",fontWeight=FontWeight.SemiBold)
                         Text("${device.ramGb} GB RAM · ${device.freeStorageGb} GB free", style = MaterialTheme.typography.bodySmall)
                         if (device.availableRamMiB >= 0) Text("${device.availableRamMiB} MiB available · ${device.cpuCores} CPU cores", style = MaterialTheme.typography.bodySmall)
-                        Text("Fit scores estimate hardware suitability, not measured speed. CPU is the current runtime; GPU needs a separate compatibility test.", style = MaterialTheme.typography.bodySmall)
+                        Text(if (device.vulkanAdvertised) "GPU: Vulkan advertised · AU currently uses CPU" else "GPU acceleration: not verified · AU currently uses CPU", style = MaterialTheme.typography.bodySmall)
+                        Text("Fit scores estimate hardware suitability, not measured speed. Actual generation speed is measured with a local test.", style = MaterialTheme.typography.bodySmall)
                         Text(ModelSetupGuide.missingText(readiness),style=MaterialTheme.typography.bodySmall)
                         if (recommendedCount > 0) {
                             LinearProgressIndicator(progress={availableCount.toFloat()/recommendedCount},
@@ -227,6 +228,10 @@ private fun ModelCard(
     val complete = installed()
     var healthMessage by remember(model.id, complete) { mutableStateOf<String?>(null) }
     var checkingHealth by remember(model.id, complete) { mutableStateOf(false) }
+    var speedRevision by remember(model.id) { mutableIntStateOf(0) }
+    var speedJob by remember(model.id) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var speedRunning by remember(model.id) { mutableStateOf(false) }
+    var speedMessage by remember(model.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(model.id, complete) { if(complete) onAvailabilityChanged() }
     var chooseNetwork by remember(model.id) { mutableStateOf(false) }
     var revision by remember(model.id) { mutableIntStateOf(0) }
@@ -320,7 +325,7 @@ private fun ModelCard(
             )
             if (model.role == ModelRole.GENERATION && device != null) {
                 val fit = ModelPerformance.fit(model, device, complete)
-                val measured = remember(model.id, complete, device) { ModelSpeedHistory(context).read(model.id) }
+                val measured = remember(model.id, complete, device, speedRevision) { ModelSpeedHistory(context).read(model.id) }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Device fit · ${fit.label}", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
                     Text("${fit.percent}%", style = MaterialTheme.typography.labelMedium)
@@ -352,6 +357,30 @@ private fun ModelCard(
                     Text(if (checkingHealth) "Testing real embeddings…" else "Test search model")
                 }
                 healthMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            }
+            if (complete && verified != null && model.role == ModelRole.GENERATION && isActive) {
+                OutlinedButton(modifier = Modifier.fillMaxWidth(), enabled = !working, onClick = {
+                    if (speedRunning) speedJob?.cancel()
+                    else {
+                        speedRunning = true
+                        speedMessage = null
+                        speedJob = scope.launch {
+                            try {
+                                au.datacube.app.data.rag.AuInferenceDiagnostics.run(context) { sample ->
+                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                                        speedMessage = (if (sample.warm) "Warm" else "Loaded") +
+                                            " · first visible output ${sample.firstVisibleMs} ms · total ${sample.totalMs} ms"
+                                        speedRevision++
+                                    }
+                                }
+                            } catch (cancelled: CancellationException) { throw cancelled }
+                            catch (error: Exception) { speedMessage = "Speed test failed: " + (error.message ?: "Model unavailable").take(180) }
+                            finally { speedRunning = false }
+                        }
+                    }
+                }) { Text(if (speedRunning) "Cancel speed test" else "Test response speed") }
+                if (speedRunning) LinearProgressIndicator(Modifier.fillMaxWidth())
+                speedMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
             if (complete && verified != null && model.role == ModelRole.GENERATION && !isActive) {
                 Button(onClick = onUse, modifier = Modifier.fillMaxWidth()) { Text(if (VerifiedModelDownloads.isExperimental(model.id)) "Try experimental chat model" else "Use for AU Chat") }

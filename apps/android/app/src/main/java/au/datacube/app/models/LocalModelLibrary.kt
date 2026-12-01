@@ -82,7 +82,8 @@ data class DeviceCapability(
     val recommendedModel: String,
     val availableRamMiB: Long = -1,
     val cpuCores: Int = 0,
-    val lowMemory: Boolean = false
+    val lowMemory: Boolean = false,
+    val vulkanAdvertised: Boolean = false
 )
 
 object DeviceCapabilityScanner {
@@ -97,7 +98,8 @@ object DeviceCapabilityScanner {
         } ?: "Search model only"
         return DeviceCapability(
             ramGb, freeGb, if (Build.SUPPORTED_ABIS.contains("arm64-v8a")) "arm64-v8a" else Build.SUPPORTED_ABIS.firstOrNull() ?: "Unknown", recommended,
-            memoryInfo.availMem / 1_048_576L, Runtime.getRuntime().availableProcessors(), memoryInfo.lowMemory
+            memoryInfo.availMem / 1_048_576L, Runtime.getRuntime().availableProcessors(), memoryInfo.lowMemory,
+            context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_VULKAN_HARDWARE_LEVEL)
         )
     }
 }
