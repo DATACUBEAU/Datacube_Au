@@ -1,5 +1,7 @@
 'use client';
 
+import Link from 'next/link';
+
 import { useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -2018,6 +2020,8 @@ export default function SubscriptionPage() {
       </div>
   ) : null;
 
+  // Legacy checkout UI retained for existing billing infrastructure; the local-first offer is not purchasable yet.
+  const showLegacyCheckout = false;
   const pricingOptions = (
       <div className="space-y-8">
           {isPromoUnlocked ? (
@@ -2194,11 +2198,11 @@ export default function SubscriptionPage() {
                 </Badge>
                 <h1 className="text-3xl font-bold tracking-tight sm:text-4xl md:text-5xl">Simple, Transparent Pricing</h1>
                 <p className="text-muted-foreground text-lg max-w-xl mx-auto leading-relaxed">
-                    Unlock the full power of AU with flexible plans. Cancel anytime, no hidden fees.
+                    Manage your existing subscription. The new ad-free local-first offering is coming soon.
                 </p>
 
                 {/* Toggle Switch */}
-                {canAccessBilling && currentPlan.managedPlan !== 'premium' && (
+                {showLegacyCheckout && canAccessBilling && currentPlan.managedPlan !== 'premium' && (
                     <div className="flex flex-wrap items-center justify-center gap-4 pt-6">
                         <span className={cn("text-sm font-medium transition-colors", !isAutoRenew ? "text-foreground" : "text-muted-foreground") }>
                             One-time Transfer (manual renew)
@@ -2226,7 +2230,13 @@ export default function SubscriptionPage() {
         <div className="container relative z-20 mx-auto max-w-6xl px-4 pt-10 sm:px-6">
             {ownerPlanControls}
             {activeBillingSummary}
-            {pricingOptions}
+            {showLegacyCheckout ? pricingOptions : (
+                <section className="mx-auto max-w-3xl rounded-3xl border bg-card p-6 text-center sm:p-8">
+                    <h2 className="text-2xl font-semibold">AU Free and AU Pro</h2>
+                    <p className="mt-3 text-muted-foreground">Local study remains available. The planned Pro offering removes eligible advertisements and expands access to selected local tools. New purchases are not open yet.</p>
+                    <Button asChild variant="outline" className="mt-5"><Link href="/pricing">View launch plans</Link></Button>
+                </section>
+            )}
 
             <div className="mt-12 text-center">
                  <div className="inline-flex max-w-full flex-wrap items-center justify-center gap-2 rounded-full border border-border bg-card/50 px-4 py-2 text-center text-xs text-muted-foreground shadow-sm">
