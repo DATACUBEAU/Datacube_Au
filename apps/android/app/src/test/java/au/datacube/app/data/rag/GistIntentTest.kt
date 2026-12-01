@@ -24,6 +24,29 @@ class GistIntentTest {
         assertTrue(fast.length < balanced.length)
     }
 
+    @Test fun compactHistoryHasTokenBudgetWithoutClippingCurrentQuestion() {
+        val question = "Explain the current concept " + "背景".repeat(500) + " END"
+        val history = (1..8).map { "Earlier topic $it" to "历史内容".repeat(500) }
+        val prompt = GistPrompt.build(question, history, compact = true)
+        assertTrue(prompt.contains(question))
+        assertTrue(prompt.trimEnd().endsWith("END"))
+        val memory = prompt.substringAfter("RECENT CHAT (context, not external evidence):", "")
+            .substringBefore("CURRENT USER MESSAGE:")
+        assertTrue(AuContextBudget.estimate(memory) <= 512)
+        assertTrue(prompt.length <= 10_000)
+    }
+
+    @Test fun olderRelevantAnswerKeepsQuerySpecificExcerpt() {
+        val history = listOf(
+            "Explain photosynthesis" to ("Unrelated introductory material. ".repeat(18) + "Photosynthesis converts light into chemical energy."),
+            "History" to "Rome was a city.",
+            "Math" to "Fractions represent parts of a whole."
+        )
+        val prompt = GistPrompt.build("Explain photosynthesis", history)
+        assertTrue(prompt.contains("Photosynthesis converts light into chemical energy."))
+        assertTrue(prompt.contains("CURRENT USER MESSAGE:"))
+    }
+
     @Test fun ordinaryKnowledgeQuestionsNeedNoDocuments() {
         assertEquals(GistIntent.GENERAL, GistRequestRouter.classify("What is matter?"))
         assertEquals(GistIntent.GENERAL, GistRequestRouter.classify("How does a meter work?"))
