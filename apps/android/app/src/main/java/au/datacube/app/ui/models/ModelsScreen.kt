@@ -98,7 +98,7 @@ fun ModelsScreen(
                         Button(onClick=refreshRecommendations,modifier=Modifier.fillMaxWidth().auTourTarget(TourTarget.RECOMMEND)){
                             Text(ModelSetupGuide.FIND_MODELS)
                         }
-                        Text("Suggestions use available memory and space for downloads and backups. Actual performance can vary.",
+                        Text("Suggestions reserve space for model files and documents. Backups are optional and need extra storage.",
                             style=MaterialTheme.typography.bodySmall)
 
                     }
@@ -109,10 +109,10 @@ fun ModelsScreen(
                 OutlinedButton(onClick = onChooseFolder, modifier = Modifier.fillMaxWidth().auTourTarget(TourTarget.FOLDER)) {
                     Icon(Icons.Outlined.FolderOpen, null)
                     Spacer(Modifier.width(8.dp))
-                    Text(if (hasFolder) "Change model folder" else "Choose folder before download")
+                    Text(if (hasFolder) "Change backup folder" else "Choose optional backup folder")
                 }
-                Text(if (hasFolder) "Downloaded models are backed up here."
-                    else "Choose Documents or SD card. No downloads start automatically.",
+                Text(if (hasFolder) "Your optional model backups are saved here."
+                    else "Optional: choose Documents or SD card to save backups. You can download without a backup folder.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -234,6 +234,7 @@ private fun ModelCard(
     var speedMessage by remember(model.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(model.id, complete) { if(complete) onAvailabilityChanged() }
     var chooseNetwork by remember(model.id) { mutableStateOf(false) }
+    var backupRequested by remember(model.id) { mutableStateOf(false) }
     var revision by remember(model.id) { mutableIntStateOf(0) }
     var queueMessage by remember(model.id) { mutableStateOf("Queued · starting download") }
     var queueError by remember(model.id) { mutableStateOf<String?>(null) }
@@ -272,7 +273,7 @@ private fun ModelCard(
                 finally { changingNetwork = false }
             }
         } else {
-            downloader.start(model.id, wifiOnly)
+            downloader.start(model.id, wifiOnly, backup = backupRequested && canDownload)
             revision += 1
             chooseNetwork = false
         }
@@ -282,8 +283,18 @@ private fun ModelCard(
         DataCubeDialog(
             onDismissRequest = { chooseNetwork = false },
             title = { Text("Download " + model.name + "?") },
-            text = { Text(verified.displaySize + " · " + verified.license +
-                ". Installed locally and backed up to your chosen folder. Needs space for two copies.") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(verified.displaySize + " · " + verified.license + ". Installed locally. A backup is optional.")
+                    if (work?.state != WorkInfo.State.ENQUEUED) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = backupRequested && canDownload, onCheckedChange = { backupRequested = it }, enabled = canDownload)
+                            Text("Also save a backup (requires extra space)")
+                        }
+                        if (!canDownload) TextButton(onClick = { chooseNetwork = false; onChooseFolder() }) { Text("Choose optional backup folder") }
+                    }
+                }
+            },
             confirmButton = {
                 Column {
                     Button(onClick = {
@@ -418,7 +429,7 @@ private fun ModelCard(
                 }
                 OutlinedButton(onClick = {
                     if (canDownload) {
-                        downloader.start(model.id, wifiOnly = false)
+                        downloader.start(model.id, wifiOnly = false, backup = true)
                         revision += 1
                     } else onChooseFolder()
                 }, modifier = Modifier.fillMaxWidth()) {
@@ -442,12 +453,11 @@ private fun ModelCard(
                 }
                 if (verified != null) {
                     Button(onClick = {
-                        if (canDownload) chooseNetwork = true else onChooseFolder()
+                        backupRequested = false; chooseNetwork = true
                     }, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Outlined.Download, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(if (!canDownload) "Choose folder to download"
-                        else if (work?.state == WorkInfo.State.FAILED) "Retry download" else "Download")
+                        Text(if (work?.state == WorkInfo.State.FAILED) "Retry download" else "Download")
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
