@@ -264,3 +264,13 @@ test('trusted Strix runs fail when the scan credential is absent', () => {
   assert.match(workflow, /same-repository pull requests and manual runs; refusing a false-green security result/);
   assert.doesNotMatch(workflow, /Pull-request scan is non-blocking while Strix is unconfigured/);
 });
+
+test('middleware authorization failures log only bounded codes and correlation identifiers', () => {
+  const middleware = readRepoFile('src', 'middleware.ts');
+  const block = middleware.slice(middleware.indexOf("const requestId = createSafeRequestId();", middleware.indexOf("return applyProtectedHeaders(NextResponse.next());\n  } catch (error: any)")), middleware.indexOf("const decision = evaluateAccess(", middleware.indexOf("Failed to evaluate protected access")));
+  assert.ok(block.includes('requestId'));
+  assert.ok(block.includes('{1,40}'));
+  assert.ok(block.includes('routeId: rule.id'));
+  assert.ok(!block.includes('error?.message'));
+  assert.ok(!block.includes('pathname,'));
+});

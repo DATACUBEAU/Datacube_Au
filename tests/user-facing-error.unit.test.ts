@@ -40,6 +40,17 @@ async function main() {
     assert.match(source, /AI ticket requests suppress global 401 expiry/);
   });
 
+  await run('unknown internal errors use fixed copy and retired document deletion stays local', () => {
+    const source = readRepoFile('src', 'lib', 'api', 'user-facing-error.ts');
+    const fallback = source.slice(source.lastIndexOf("kind: 'internal'"));
+    assert.ok(fallback.includes("description: 'We hit an unexpected problem while processing that request. Please try again shortly.'"));
+    assert.ok(!fallback.includes('loweredMessage'));
+    const route = readRepoFile('src', 'app', 'api', 'au', 'documents', '[documentId]', 'route.ts');
+    assert.ok(route.includes('DOCUMENTS_ARE_LOCAL'));
+    assert.ok(route.includes('status: 410'));
+    assert.ok(!route.includes('result.details'));
+  });
+
   if (failed > 0) {
     process.exit(1);
   }
