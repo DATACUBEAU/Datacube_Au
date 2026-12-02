@@ -52,6 +52,8 @@ fun ProfileScreen(
     var showVoice by remember { mutableStateOf(false) }
     if (showVoice) au.datacube.app.ui.common.AuVoiceSettings { showVoice = false }
     var showProfile by remember { mutableStateOf(false) }
+    var showMembership by remember(user?.id) { mutableStateOf(false) }
+    if (showMembership && user != null) LocalMembershipDialog(user.id) { showMembership = false }
     var showBackups by remember { mutableStateOf(false) }
     var showPersonalization by remember(user?.id) { mutableStateOf(false) }
     if (showPersonalization && user != null) AuPersonalizationDialog(user.id) { showPersonalization = false }
@@ -224,6 +226,7 @@ fun ProfileScreen(
             item { SettingsSection("App updates") }
             item { UpdateSettingsCard() }
             item { SettingsSection("Account") }
+            if (user != null) item { SettingsEntry(Icons.Outlined.CreditCard, "Membership status", "Check your account plan online", { showMembership = true }) }
             if (user != null) item { SettingsEntry(Icons.Outlined.PersonOutline, "AU personalization", "Response style and saved memories", { showPersonalization = true }) }
             if (user != null) item { SettingsEntry(Icons.Outlined.Info, "Device compatibility", "Optional support report", { showDeviceReport = true }) }
             item { SettingsEntry(Icons.Outlined.PersonOutline, "Profile", email, { showProfile = true }) }

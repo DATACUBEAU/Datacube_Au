@@ -172,7 +172,12 @@ fun DocumentWorkspaceScreen(
                 )
             }
             Box {
-                IconButton(onClick = { focusManager.clearFocus(); keyboard?.hide(); menuExpanded = true },modifier=Modifier.auTourTarget(TourTarget.DOCUMENT_TOOLS)) {
+                TextButton(
+                    onClick = { focusManager.clearFocus(); keyboard?.hide(); menuExpanded = true },
+                    modifier = Modifier.auTourTarget(TourTarget.DOCUMENT_TOOLS),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    if (!immersive) Text("Study tools", maxLines = 1, style = MaterialTheme.typography.labelMedium)
                     Icon(Icons.Outlined.MoreVert, contentDescription = "Document options and tools")
                 }
                 DropdownMenu(
