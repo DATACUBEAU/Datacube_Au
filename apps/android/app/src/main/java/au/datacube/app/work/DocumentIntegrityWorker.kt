@@ -101,6 +101,9 @@ class DocumentIntegrityWorker(
                 }
             }
 
+            if (!document.sha256.isNullOrBlank() && !document.sha256.equals(fingerprint, ignoreCase = true)) {
+                throw PermanentJobException("The private document failed its original checksum. Re-import the source file.")
+            }
             val completedAt = System.currentTimeMillis()
             val committed = database.withTransaction {
                 if (database.documents().find(documentId) == null ||

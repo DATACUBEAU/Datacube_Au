@@ -46,6 +46,7 @@ class VerifiedModelDownloadWorker(
             // complete after verified installation unless the user opts into a backup.
             val backup = inputData.getBoolean(KEY_BACKUP_REQUESTED, true)
             if (!LocalModelLibrary(applicationContext).installed(id)) {
+                if (!artifact.directDownload) throw ModelDownloadRejected("This model requires authorized import. Direct download is unavailable.")
                 download(artifact)
             }
             if (backup) savePortableCopy(artifact)

@@ -31,7 +31,11 @@ enum class AuEffort(
     }
 
     fun thinkingBudget(modelId: String, lowRam: Boolean): Int? =
-        if (modelId in setOf("gemma-4-e2b", "gemma-4-e4b"))
-            if (lowRam) minOf(thinkingTokens, 512) else thinkingTokens
-        else null
+        when (modelId) {
+            // This publisher revision defaults to thinking on. Explicitly switch
+            // it off so small-device replies cannot spend the budget on thoughts.
+            "qwen3-1.7b" -> 0
+            "gemma-4-e2b", "gemma-4-e4b" -> if (lowRam) minOf(thinkingTokens, 512) else thinkingTokens
+            else -> null
+        }
 }
