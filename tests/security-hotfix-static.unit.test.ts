@@ -257,12 +257,20 @@ test('Conex challenge requires both stages and keeps device reports optional', (
   assert.match(device, /device_info: null/);
 });
 
-// A green check without an actual scan cannot qualify trusted release changes.
-test('trusted Strix runs fail when the scan credential is absent', () => {
+// Optional external AI audits must not block ordinary credential-free CI or pretend to run.
+test('optional Strix is manual only; ordinary security checks remain independent', () => {
   const workflow = readRepoFile('.github', 'workflows', 'strix-security-scan.yml');
-  assert.match(workflow, /IS_FORK_PR:/);
-  assert.match(workflow, /same-repository pull requests and manual runs; refusing a false-green security result/);
-  assert.doesNotMatch(workflow, /Pull-request scan is non-blocking while Strix is unconfigured/);
+  assert.match(workflow, /on:\s*\n\s*workflow_dispatch:/);
+  assert.doesNotMatch(workflow, /^\s*pull_request:/m);
+  assert.match(workflow, /A manually requested scan must not report success without executing/);
+  const missing = workflow.match(/if \[ -z "\$\{LLM_API_KEY:-\}" \]; then[\s\S]+?echo "configured=true"/)?.[0] || '';
+  assert.match(missing, /exit 1/);
+  const critical = readRepoFile('.github', 'workflows', 'critical-saas-gates.yml');
+  assert.match(critical, /Static secret, logging, and cleanup security tests/);
+  assert.match(critical, /Protected API security tests/);
+  const native = readRepoFile('.github', 'workflows', 'android-native.yml');
+  assert.match(native, /Verify unsigned native release APK metadata/);
+  assert.match(native, /Record unsigned APK review evidence/);
 });
 
 test('middleware authorization failures log only bounded codes and correlation identifiers', () => {
