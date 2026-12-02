@@ -376,11 +376,13 @@ export async function middleware(req: NextRequest) {
     if (!decision.allowed) return forbiddenResponse(req, decision);
     return applyProtectedHeaders(NextResponse.next());
   } catch (error: any) {
-    console.error('[middleware:authz] Failed to evaluate protected access:', {
-      pathname,
+    const requestId = createSafeRequestId();
+    const code = typeof error?.code === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(error.code)
+      ? error.code : null;
+    console.error('[middleware:authz] Failed to evaluate protected access', {
       routeId: rule.id,
-      message: String(error?.message || error),
-      code: error?.code || null,
+      code,
+      requestId,
     });
     const decision = evaluateAccess(
       {

@@ -175,6 +175,37 @@ jobs:
           test "${abis[0]}" = arm64-v8a
           echo "Unsigned non-debuggable ARM64 release preflight passed. Not a distributable APK." >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Record unsigned APK review evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          report=app/build/release-review
+          mkdir -p "$report"
+          test -s "$apk"
+          aapt=$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)
+          test -n "$aapt"
+          git rev-parse HEAD > "$report/source-commit.txt"
+          sha256sum "$apk" > "$report/apk-sha256.txt"
+          "$aapt" dump badging "$apk" > "$report/apk-badging.txt"
+          "$aapt" dump permissions "$apk" > "$report/merged-permissions.txt"
+          "$aapt" dump xmltree "$apk" AndroidManifest.xml > "$report/merged-manifest.txt"
+          unzip -Z1 "$apk" | awk -F/ '$1 == "lib" && NF >= 3 {print}' > "$report/native-libraries.txt"
+          printf '%s\n' 'Unsigned review-only package. Not approved for installation or distribution. Play Protect review and registered signing remain outstanding.' > "$report/README.txt"
+          for file in source-commit.txt apk-sha256.txt apk-badging.txt merged-permissions.txt merged-manifest.txt native-libraries.txt README.txt; do
+            test -s "$report/$file"
+          done
+
+      - name: Upload unsigned ARM64 APK for security review only
+        uses: actions/upload-artifact@v4
+        with:
+          name: datacube-au-arm64-unsigned-security-review
+          path: |
+            apps/android/app/build/outputs/apk/release/app-release-unsigned.apk
+            apps/android/app/build/release-review/
+          if-no-files-found: error
+          retention-days: 7
+
       # Ordinary PR and push artifacts have transient CI signatures. They are not
       # guaranteed to be accepted by a Google Cloud Android OAuth client.
       - name: Upload CI debug APK (temporary signer)
