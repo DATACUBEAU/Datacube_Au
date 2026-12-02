@@ -1,15 +1,14 @@
 'use client';
 
-import Link from 'next/link';
+import { AU_LAUNCH_POLICY } from '@/lib/billing/local-launch-policy';
 
 import { useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { CheckCircle2, Loader2, AlertTriangle, ShieldCheck, Lock, Check, Clock, Banknote } from 'lucide-react';
+import { CheckCircle2, Loader2, AlertTriangle, ShieldCheck, Check, Clock, Banknote } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { useSupabaseUser } from '@/hooks/use-supabase-auth';
 import { useSearchParams, useRouter } from 'next/navigation';
-import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import {
@@ -24,7 +23,6 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { OfflineGuard } from '@/components/offline-guard';
 import { safeFetch } from '@/lib/api/safe-fetch';
 import {
@@ -62,8 +60,6 @@ import {
 } from '@/lib/billing/plan-refresh-state';
 import {
   buildSubscriptionBootstrapKey,
-  buildSubscriptionUsageRows,
-  hasMeaningfulSubscriptionUsageData,
 } from '@/lib/billing/subscription-page-state';
 import { useConnectivityStatus } from '@/hooks/use-online-status';
 
@@ -256,13 +252,19 @@ function buildBillingPageSnapshotSeed(
 }
 
 export default function SubscriptionPage() {
-  const [user, session, isUserLoading] = useSupabaseUser();
+  const auth = useSupabaseUser();
+  // Reset account-specific state on account switch.
+  return <SubscriptionPageContent key={auth[0]?.id ?? 'signed-out'} auth={auth} />;
+}
+
+function SubscriptionPageContent({ auth }: { auth: ReturnType<typeof useSupabaseUser> }) {
+  const [user, session, isUserLoading] = auth;
   const { toast } = useToast();
   const searchParams = useSearchParams();
   const searchParamsKey = searchParams.toString();
   const router = useRouter();
   const { isOnline, isDegraded, canPerformNetworkMutations, networkState } = useConnectivityStatus();
-  const { usage: limitsUsage, refreshUsage } = useLimits();
+  const { refreshUsage } = useLimits();
   const { records: featureFlagRecords } = useFeatureFlags();
   const {
     snapshot: accountSnapshot,
@@ -283,6 +285,9 @@ export default function SubscriptionPage() {
   const [expiry, setExpiry] = useState<string | null>(initialSnapshotSeed.expiry);
   const [subscription, setSubscription] = useState<any>(initialSnapshotSeed.subscription);
   const [payments, setPayments] = useState<any[]>([]);
+  const [paymentHistoryLoaded, setPaymentHistoryLoaded] = useState(false);
+  const [isRefreshingHistory, setIsRefreshingHistory] = useState(false);
+  const [historyRefreshFailed, setHistoryRefreshFailed] = useState(false);
   
   // Toggle: true = Auto-renew (Card), false = Manual (Bank Transfer)
   const [isAutoRenew, setIsAutoRenew] = useState(true);
@@ -293,7 +298,6 @@ export default function SubscriptionPage() {
   const [isResubscribing, setIsResubscribing] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const [isCancelDialogOpen, setIsCancelDialogOpen] = useState(false);
-  const [billingEnabled, setBillingEnabled] = useState(initialSnapshotSeed.billingEnabled);
   const [canAccessBilling, setCanAccessBilling] = useState(initialSnapshotSeed.canAccessBilling);
   const [showBankTransfer, setShowBankTransfer] = useState(false);
   const [manualPlan, setManualPlan] = useState<'weekly' | 'monthly'>('monthly');
@@ -307,8 +311,6 @@ export default function SubscriptionPage() {
   const [isInitialLoading, setIsInitialLoading] = useState(!initialSnapshotSeed.hasSnapshot);
   const [isUsingCachedData, setIsUsingCachedData] = useState(Boolean(initialSnapshotSeed.hasSnapshot && isUsingCachedAccountSnapshot));
   const [cachedAt, setCachedAt] = useState<number | null>(initialSnapshotSeed.hasSnapshot ? accountSnapshotCachedAt : null);
-  const [isRefreshingUsage, setIsRefreshingUsage] = useState(false);
-  const [usageError, setUsageError] = useState<string | null>(null);
   const [planCatalog, setPlanCatalog] = useState<PlanCatalogEntry[]>([]);
   const [planSnapshot, setPlanSnapshot] = useState<BillingPageSnapshotSeed['planSnapshot']>(initialSnapshotSeed.planSnapshot);
   const [ownerPlanTarget, setOwnerPlanTarget] = useState<OwnerPlanKey>('free');
@@ -320,7 +322,6 @@ export default function SubscriptionPage() {
   const statusRequestIdRef = useRef(0);
   const latestAppliedStatusIssuedAtRef = useRef<string | null>(null);
   const bootstrapKeyRef = useRef<string | null>(null);
-  const usageRefreshAttemptRef = useRef<string | null>(null);
 
   const [pricing, setPricing] = useState<{
     weekly: { amount: number; compare_at: number; label: string };
@@ -395,8 +396,6 @@ export default function SubscriptionPage() {
   );
   const freePlanCatalog = catalogByPlan.free || null;
   const proPlanCatalog = catalogByPlan.pro || null;
-  const premiumPlanCatalog = catalogByPlan.premium || null;
-  const currentPaidPlanCatalog = currentPlan.managedPlan === 'premium' ? premiumPlanCatalog : proPlanCatalog;
   const freeExpirationDays = Number(freePlanCatalog?.metadata?.expiration_days || FREE_PLAN_EXPIRATION_DAYS);
   const catalogProExpirationDays = Number(proPlanCatalog?.metadata?.expiration_days || 0);
   const proExpirationDays = Number.isFinite(catalogProExpirationDays)
@@ -440,29 +439,6 @@ export default function SubscriptionPage() {
     () => buildSubscriptionBootstrapKey(user?.id ?? null, paymentReturnState),
     [paymentReturnState, user?.id],
   );
-  const usageHasMeaningfulData = useMemo(
-    () => hasMeaningfulSubscriptionUsageData(limitsUsage),
-    [limitsUsage],
-  );
-  const usageView = useMemo(() => buildSubscriptionUsageRows({
-    snapshot: planSnapshot,
-    currentPlanManagedPlan: tier ? currentPlan.managedPlan : null,
-    tier,
-    usage: {
-      plan: typeof limitsUsage.plan === 'string' ? limitsUsage.plan : null,
-      limits: limitsUsage.limits || {},
-      limitRules: limitsUsage.limitRules || {},
-      usageByLimit: limitsUsage.usageByLimit || {},
-    },
-  }), [
-    currentPlan.managedPlan,
-    limitsUsage.limitRules,
-    limitsUsage.limits,
-    limitsUsage.plan,
-    limitsUsage.usageByLimit,
-    planSnapshot,
-    tier,
-  ]);
 
   const billingRequest = useCallback(async <T,>(
       path: string,
@@ -589,7 +565,10 @@ export default function SubscriptionPage() {
        });
 
       setSubscription(subscriptionRow);
-      setPayments(paymentsList);
+       if (Array.isArray(data.payments)) {
+           setPayments(paymentsList);
+           setPaymentHistoryLoaded(true);
+       }
       if (data.pricing) {
           setPricing({
               weekly: {
@@ -619,7 +598,6 @@ export default function SubscriptionPage() {
          if (options?.applyPlanAuthority !== false) {
             setTier(data.tier || normalizedCurrentPlan.managedPlan || null);
             setExpiry(data.tier_expires_at ?? null);
-             setBillingEnabled(data.billingEnabled ?? false);
              setCanAccessBilling(Boolean(data?.canAccessBilling));
              setEntitlementSource((data.entitlementSource || 'none') as 'paid' | 'promo' | 'none');
              setPromoActive(Boolean(data?.promo?.active));
@@ -676,7 +654,6 @@ export default function SubscriptionPage() {
       setTier(seed.tier);
       setExpiry(seed.expiry);
       setSubscription(seed.subscription);
-      setBillingEnabled(seed.billingEnabled);
       setCanAccessBilling(seed.canAccessBilling);
       setEntitlementSource(seed.entitlementSource);
       setPromoActive(seed.promoActive);
@@ -1086,22 +1063,6 @@ export default function SubscriptionPage() {
       stopPollingRef.current = stopPolling;
   }, [stopPolling]);
 
-  const refreshUsageSection = useCallback(async () => {
-      if (!isOnline) {
-          setUsageError('Reconnect to load usage and limits.');
-          return;
-      }
-      setIsRefreshingUsage(true);
-      setUsageError(null);
-      try {
-          await refreshUsage();
-      } catch (error) {
-          console.error('Failed to refresh usage and limits', error);
-          setUsageError('Unable to refresh usage and limits right now.');
-      } finally {
-          setIsRefreshingUsage(false);
-      }
-  }, [isOnline, refreshUsage]);
 
   // Initial Load & URL Check
   useEffect(() => {
@@ -1202,38 +1163,6 @@ export default function SubscriptionPage() {
       }
   }, [canAccessBilling, isPromoUnlocked]);
 
-  useEffect(() => {
-      if (!user?.id) {
-          usageRefreshAttemptRef.current = null;
-          setUsageError(null);
-          setIsRefreshingUsage(false);
-          return;
-      }
-      if (limitsUsage.loading) return;
-      if (usageHasMeaningfulData) {
-          setUsageError(null);
-          return;
-      }
-      if (!isOnline) {
-          setUsageError('Reconnect to load usage and limits.');
-          return;
-      }
-      if (usageRefreshAttemptRef.current === user.id) {
-          if (!isRefreshingUsage) {
-              setUsageError((current) => current || 'Usage and limits are still syncing. Retry shortly.');
-          }
-          return;
-      }
-      usageRefreshAttemptRef.current = user.id;
-      void refreshUsageSection();
-  }, [
-      isOnline,
-      isRefreshingUsage,
-      limitsUsage.loading,
-      refreshUsageSection,
-      usageHasMeaningfulData,
-      user?.id,
-  ]);
 
   const handlePaymentCheckout = async (
       planType: 'weekly' | 'monthly',
@@ -1458,95 +1387,6 @@ export default function SubscriptionPage() {
       if (!dateStr) return '';
       return new Date(dateStr).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
   };
-  const formatUsageMetric = (value: number) => (
-      new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(Math.max(0, value))
-  );
-
-  // --- Usage Meter ---
-  const LimitBar = ({ label, used, limit }: { label: string; used: number; limit: number | null }) => {
-    const parsedLimit = limit === null ? null : Number(limit);
-    const parsedUsed = Number(used);
-    const safeLimit = parsedLimit === null ? null : (Number.isFinite(parsedLimit) ? Math.max(0, parsedLimit) : 0);
-    const safeUsed = Number.isFinite(parsedUsed) ? Math.max(0, parsedUsed) : 0;
-    const percent = typeof safeLimit === 'number' && safeLimit > 0 ? Math.min(100, (safeUsed / safeLimit) * 100) : 0;
-    const isLimit = typeof safeLimit === 'number' && safeLimit > 0 ? safeUsed >= safeLimit : false;
-    return (
-        <div>
-            <div className="mb-1.5 flex flex-col gap-1 text-sm sm:flex-row sm:items-center sm:justify-between">
-                <span className="font-medium text-foreground">{label}</span>
-                <span className={cn("font-mono text-xs", isLimit ? "text-destructive font-bold" : "text-muted-foreground")}>
-                    {safeLimit === null
-                        ? `${formatUsageMetric(safeUsed)} / Unlimited`
-                        : `${formatUsageMetric(safeUsed)} / ${formatUsageMetric(safeLimit)}`}
-                </span>
-            </div>
-            <div className="h-2.5 bg-muted rounded-full overflow-hidden">
-                <div 
-                    className={cn("h-full transition-all duration-500", isLimit ? "bg-destructive" : "bg-primary")} 
-                    style={{ width: `${percent}%` }} 
-                />
-            </div>
-        </div>
-    );
-  };
-
-  const UsageMeter = () => {
-    if (limitsUsage.loading && !usageView.planCode) return null;
-    if (!usageView.planCode) return null;
-
-    return (
-        <div className="mx-auto mb-8 max-w-4xl rounded-3xl border border-border bg-card p-5 shadow-sm sm:p-6">
-            <div className="flex items-center gap-2 mb-4">
-                <ShieldCheck className="h-5 w-5 text-primary" />
-                <h2 className="text-lg font-bold text-foreground">Limits & Usage</h2>
-            </div>
-            <p className="mb-4 text-xs text-muted-foreground">
-              Plan: <span className="font-semibold text-foreground">{usageView.planCode.toUpperCase()}</span>
-              {usageView.resetSummary.length > 0 ? ` / ${usageView.resetSummary.join(' / ')}` : ''}
-            </p>
-            {usageView.hasData ? (
-              <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
-                  {usageView.rows.map((row) => (
-                    <div key={row.key} className="space-y-2">
-                      <LimitBar
-                        label={row.label}
-                        used={row.used}
-                        limit={row.limit}
-                      />
-                      {row.resetText ? <p className="text-[11px] text-muted-foreground">{row.resetText}</p> : null}
-                    </div>
-                  ))}
-              </div>
-            ) : (
-              <div className="rounded-2xl border border-dashed border-border bg-muted/20 p-4 text-sm text-muted-foreground">
-                <p>{usageError || 'Usage and limit data are still syncing for this account.'}</p>
-                <div className="mt-3 flex flex-wrap items-center gap-3">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void refreshUsageSection()}
-                    disabled={isRefreshingUsage || !isOnline}
-                  >
-                    {isRefreshingUsage ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                    {isRefreshingUsage ? 'Refreshing usage...' : 'Retry usage sync'}
-                  </Button>
-                  {!isOnline ? <span>Reconnect to fetch the latest saved usage.</span> : null}
-                </div>
-              </div>
-            )}
-            {usageView.isFreePlan && billingEnabled ? (
-              <p className="mt-4 text-xs text-muted-foreground">
-                Free users get full visibility + limit alerts. Upgrade to increase caps instantly.
-              </p>
-            ) : (
-              <p className="mt-4 text-xs text-muted-foreground">
-                Paid plans get informational usage tracking with higher limits.
-              </p>
-            )}
-        </div>
-    );
-  };
 
   // --- UI Components ---
 
@@ -1711,34 +1551,6 @@ export default function SubscriptionPage() {
       );
   }
 
-  if (!isBootLoading && !hasAuthoritativeSubscriptionState) {
-      return (
-          <div className="container max-w-2xl py-20 text-center space-y-6">
-              <div className="flex justify-center">
-                  <div className="h-20 w-20 bg-muted text-muted-foreground rounded-full flex items-center justify-center">
-                      <Clock className="h-10 w-10" />
-                  </div>
-              </div>
-              <h2 className="text-2xl font-bold">
-                  {isOnline
-                      ? (isDegraded ? 'Connection unstable while syncing subscription' : 'Syncing your subscription...')
-                      : 'Subscription snapshot unavailable offline'}
-              </h2>
-              <p className="text-muted-foreground">
-                  {isOnline
-                      ? (isDegraded
-                          ? 'Your last validated subscription snapshot is still shown while the app reconnects.'
-                          : 'We are still validating your current plan with the server.')
-                      : 'Reconnect once to refresh your subscription snapshot on this device.'}
-              </p>
-              <div className="flex justify-center gap-4">
-                  <Button onClick={() => void fetchBillingStatus()} disabled={!isOnline}>
-                      Retry sync
-                  </Button>
-              </div>
-          </div>
-      );
-  }
 
   const isAutoRenewActive = subscription?.status === 'active' && subscription?.cancel_at_period_end !== true;
   const canResumeAutoRenew = subscription?.cancel_at_period_end === true || subscription?.status === 'non_renewing';
@@ -1844,7 +1656,7 @@ export default function SubscriptionPage() {
   ) : null;
 
   const activeBillingSummary = (hasPaidProAccess || hasPremiumAccess) ? (
-      <div className="mb-8 max-w-4xl mx-auto space-y-8">
+       <div className="space-y-4">
           <div className="rounded-3xl border border-border bg-card p-6 shadow-sm sm:p-8">
               <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                   <div>
@@ -1860,19 +1672,7 @@ export default function SubscriptionPage() {
                   </div>
               </div>
 
-              <div className="mb-8 grid grid-cols-1 gap-6 md:grid-cols-2 md:gap-8">
-                  <div className="space-y-4">
-                      {(currentPaidPlanCatalog?.metadata?.feature_bullets?.length ? currentPaidPlanCatalog.metadata.feature_bullets : [
-                          'Premium model access',
-                          'High-priority processing',
-                          'Expanded study tools',
-                      ]).slice(0, 4).map((feature) => (
-                          <div key={feature} className="flex items-center gap-3">
-                              <CheckCircle2 className="h-5 w-5 text-primary" />
-                              <span className="font-medium">{feature}</span>
-                          </div>
-                      ))}
-                  </div>
+               <div className="grid gap-4">
                   <div className="rounded-2xl bg-muted/40 p-5 sm:p-6">
                       <div className="text-sm text-muted-foreground mb-1">
                           {subscription?.status === 'active' ? 'Renews on' : 'Expires on'}
@@ -1947,78 +1747,57 @@ export default function SubscriptionPage() {
               </div>
           </div>
 
-          <div className="rounded-3xl border border-border bg-card p-6 shadow-sm sm:p-8">
-              <div className="flex items-center gap-2 mb-6">
-                  <Clock className="h-5 w-5 text-muted-foreground" />
-                  <h2 className="text-xl font-bold text-foreground">Payment History</h2>
-              </div>
+       </div>
+   ) : null;
 
-              {payments.length > 0 ? (
-                  <>
-                      <div className="space-y-3 md:hidden">
-                          {payments.map((p) => (
-                              <div key={p.reference} className="rounded-2xl border border-border/70 bg-muted/20 p-4">
-                                  <div className="flex flex-col gap-3">
-                                      <div className="flex items-start justify-between gap-3">
-                                          <div className="min-w-0">
-                                              <p className="font-medium text-foreground">{formatDate(p.created_at)}</p>
-                                              <p className="capitalize text-sm text-muted-foreground">{p.plan} Plan</p>
-                                          </div>
-                                          <Badge variant={p.status === 'success' ? 'default' : 'secondary'} className={p.status === 'success' ? 'bg-green-100 text-green-700 hover:bg-green-100' : ''}>
-                                              {p.status}
-                                          </Badge>
-                                      </div>
-                                      <div className="grid grid-cols-1 gap-2 text-sm">
-                                          <div>
-                                              <span className="text-muted-foreground">Amount:</span>{' '}
-                                              <span className="font-medium text-foreground">NGN {p.amount_ngn.toLocaleString()}</span>
-                                          </div>
-                                          <div className="min-w-0">
-                                              <span className="text-muted-foreground">Reference:</span>{' '}
-                                              <span className="break-all font-mono text-xs text-muted-foreground">{p.reference}</span>
-                                          </div>
-                                      </div>
-                                  </div>
-                              </div>
-                          ))}
-                      </div>
-                      <div className="hidden md:block">
-                          <Table>
-                              <TableHeader>
-                                  <TableRow>
-                                      <TableHead>Date</TableHead>
-                                      <TableHead>Description</TableHead>
-                                      <TableHead>Amount</TableHead>
-                                      <TableHead>Status</TableHead>
-                                      <TableHead className="text-right">Reference</TableHead>
-                                  </TableRow>
-                              </TableHeader>
-                              <TableBody>
-                                  {payments.map((p) => (
-                                      <TableRow key={p.reference}>
-                                          <TableCell className="font-medium">{formatDate(p.created_at)}</TableCell>
-                                          <TableCell className="capitalize">{p.plan} Plan</TableCell>
-                                          <TableCell>NGN {p.amount_ngn.toLocaleString()}</TableCell>
-                                          <TableCell>
-                                              <Badge variant={p.status === 'success' ? 'default' : 'secondary'} className={p.status === 'success' ? 'bg-green-100 text-green-700 hover:bg-green-100' : ''}>
-                                                  {p.status}
-                                              </Badge>
-                                          </TableCell>
-                                          <TableCell className="text-right font-mono text-xs text-muted-foreground">{p.reference.substring(0, 8)}...</TableCell>
-                                      </TableRow>
-                                  ))}
-                              </TableBody>
-                          </Table>
-                      </div>
-                  </>
-              ) : (
-                  <div className="text-center py-8 text-muted-foreground bg-muted/30 rounded-xl">
-                      No payment history found.
-                  </div>
-              )}
-          </div>
-      </div>
-  ) : null;
+   const refreshPaymentHistory = async () => {
+       if (isRefreshingHistory || !isOnline) return;
+       setIsRefreshingHistory(true);
+       setHistoryRefreshFailed(false);
+       try {
+           const result = await fetchBillingStatus();
+           if (!Array.isArray(result?.payments)) setHistoryRefreshFailed(true);
+       } catch {
+           setHistoryRefreshFailed(true);
+       } finally {
+           setIsRefreshingHistory(false);
+       }
+   };
+
+   // Payment history belongs to the account, not its current subscription tier.
+   const paymentHistory = (
+       <section aria-labelledby="payment-history-heading" className="rounded-2xl border bg-card p-4 sm:p-6">
+           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+               <h2 id="payment-history-heading" className="text-lg font-semibold">Payment history</h2>
+               <Button variant="outline" size="sm" onClick={() => void refreshPaymentHistory()} disabled={!isOnline || isBootLoading || isRefreshingHistory}>{isRefreshingHistory ? 'Refreshing…' : 'Refresh'}</Button>
+           </div>
+           {historyRefreshFailed ? <p role="status" className="mb-3 text-sm text-muted-foreground">Could not refresh payment history. Try again.</p> : null}
+           {paymentHistoryLoaded && isUsingCachedData ? <p className="mb-3 text-xs text-muted-foreground">Showing saved payment history. Refresh when connected for the latest records.</p> : null}
+           {!paymentHistoryLoaded ? (
+               <p role="status" className="text-sm text-muted-foreground">
+                   {isBootLoading ? 'Loading payment history…' : 'Payment history is unavailable. Reconnect or refresh to try again.'}
+               </p>
+           ) : payments.length === 0 ? (
+               <p className="text-sm text-muted-foreground">No payment history found.</p>
+           ) : (
+               <div className="divide-y">
+                   {payments.map((p) => (
+                       <div key={p.reference} className="grid min-w-0 gap-2 py-4 sm:grid-cols-[1fr_auto]">
+                           <div className="min-w-0">
+                               <p className="font-medium capitalize">{p.plan === 'weekly' ? 'Pro Weekly' : p.plan === 'monthly' ? 'Pro Monthly' : String(p.plan || 'Subscription').replace(/_/g, ' ')}</p>
+                               <p className="text-sm text-muted-foreground">{formatDate(p.created_at)}</p>
+                               <p className="mt-1 break-all font-mono text-xs text-muted-foreground">{p.reference}</p>
+                           </div>
+                           <div className="flex flex-wrap items-center gap-2 sm:flex-col sm:items-end">
+                               <span className="font-medium tabular-nums">NGN {p.amount_ngn.toLocaleString()}</span>
+                               <Badge variant={p.status === 'success' ? 'default' : 'secondary'}>{p.status}</Badge>
+                           </div>
+                       </div>
+                   ))}
+               </div>
+           )}
+       </section>
+   );
 
   // Legacy checkout UI retained for existing billing infrastructure; the local-first offer is not purchasable yet.
   const showLegacyCheckout = false;
@@ -2189,61 +1968,49 @@ export default function SubscriptionPage() {
             </div>
         ) : null}
 
-        <div className="pointer-events-none absolute left-1/2 top-[-10rem] h-[24rem] w-[24rem] -translate-x-1/2 rounded-full bg-primary/10 blur-3xl" />
-
-        <section className="relative border-b border-border bg-background px-4 py-12 text-center">
-            <div className="mx-auto max-w-3xl space-y-4">
-                <Badge variant="outline" className="mb-2 rounded-full px-4 py-1.5">
-                    Upgrade your experience
-                </Badge>
-                <h1 className="text-3xl font-bold tracking-tight sm:text-4xl md:text-5xl">Simple, Transparent Pricing</h1>
-                <p className="text-muted-foreground text-lg max-w-xl mx-auto leading-relaxed">
-                    Manage your existing subscription. The new ad-free local-first offering is coming soon.
-                </p>
-
-                {/* Toggle Switch */}
-                {showLegacyCheckout && canAccessBilling && currentPlan.managedPlan !== 'premium' && (
-                    <div className="flex flex-wrap items-center justify-center gap-4 pt-6">
-                        <span className={cn("text-sm font-medium transition-colors", !isAutoRenew ? "text-foreground" : "text-muted-foreground") }>
-                            One-time Transfer (manual renew)
-                        </span>
-                        <Switch
-                            checked={isAutoRenew}
-                            onCheckedChange={setIsAutoRenew}
-                            disabled={isPromoUnlocked || !supportsSubscriptionCheckout}
-                            className="data-[state=checked]:bg-primary"
-                        />
-                        <span className={cn("text-sm font-medium transition-colors", isAutoRenew ? "text-foreground" : "text-muted-foreground") }>
-                            Auto-renew Subscription
-                        </span>
-                        {!supportsSubscriptionCheckout ? (
-                            <span className="w-full text-center text-xs text-muted-foreground">
-                                Auto-renew is unavailable on the current payment provider. One-time transfer checkout will be used.
-                            </span>
-                        ) : null}
-                    </div>
-                )}
-            </div>
-        </section>
-
-        {/* Pricing Cards Grid */}
-        <div className="container relative z-20 mx-auto max-w-6xl px-4 pt-10 sm:px-6">
-            {ownerPlanControls}
-            {activeBillingSummary}
+        <div className="mx-auto w-full max-w-5xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
+            <header>
+                <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Plan &amp; billing</h1>
+                <p className="mt-1 text-sm text-muted-foreground">View your plan and payment history.</p>
+                <p className="mt-3 text-sm font-medium">Current plan: {currentPlan.isAuthoritative ? currentPlan.currentPlanLabel : 'Syncing'}</p>
+            </header>
+            {!hasAuthoritativeSubscriptionState ? (
+                <div className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
+                    Subscription details are unavailable. <Button variant="outline" size="sm" onClick={() => void fetchBillingStatus()} disabled={!isOnline}>Retry sync</Button>
+                </div>
+            ) : null}
             {showLegacyCheckout ? pricingOptions : (
-                <section className="mx-auto max-w-3xl rounded-3xl border bg-card p-6 text-center sm:p-8">
-                    <h2 className="text-2xl font-semibold">AU Free and AU Pro</h2>
-                    <p className="mt-3 text-muted-foreground">Local study remains available. The planned Pro offering removes eligible advertisements and expands access to selected local tools. New purchases are not open yet.</p>
-                    <Button asChild variant="outline" className="mt-5"><Link href="/pricing">View launch plans</Link></Button>
+                <section aria-label="Subscription plans" className="grid gap-3 md:grid-cols-3">
+                    {([
+                        { key: 'free', title: 'Free', price: '₦0', period: '', description: 'Core local study tools.' },
+                        { key: 'pro_weekly', title: 'Pro Weekly', price: '₦' + (AU_LAUNCH_POLICY.pro.weeklyKobo / 100).toLocaleString('en-NG'), period: '/ week', description: 'Planned ad-free local study.' },
+                        { key: 'pro_monthly', title: 'Pro Monthly', price: '₦' + (AU_LAUNCH_POLICY.pro.monthlyKobo / 100).toLocaleString('en-NG'), period: '/ month', description: 'Planned ad-free local study.' },
+                    ] as const).map((plan) => {
+                        const active = currentPlan.isAuthoritative && currentPlan.activePlanKey === plan.key &&
+                            (plan.key === 'free' ? !currentPlan.hasPaidEntitlement && !currentPlan.hasPromoEntitlement : currentPlan.hasPaidEntitlement);
+                        return (
+                            <article key={plan.key} data-plan={plan.key} className={cn('flex flex-col gap-3 rounded-2xl border bg-card p-5', active && 'border-primary ring-1 ring-primary')}>
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <h2 className="font-semibold">{plan.title}</h2>
+                                    {active ? <Badge variant="outline">Current plan</Badge> : null}
+                                </div>
+                                <p className="text-2xl font-bold tabular-nums">{plan.price} <span className="text-sm font-normal text-muted-foreground">{plan.period}</span></p>
+                                <p className="text-sm text-muted-foreground">{plan.description}</p>
+                                {plan.key === 'free' ? <p className="mt-auto text-sm font-medium">Available</p> : <Button disabled className="mt-auto rounded-full" variant="outline">{active ? 'Current plan' : 'Coming soon'}</Button>}
+                            </article>
+                        );
+                    })}
                 </section>
             )}
-
-            <div className="mt-12 text-center">
-                 <div className="inline-flex max-w-full flex-wrap items-center justify-center gap-2 rounded-full border border-border bg-card/50 px-4 py-2 text-center text-xs text-muted-foreground shadow-sm">
-                    <Lock className="h-3 w-3" />
-                    <span>Secure payment processing. Encrypted and safe.</span>
-                 </div>
-            </div>
+            <p className="text-xs text-muted-foreground">Pro prices are proposed. New purchases are not open; existing subscription terms remain unchanged.</p>
+            {activeBillingSummary}
+            {paymentHistory}
+            {ownerPlanControls ? (
+                <details className="rounded-2xl border bg-card p-4">
+                    <summary className="cursor-pointer text-sm font-medium">Owner-only plan controls</summary>
+                    <div className="mt-4">{ownerPlanControls}</div>
+                </details>
+            ) : null}
         </div>
 
         <Dialog open={showBankTransfer} onOpenChange={setShowBankTransfer}>
