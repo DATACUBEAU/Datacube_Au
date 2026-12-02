@@ -518,7 +518,7 @@ export default function SettingsPage() {
             <CardHeader>
               <CardTitle className="font-headline">Subscription</CardTitle>
               <CardDescription>
-                Billing and plan management are handled on the dedicated pricing page.
+                Manage your plan, payment history and upcoming credit usage.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -533,32 +533,8 @@ export default function SettingsPage() {
                       {planStatusMeta}
                     </p>
                   </div>
-                  <div className="flex gap-2">
-                    <Button asChild variant="outline" size="sm">
-                      <Link href="/dashboard/settings/subscription">Manage</Link>
-                    </Button>
-                    {!hasPaidPro && !entitlements.promoActive ? (
-                      <Button asChild size="sm">
-                        <Link href="/pricing">Upgrade</Link>
-                      </Button>
-                    ) : null}
-                  </div>
-                </div>
-              </div>
-              <div className="rounded-xl border bg-card p-5">
-                <p className="text-sm text-muted-foreground">
-                  Use the standalone Subscription page for payment methods, plan upgrades, and billing history.
-                </p>
-                <div className="mt-4 flex flex-col gap-3 sm:flex-row">
-                  <Button asChild className="w-full sm:w-auto">
-                    <Link href="/dashboard/settings/subscription">
-                      Open Subscription Page
-                    </Link>
-                  </Button>
-                  <Button asChild variant="outline" className="w-full sm:w-auto">
-                    <Link href="/dashboard/settings/subscription">
-                      View Simple, Transparent Pricing
-                    </Link>
+                  <Button asChild variant="outline" size="sm">
+                    <Link href="/dashboard/settings/subscription">Plan &amp; billing</Link>
                   </Button>
                 </div>
               </div>
