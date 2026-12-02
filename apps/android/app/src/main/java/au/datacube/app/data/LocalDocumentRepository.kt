@@ -10,6 +10,8 @@ import java.util.UUID
 import java.security.MessageDigest
 import org.json.JSONObject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 
@@ -47,6 +49,7 @@ class LocalDocumentRepository(
                     val buffer = ByteArray(8192)
                     var total = 0L
                     while (true) {
+                        currentCoroutineContext().ensureActive()
                         val count = source.read(buffer)
                         if (count < 0) break
                         total += count

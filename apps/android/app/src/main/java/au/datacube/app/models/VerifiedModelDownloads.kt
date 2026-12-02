@@ -12,7 +12,8 @@ data class VerifiedModelArtifact(
     val sha256: String,
     val maximumBytes: Long,
     val displaySize: String,
-    val license: String
+    val license: String,
+    val directDownload: Boolean = true
 ) {
     init {
         require(modelId.matches(Regex("[a-z0-9][a-z0-9._-]{1,80}")))
@@ -52,7 +53,42 @@ object VerifiedModelDownloads {
         license = "Apache-2.0"
     )
 
-    fun isExperimental(modelId: String): Boolean = modelId == smolLm2.modelId
+    /** Publisher metadata refreshes explicitly targeting LiteRT-LM >= 0.18.
+     * Keep optional until AU physical-device tests pass. */
+    private val qwen25Medium = VerifiedModelArtifact(
+        modelId = "qwen2.5-1.5b",
+        fileName = "Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm",
+        url = "https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/5e6e7a58d03777898b31330a15d2e0a5a9107de3/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm",
+        sha256 = "c4a9b7289365ab80fe599b844b77ad253eb3c53fb0e5d963d699146a6f01255e",
+        maximumBytes = 1_650_000_000L,
+        displaySize = "1.60 GB",
+        license = "Apache-2.0"
+    )
+    // INT4 is substantially smaller than the 2.06 GB alternative.
+    private val qwen3Medium = VerifiedModelArtifact(
+        modelId = "qwen3-1.7b",
+        fileName = "Qwen3-1.7B_dynamic_wi4b32_afp32.litertlm",
+        url = "https://huggingface.co/litert-community/Qwen3-1.7B/resolve/87603f0ff3fe74b9b77ed0477edb773b4b596f32/Qwen3-1.7B_dynamic_wi4b32_afp32.litertlm",
+        sha256 = "2a72330b504a6596d53a2c00923c57173b10f1b83e6a541213ffec08d1fc5de8",
+        maximumBytes = 1_025_000_000L,
+        displaySize = "977 MB",
+        license = "Apache-2.0"
+    )
+
+    /** Official Qwen2 (not Qwen2.5) public INT8 export, independently selectable.
+     * Runtime and memory behavior require physical-device testing. */
+    private val qwen2Small = VerifiedModelArtifact(
+        modelId = "qwen2-0.5b-litert",
+        fileName = "Qwen2_0.5B_Instruct.litertlm",
+        url = "https://huggingface.co/litert-community/Qwen2-0.5B-Instruct/resolve/0e209e163e1bc302c19d0fb67101e6ca2cdd1fcb/Qwen2_0.5B_Instruct.litertlm",
+        sha256 = "0f01cc004b8eb62b92ba6be85ed05a248ba0d2f78af94c4949b313eccfb4c157",
+        maximumBytes = 700_000_000L,
+        displaySize = "647 MB",
+        license = "Apache-2.0"
+    )
+
+    fun isExperimental(modelId: String): Boolean =
+        modelId in setOf(smolLm2.modelId, qwen25Medium.modelId, qwen3Medium.modelId, qwen2Small.modelId)
 
     /**
      * Public Apache-2.0 EmbeddingGemma 2 text model, official LiteRT community export.
@@ -111,7 +147,10 @@ object VerifiedModelDownloads {
     fun find(modelId: String): VerifiedModelArtifact? =
         when (modelId) {
             qwen3Small.modelId -> qwen3Small
+            qwen2Small.modelId -> qwen2Small
             smolLm2.modelId -> smolLm2
+            qwen25Medium.modelId -> qwen25Medium
+            qwen3Medium.modelId -> qwen3Medium
             embeddingGemma2.modelId -> embeddingGemma2
             gemma4E2B.modelId -> gemma4E2B
             gemma4E4B.modelId -> gemma4E4B

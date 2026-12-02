@@ -4,6 +4,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AuAnswerPlanTest {
+    @Test fun qwen17DoesNotDefaultToUnboundedThinking() {
+        for (effort in AuEffort.entries) {
+            assertEquals(0, AuAnswerPlan.build("Explain gravity", effort, "qwen3-1.7b", false, false, false).thinkingTokens)
+        }
+    }
+
     private fun plan(q: String?, effort: AuEffort = AuEffort.BALANCED, visual: Boolean = false,
         multimodal: Boolean = false, model: String = "gemma-4-e2b") =
         AuAnswerPlan.build(q, effort, model, false, visual, multimodal)

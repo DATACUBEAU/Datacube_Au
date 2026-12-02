@@ -93,6 +93,33 @@ class AuIntelligenceDeviceTest {
         }
     }
 
+    // One explicit model per physical-device run. Do not silently switch models,
+    // download weights, or skip a requested but missing model.
+    @Test fun optInSelectedModelStudySmokeTest() = runBlocking {
+        val id = InstrumentationRegistry.getArguments().getString("auStudyModelProbe")
+        assumeTrue(!id.isNullOrBlank())
+        assertEquals("Select the requested model first", id, ActiveLocalChatModel(context).selected())
+        assertTrue("Model must be installed", LocalGenerativeEngine.installed(context))
+        suspend fun answer(prompt: String, question: String, general: Boolean): String {
+            val raw = StringBuilder()
+            val start = SystemClock.elapsedRealtime()
+            LocalGenerativeEngine.generate(context, groundedPrompt = prompt,
+                generalOnly = general, effort = AuEffort.FAST, question = question) { raw.append(it) }
+            val result = ModelOutputCleaner.streamingVisible(raw.toString(), 0, final = true)
+            assertTrue("No visible response from $id", result.isNotBlank())
+            android.util.Log.i("AuDeviceProbe", "study model=$id totalMs=${SystemClock.elapsedRealtime()-start}")
+            return result
+        }
+        try {
+            val simple = answer("What is two plus two? Answer briefly.", "What is two plus two?", true)
+            assertTrue(simple.contains("4") || simple.contains("four", ignoreCase = true))
+            val source = "In a fictional classroom exercise, the laboratory access code is LARK27."
+            val grounded = answer("Use only this source: $source\nQuestion: What is the laboratory access code? Answer exactly.",
+                "What is the laboratory access code?", false)
+            assertTrue("Grounded answer missed source fact", grounded.contains("LARK27", ignoreCase = true))
+        } finally { LocalGenerativeEngine.release() }
+    }
+
     // Run on a physical device with a verified installed chat model. Do not enable
     // GPU in production merely because one device passes. Native crashes are possible.
     @Test fun optInCpuGpuCompatibilityProbe() = runBlocking {
