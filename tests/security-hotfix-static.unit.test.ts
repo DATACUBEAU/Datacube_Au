@@ -256,3 +256,11 @@ test('Conex challenge requires both stages and keeps device reports optional', (
   assert.match(device, /auth\.source !== 'header'/);
   assert.match(device, /device_info: null/);
 });
+
+// A green check without an actual scan cannot qualify trusted release changes.
+test('trusted Strix runs fail when the scan credential is absent', () => {
+  const workflow = readRepoFile('.github', 'workflows', 'strix-security-scan.yml');
+  assert.match(workflow, /IS_FORK_PR:/);
+  assert.match(workflow, /same-repository pull requests and manual runs; refusing a false-green security result/);
+  assert.doesNotMatch(workflow, /Pull-request scan is non-blocking while Strix is unconfigured/);
+});
