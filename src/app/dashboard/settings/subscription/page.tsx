@@ -8,7 +8,6 @@ import { Badge } from '@/components/ui/badge';
 import { CheckCircle2, Loader2, AlertTriangle, ShieldCheck, Check, Clock, Banknote } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { useSupabaseUser } from '@/hooks/use-supabase-auth';
-import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import {
@@ -286,6 +285,8 @@ function SubscriptionPageContent({ auth }: { auth: ReturnType<typeof useSupabase
   const [subscription, setSubscription] = useState<any>(initialSnapshotSeed.subscription);
   const [payments, setPayments] = useState<any[]>([]);
   const [paymentHistoryLoaded, setPaymentHistoryLoaded] = useState(false);
+  const [isRefreshingHistory, setIsRefreshingHistory] = useState(false);
+  const [historyRefreshFailed, setHistoryRefreshFailed] = useState(false);
   
   // Toggle: true = Auto-renew (Card), false = Manual (Bank Transfer)
   const [isAutoRenew, setIsAutoRenew] = useState(true);
@@ -393,7 +394,7 @@ function SubscriptionPageContent({ auth }: { auth: ReturnType<typeof useSupabase
     [planCatalog],
   );
   const freePlanCatalog = catalogByPlan.free || null;
-  const premiumPlanCatalog = catalogByPlan.premium || null;
+  const proPlanCatalog = catalogByPlan.pro || null;
   const freeExpirationDays = Number(freePlanCatalog?.metadata?.expiration_days || FREE_PLAN_EXPIRATION_DAYS);
   const catalogProExpirationDays = Number(proPlanCatalog?.metadata?.expiration_days || 0);
   const proExpirationDays = Number.isFinite(catalogProExpirationDays)
@@ -1748,13 +1749,29 @@ function SubscriptionPageContent({ auth }: { auth: ReturnType<typeof useSupabase
        </div>
    ) : null;
 
+   const refreshPaymentHistory = async () => {
+       if (isRefreshingHistory || !isOnline) return;
+       setIsRefreshingHistory(true);
+       setHistoryRefreshFailed(false);
+       try {
+           const result = await fetchBillingStatus();
+           if (!Array.isArray(result?.payments)) setHistoryRefreshFailed(true);
+       } catch {
+           setHistoryRefreshFailed(true);
+       } finally {
+           setIsRefreshingHistory(false);
+       }
+   };
+
    // Payment history belongs to the account, not its current subscription tier.
    const paymentHistory = (
        <section aria-labelledby="payment-history-heading" className="rounded-2xl border bg-card p-4 sm:p-6">
            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                <h2 id="payment-history-heading" className="text-lg font-semibold">Payment history</h2>
-               <Button variant="outline" size="sm" onClick={() => void fetchBillingStatus()} disabled={!isOnline || isBootLoading}>Refresh</Button>
+               <Button variant="outline" size="sm" onClick={() => void refreshPaymentHistory()} disabled={!isOnline || isBootLoading || isRefreshingHistory}>{isRefreshingHistory ? 'Refreshing…' : 'Refresh'}</Button>
            </div>
+           {historyRefreshFailed ? <p role="status" className="mb-3 text-sm text-muted-foreground">Could not refresh payment history. Try again.</p> : null}
+           {paymentHistoryLoaded && isUsingCachedData ? <p className="mb-3 text-xs text-muted-foreground">Showing saved payment history. Refresh when connected for the latest records.</p> : null}
            {!paymentHistoryLoaded ? (
                <p role="status" className="text-sm text-muted-foreground">
                    {isBootLoading ? 'Loading payment history…' : 'Payment history is unavailable. Reconnect or refresh to try again.'}
@@ -1950,7 +1967,7 @@ function SubscriptionPageContent({ auth }: { auth: ReturnType<typeof useSupabase
             </div>
         ) : null}
 
-        <main className="mx-auto w-full max-w-5xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
+        <div className="mx-auto w-full max-w-5xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
             <header>
                 <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Plan &amp; billing</h1>
                 <p className="mt-1 text-sm text-muted-foreground">View your plan and payment history.</p>
@@ -1993,7 +2010,7 @@ function SubscriptionPageContent({ auth }: { auth: ReturnType<typeof useSupabase
                     <div className="mt-4">{ownerPlanControls}</div>
                 </details>
             ) : null}
-        </main>
+        </div>
 
         <Dialog open={showBankTransfer} onOpenChange={setShowBankTransfer}>
             <DialogContent className="sm:max-w-[430px]">
