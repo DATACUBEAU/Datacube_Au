@@ -256,3 +256,29 @@ test('Conex challenge requires both stages and keeps device reports optional', (
   assert.match(device, /auth\.source !== 'header'/);
   assert.match(device, /device_info: null/);
 });
+
+// Optional external AI audits must not block ordinary credential-free CI or pretend to run.
+test('optional Strix is manual only; ordinary security checks remain independent', () => {
+  const workflow = readRepoFile('.github', 'workflows', 'strix-security-scan.yml');
+  assert.match(workflow, /on:\s*\n\s*workflow_dispatch:/);
+  assert.doesNotMatch(workflow, /^\s*pull_request:/m);
+  assert.match(workflow, /A manually requested scan must not report success without executing/);
+  const missing = workflow.match(/if \[ -z "\$\{LLM_API_KEY:-\}" \]; then[\s\S]+?echo "configured=true"/)?.[0] || '';
+  assert.match(missing, /exit 1/);
+  const critical = readRepoFile('.github', 'workflows', 'critical-saas-gates.yml');
+  assert.match(critical, /Static secret, logging, and cleanup security tests/);
+  assert.match(critical, /Protected API security tests/);
+  const native = readRepoFile('.github', 'workflows', 'android-native.yml');
+  assert.match(native, /Verify unsigned native release APK metadata/);
+  assert.match(native, /Record unsigned APK review evidence/);
+});
+
+test('middleware authorization failures log only bounded codes and correlation identifiers', () => {
+  const middleware = readRepoFile('src', 'middleware.ts');
+  const block = middleware.slice(middleware.indexOf("const requestId = createSafeRequestId();", middleware.indexOf("return applyProtectedHeaders(NextResponse.next());\n  } catch (error: any)")), middleware.indexOf("const decision = evaluateAccess(", middleware.indexOf("Failed to evaluate protected access")));
+  assert.ok(block.includes('requestId'));
+  assert.ok(block.includes('{1,40}'));
+  assert.ok(block.includes('routeId: rule.id'));
+  assert.ok(!block.includes('error?.message'));
+  assert.ok(!block.includes('pathname,'));
+});

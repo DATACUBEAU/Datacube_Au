@@ -60,3 +60,6 @@ apps/android/build/
 apps/android/**/*.jks
 apps/android/**/*.keystore
 apps/android/.idea/
+
+# Local process IDs
+*.pid

@@ -1,14 +1,9 @@
 name: Strix Security Scan
 
+# Optional source assessment only. The independent Critical SaaS Gates,
+# migration checks and Android release preflight remain in force.
 on:
   workflow_dispatch:
-  pull_request:
-    branches:
-      - main
-    types:
-      - opened
-      - synchronize
-      - reopened
 
 permissions:
   contents: read
@@ -34,7 +29,6 @@ jobs:
         env:
           STRIX_LLM: ${{ secrets.STRIX_LLM }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
-          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
           if [ -z "${LLM_API_KEY:-}" ]; then
@@ -47,13 +41,8 @@ jobs:
               echo "No Strix vulnerability result exists for this run. Configure \`LLM_API_KEY\` (and optionally \`STRIX_LLM\`) to enable the scan."
             } >> "$GITHUB_STEP_SUMMARY"
 
-            if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
-              echo "A manually requested Strix scan must not report success without running."
-              exit 1
-            fi
-
-            echo "Pull-request scan is non-blocking while Strix is unconfigured; the job summary records that no assessment occurred."
-            exit 0
+            echo "A manually requested scan must not report success without executing."
+            exit 1
           fi
 
           echo "configured=true" >> "$GITHUB_OUTPUT"
