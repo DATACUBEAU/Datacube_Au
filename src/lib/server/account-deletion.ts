@@ -29,6 +29,8 @@ const USER_DATA: ReadonlyArray<readonly [string, string]> = [
   ['au_sessions', 'owner_id'],
   // au_documents is an intentionally inaccessible, empty compatibility shell.
   // Do not grant service_role access or revive the retired cloud document pipeline.
+  // Legacy feedback exists in production even though clean migration replay omits it.
+  // The disposable integration fixture models that schema; production must fail closed.
   ['au_feedback', 'user_id'],
   ['au_user_feedback', 'user_id'],
   ['au_activity_log', 'user_id'],

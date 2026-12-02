@@ -51,6 +51,19 @@ try {
   }
   const retired = await admin.from('au_documents').select('id').limit(1);
   assert.equal(retired.error?.code, '42501', 'Retired document shell must remain inaccessible');
+  // Wait only for the disposable PostgREST schema reload, then require all legacy
+  // fields to be accessible. Do not ignore permission or ownership errors.
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const result = await admin.from('au_feedback').select('user_id').limit(1);
+    if (!result.error) break;
+    if (result.error.code !== 'PGRST205' || attempt === 19) check(result, 'legacy schema reload');
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+  for (const id of [a.id, b.id]) {
+    check(await admin.from('au_feedback').insert({user_id:id, section:'local-test', rating:'positive', comment:'fixture'}), 'seed legacy feedback');
+    check(await admin.from('au_debug_logs').insert({user_id:id, source:'local-test', message:'fixture'}), 'seed legacy debug');
+    check(await admin.from('au_rate_limits').insert({key:'deletion-fixture-'+id, owner_id:id, endpoint:'fixture', window_start:new Date().toISOString(), window_seconds:60, expires_at:new Date(Date.now()+60000).toISOString()}), 'seed legacy rate limit');
+  }
   console.log('Account deletion fixture: invoking guarded deletion');
   await deleteOwnAccount(admin, a.id, a.session.access_token);
   console.log('Account deletion fixture: verifying isolation');
@@ -72,10 +85,19 @@ try {
   for (const name of files.filter(name => name.includes(b.id))) {
     assert.equal(await check(await storage.download(name), 'other storage file').text(), 'local fixture only');
   }
+  for (const [table,column] of [['au_feedback','user_id'],['au_debug_logs','user_id'],['au_rate_limits','owner_id']]) {
+    assert.equal(check(await admin.from(table).select(column).eq(column,a.id), 'deleted '+table).length,0);
+    assert.equal(check(await admin.from(table).select(column).eq(column,b.id), 'retained '+table).length,1);
+  }
   console.log('PASS account deletion, auth refresh revocation, both storage layouts and other-account isolation');
 } finally {
   // Local fixture only. Never delete any unrelated records or storage paths.
   if (files.length) await admin.storage.from(bucketName).remove(files);
-  for (const id of accounts) await admin.auth.admin.deleteUser(id);
+  for (const id of accounts) {
+    await admin.from('au_feedback').delete().eq('user_id',id);
+    await admin.from('au_debug_logs').delete().eq('user_id',id);
+    await admin.from('au_rate_limits').delete().eq('owner_id',id);
+    await admin.auth.admin.deleteUser(id);
+  }
   if (createdBucket) await admin.storage.deleteBucket(bucketName);
 }

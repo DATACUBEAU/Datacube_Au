@@ -134,6 +134,9 @@ jobs:
           export DATACUBE_TEST_SUPABASE_SERVICE_KEY=$(jq -er '.SERVICE_ROLE_KEY // .SECRET_KEY' <<< "$config")
           pnpm exec tsc --skipLibCheck --module commonjs --target es2020 --moduleResolution node --esModuleInterop --outDir .tmp-account-deletion src/lib/server/account-deletion.ts
           printf '{"type":"commonjs"}' > .tmp-account-deletion/package.json
+          # Reproduce the production-only legacy ownership schema on the disposable DB.
+          # The clean migration replay and lint above remain untouched.
+          psql -X -v ON_ERROR_STOP=1 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' -f supabase/tests/account_deletion_legacy_fixture.sql
           node tests/account-deletion.local.integration.mjs
 
       - name: Stop local Supabase resources
