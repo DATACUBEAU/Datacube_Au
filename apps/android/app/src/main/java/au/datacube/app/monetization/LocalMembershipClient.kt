@@ -1,0 +1,62 @@
+package au.datacube.app.monetization
+
+import au.datacube.app.BuildConfig
+import au.datacube.app.auth.SupabaseClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.URI
+import java.time.Instant
+import javax.net.ssl.HttpsURLConnection
+
+/** Online, display-only. Never use this response as an offline feature grant. */
+internal data class LocalMembershipStatus(val plan: String, val endsAt: String?, val checkedAt: String)
+internal object LocalMembershipClient {
+    internal fun parse(raw: String, account: String): LocalMembershipStatus {
+        require(raw.length <= 16_384)
+        val json = JSONObject(raw)
+        require(json.getString("userId") == account)
+        val plan = json.getString("plan")
+        require(plan in setOf("free", "pro", "promo_pro", "premium", "admin"))
+        for (flag in listOf("checkoutEnabled", "adsEnabled", "rewardsEnabled", "cloudEnabled")) require(json.get(flag) == false)
+        require(json.has("entitlementEndsAt"))
+        val ends = if (json.isNull("entitlementEndsAt")) null else json.getString("entitlementEndsAt")
+        ends?.let { Instant.parse(it) }
+        val checked = json.getString("checkedAt")
+        Instant.parse(checked)
+        return LocalMembershipStatus(plan, ends, checked)
+    }
+
+    suspend fun fetch(account: String): LocalMembershipStatus = withContext(Dispatchers.IO) {
+        val session = SupabaseClient.auth.currentSessionOrNull() ?: error("Sign in online")
+        require(session.user?.id == account && session.accessToken.isNotBlank())
+        val base = URI(BuildConfig.AUTH_WEBSITE_URL)
+        require(base.scheme == "https" && base.host != null && base.userInfo == null &&
+            base.rawPath in listOf("", "/") && base.rawQuery == null && base.rawFragment == null)
+        val connection = base.resolve("/api/entitlements/local-membership").toURL().openConnection() as HttpsURLConnection
+        try {
+            connection.instanceFollowRedirects = false
+            connection.useCaches = false
+            connection.requestMethod = "GET"
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 10_000
+            connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("Authorization", "Bearer " + session.accessToken)
+            check(connection.responseCode == 200)
+            val raw = connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                val result = StringBuilder()
+                val block = CharArray(1024)
+                while (true) {
+                    val count = reader.read(block)
+                    if (count < 0) break
+                    require(result.length + count <= 16_384)
+                    result.append(block, 0, count)
+                }
+                result.toString()
+            }
+            val status = parse(raw, account)
+            require(SupabaseClient.auth.currentSessionOrNull()?.user?.id == account)
+            status
+        } finally { connection.disconnect() }
+    }
+}

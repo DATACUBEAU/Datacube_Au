@@ -19,8 +19,10 @@ concurrency:
 
 jobs:
   publish:
+    # Public release is held pending review of reported Play Protect warning.
+    # Continue normal CI/emulator and unsigned release preflight independently.
     if: >-
-      github.repository == 'DATACUBEAU/Datacube_Au' &&
+      false && github.repository == 'DATACUBEAU/Datacube_Au' &&
       (
         (github.event_name == 'workflow_run' &&
          github.event.workflow_run.event == 'push' &&
