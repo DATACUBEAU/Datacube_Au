@@ -77,6 +77,7 @@ fun DocumentWorkspaceScreen(
     var newChatToken by remember(document.id) { mutableIntStateOf(0) }
     var chatHistoryOpen by remember(document.id) { mutableStateOf(false) }
     var showDetails by remember(document.id) { mutableStateOf(false) }
+    var geographyOpen by remember(accountId, document.id) { mutableStateOf(false) }
     var schedulesOpen by remember(document.id) { mutableStateOf(false) }
     var scheduleTitle by remember(document.id) { mutableStateOf("Review " + document.name) }
     val context=LocalContext.current
@@ -107,6 +108,7 @@ fun DocumentWorkspaceScreen(
     )
     fun navigateBack() {
         when {
+            geographyOpen -> geographyOpen = false
             guideTools -> guideTools = false
             menuExpanded -> menuExpanded = false
             immersive -> immersive = false
@@ -124,6 +126,9 @@ fun DocumentWorkspaceScreen(
     }
 
 
+    if (geographyOpen) {
+        au.datacube.app.ui.common.AuGeographyDialog { geographyOpen = false }
+    }
     if (showDetails) {
         DataCubeDialog(
             onDismissRequest = { showDetails = false },
@@ -226,6 +231,11 @@ fun DocumentWorkspaceScreen(
                         )
                     }
                     HorizontalDivider()
+                    DropdownMenuItem(
+                        text = { Text("Explore geography") },
+                        leadingIcon = { Icon(Icons.Outlined.Info, null) },
+                        onClick = { menuExpanded = false; geographyOpen = true }
+                    )
                     DropdownMenuItem(
                         text={Text("Guide to document tools")},
                         leadingIcon={Icon(Icons.Outlined.Info,null)},
