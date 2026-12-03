@@ -25,7 +25,7 @@ internal enum class NativeAdAvailability {
 internal object NativeAdGate {
     fun availability(config: NativeAdConfiguration, placement: NativeAdPlacement,
         eligibility: NativeAdEligibility): NativeAdAvailability {
-        if (config.mode == AdServingMode.DISABLED || config.provider == null)
+        if (config.mode == AdServingMode.DISABLED || config.provider == null || config.provider != config.channel.provider)
             return NativeAdAvailability.DISABLED
         if (!NativeAdPolicy.allows(placement, eligibility))
             return NativeAdAvailability.NOT_ELIGIBLE

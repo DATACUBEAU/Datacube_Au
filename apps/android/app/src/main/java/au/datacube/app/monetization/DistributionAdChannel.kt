@@ -8,6 +8,11 @@ enum class DistributionAdChannel(val provider: String?) {
     OPPO("admob");
 
     val usesDirectUpdater: Boolean get() = this == WEBSITE
+    val updateLabel: String get() = when (this) {
+        WEBSITE -> "Official website updates"
+        OPPO -> "OPPO App Market updates"
+        DEVELOPMENT -> "Development build · no public updater"
+    }
 
     companion object {
         fun fromBuildChannel(value: String): DistributionAdChannel = when (value) {
