@@ -46,7 +46,22 @@ class NativeAdRouterTest {
         val store = DistributionInstallInfo(DistributionAdChannel.OPPO, null)
         assertEquals("startio", website.channel.provider)
         assertEquals("admob", store.channel.provider)
-        assertTrue(website.installerLabel.contains("example.store"))
-        assertTrue(store.installerLabel.contains("unavailable"))
+        assertEquals(ReportedInstallSource.OTHER, website.reportedSource)
+        assertEquals(ReportedInstallSource.UNKNOWN, store.reportedSource)
+    }
+
+    @Test fun storeAttributionNeverOverridesBuildChannelOrInventsWebsiteOrigin() {
+        for (pkg in listOf("com.heytap.market", "com.oppo.market")) {
+            val info = DistributionInstallInfo(DistributionAdChannel.WEBSITE, pkg)
+            assertEquals(ReportedInstallSource.OPPO, info.reportedSource)
+            assertEquals("startio", info.channel.provider)
+        }
+        val uptodown = DistributionInstallInfo(DistributionAdChannel.WEBSITE, "com.uptodown")
+        assertEquals(ReportedInstallSource.UPTODOWN, uptodown.reportedSource)
+        assertEquals("startio", uptodown.channel.provider)
+        assertEquals(ReportedInstallSource.OTHER, ReportedInstallSource.fromInstaller("com.android.chrome"))
+        assertEquals(ReportedInstallSource.OTHER, ReportedInstallSource.fromInstaller("com.uptodown.fake"))
+        assertEquals(ReportedInstallSource.UNKNOWN, ReportedInstallSource.fromInstaller(null))
+        assertEquals("admob", DistributionInstallInfo(DistributionAdChannel.OPPO, "com.uptodown").channel.provider)
     }
 }

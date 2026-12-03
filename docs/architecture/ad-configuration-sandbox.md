@@ -21,3 +21,7 @@ The Android JVM unit-test classpath pins Google Mobile Ads 25.5.0 and Start.io 5
 ## SDK outage isolation
 
 The first provider dependency build failed with Maven Central HTTP 429 (run 47115520317), before Kotlin compilation. SDK compile contracts now live in an opt-in test source set and use an independent manually triggered job. Normal CI still executes the synthetic routing and eligibility tests and checks that no ad SDK enters runtime. Neither package distribution nor ordinary regression tests depend on ad-network SDK availability. The SDK compatibility job must actually succeed before any claim of API compatibility. No live advertising is enabled.
+
+## Three distribution sources
+
+Website and Uptodown use the same declared direct edition; OPPO uses the store edition. Local Settings shows a bounded installer category (OPPO, Uptodown, other, unknown) rather than raw installer package names. Exact package matches are best-effort diagnostics only, not security or ad authorization. Browser downloads cannot prove the originating website. Store consoles and server-side download events must be separate from install attribution and active-use counts. No upload of installer data or persistent identifier has been implemented. Provider and updater routing still use the compiled channel; validate real-device store behavior and store updater rules before publication.
