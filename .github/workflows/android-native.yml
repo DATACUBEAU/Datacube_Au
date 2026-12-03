@@ -22,6 +22,10 @@ on:
         description: Use the persistent personal debug signer
         type: boolean
         default: false
+      provider_contracts:
+        description: Compile isolated advertising SDK contracts (no live ads)
+        type: boolean
+        default: false
       startup_benchmark:
         description: Compare startup against the PR 47 Android baseline
         type: boolean
@@ -337,6 +341,28 @@ jobs:
             apps/android/app/build/outputs/androidTest-results/connected/**
           if-no-files-found: ignore
           retention-days: 7
+
+  provider-contracts:
+    if: github.event_name == 'workflow_dispatch' && inputs.provider_contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: wrapper
+      - name: Write non-secret compile fixtures
+        run: |
+          printf 'sdk.dir=%s\nSUPABASE_URL=https://ci-build.invalid\nSUPABASE_ANON_KEY=ci-compile-fixture\n' "$ANDROID_HOME" > local.properties
+      - name: Compile provider API contracts without initializing providers
+        run: bash ./gradlew :app:compileDebugUnitTestKotlin -PdatacubeProviderContracts=true --no-daemon
 
   startup-benchmark:
     if: github.event_name == 'workflow_dispatch' && inputs.startup_benchmark

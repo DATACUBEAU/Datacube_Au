@@ -17,3 +17,7 @@ The local Settings diagnostic shows the compiled update channel and Android-repo
 ## Isolated provider SDK integration (December 3)
 
 The Android JVM unit-test classpath pins Google Mobile Ads 25.5.0 and Start.io 5.3.1. Typed compile contracts reference their native ad APIs. The routing tests use local fake adapters, synthetic eligibility and no real user information. No SDK initialization, account credential, advertising identifier, network ad request, impression or reward is executed. CI checks debug and release runtime dependency trees to ensure neither SDK enters an application APK. Provider documentation: https://developers.google.com/admob/android/rel-notes and https://support.start.io/hc/en-us/articles/360014774799-Integration-via-Maven . Actual SDK runtime integration and store approval remain unverified. Do not treat compile success as consent, publisher approval, live ad delivery or revenue.
+
+## SDK outage isolation
+
+The first provider dependency build failed with Maven Central HTTP 429 (run 47115520317), before Kotlin compilation. SDK compile contracts now live in an opt-in test source set and use an independent manually triggered job. Normal CI still executes the synthetic routing and eligibility tests and checks that no ad SDK enters runtime. Neither package distribution nor ordinary regression tests depend on ad-network SDK availability. The SDK compatibility job must actually succeed before any claim of API compatibility. No live advertising is enabled.
