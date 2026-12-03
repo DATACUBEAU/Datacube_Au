@@ -8,6 +8,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.work.*
 import au.datacube.app.R
+import au.datacube.app.monetization.DistributionAdChannel
 import au.datacube.app.notifications.LocalNotificationService
 import au.datacube.app.notifications.TaskDestination
 import java.io.IOException
@@ -27,11 +28,13 @@ internal class AndroidUpdateDownloads(context: Context) {
     private val prefs = app.getSharedPreferences("datacube_updates", Context.MODE_PRIVATE)
     fun observe() = work.getWorkInfosForUniqueWorkFlow(WORK_NAME)
     fun selected(): AndroidUpdateRelease? = runCatching {
+        if (!DistributionAdChannel.current().usesDirectUpdater) return null
         AndroidUpdateManager.parseManifest(JSONObject(prefs.getString("requested_release", null) ?: return null))
             .takeIf { it.versionCode > AndroidUpdateManager.installedVersion() }
     }.getOrNull()
 
     suspend fun start(release: AndroidUpdateRelease) = withContext(Dispatchers.IO + NonCancellable) {
+        check(DistributionAdChannel.current().usesDirectUpdater) { "Updates are managed by your distribution channel." }
         enqueueLock.withLock {
             val json = encode(release)
             val verified = AndroidUpdateManager.parseManifest(JSONObject(json))
@@ -85,6 +88,7 @@ class AndroidUpdateDownloadWorker(context: Context, params: WorkerParameters) : 
     }
 
     override suspend fun doWork(): Result {
+        if (!DistributionAdChannel.current().usesDirectUpdater) return Result.success()
         val release = try {
             AndroidUpdateManager.parseManifest(JSONObject(inputData.getString(AndroidUpdateDownloads.KEY_RELEASE).orEmpty()))
         } catch (_: Exception) { return Result.failure() }

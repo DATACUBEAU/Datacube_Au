@@ -3,6 +3,7 @@ import { requireUserFromRequest } from '@/app/api/proxy/_supabase-auth';
 import { createSupabaseAdminClient } from '@/lib/server/supabase-admin';
 import { getEffectiveEntitlementsSnapshot } from '@/lib/server/effective-entitlements';
 import { AU_LAUNCH_POLICY } from '@/lib/billing/local-launch-policy';
+import { resolveDistributionPolicy } from '@/lib/billing/distribution-policy';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -26,6 +27,7 @@ export async function GET(req: NextRequest) {
       adsEnabled: AU_LAUNCH_POLICY.adsEnabled,
       rewardsEnabled: AU_LAUNCH_POLICY.rewardsEnabled,
       cloudEnabled: AU_LAUNCH_POLICY.cloudEnabled,
+      distribution: resolveDistributionPolicy(req.nextUrl.searchParams.getAll('channel')),
     }, { headers });
   } catch {
     return NextResponse.json({ error: 'membership_unavailable' }, { status: 503, headers });

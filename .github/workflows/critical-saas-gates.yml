@@ -53,6 +53,11 @@ jobs:
           node -e "require('node:fs').writeFileSync('.tmp-tests/package.json', '{\"type\":\"commonjs\"}')"
           node .tmp-tests/security-hotfix-static.unit.test.js
 
+      - name: Distribution configuration contract tests
+        run: |
+          pnpm exec tsc --skipLibCheck --module commonjs --target es2020 --moduleResolution node --esModuleInterop --outDir .tmp-tests tests/distribution-policy.unit.test.ts src/lib/billing/distribution-policy.ts src/lib/billing/local-launch-policy.ts
+          node .tmp-tests/tests/distribution-policy.unit.test.js
+
       - name: Verified reward service tests
         run: |
           pnpm exec tsc --skipLibCheck --module commonjs --target es2020 --moduleResolution node --esModuleInterop --outDir .tmp-tests tests/reward-verification.unit.test.ts tests/offline-reward-lease.unit.test.ts

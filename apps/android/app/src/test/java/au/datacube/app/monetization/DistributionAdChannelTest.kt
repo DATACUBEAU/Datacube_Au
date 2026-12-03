@@ -11,5 +11,8 @@ class DistributionAdChannelTest {
         assertNull(DistributionAdChannel.fromBuildChannel("unknown").provider)
         assertTrue(DistributionAdChannel.WEBSITE.usesDirectUpdater)
         assertFalse(DistributionAdChannel.OPPO.usesDirectUpdater)
+        assertFalse(DistributionAdChannel.DEVELOPMENT.usesDirectUpdater)
+        assertEquals("OPPO App Market updates", DistributionAdChannel.OPPO.updateLabel)
+        assertEquals("Official website updates", DistributionAdChannel.WEBSITE.updateLabel)
     }
 }

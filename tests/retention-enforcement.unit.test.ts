@@ -66,7 +66,8 @@ async function main() {
     assert.ok(operations.includes('au_sessions'));
     assert.ok(!operations.includes('au_documents'));
     assert.ok(!operations.includes('auth-delete'));
-    assert.ok(!operations.includes('signout'));
+    // Revocation is now required before the first destructive operation.
+    assert.deepEqual(operations, ['signout', 'au_messages', 'au_sessions']);
   });
 
   await run('cron retention route is server-secret protected and supports aggregate dry-run', () => {

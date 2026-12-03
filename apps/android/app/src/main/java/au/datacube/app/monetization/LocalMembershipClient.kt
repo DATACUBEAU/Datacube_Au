@@ -12,13 +12,28 @@ import javax.net.ssl.HttpsURLConnection
 /** Online, display-only. Never use this response as an offline feature grant. */
 internal data class LocalMembershipStatus(val plan: String, val endsAt: String?, val checkedAt: String)
 internal object LocalMembershipClient {
-    internal fun parse(raw: String, account: String): LocalMembershipStatus {
+    internal fun parse(raw: String, account: String, channel: DistributionAdChannel = DistributionAdChannel.current()): LocalMembershipStatus {
         require(raw.length <= 16_384)
         val json = JSONObject(raw)
         require(json.getString("userId") == account)
         val plan = json.getString("plan")
         require(plan in setOf("free", "pro", "promo_pro", "premium", "admin"))
         for (flag in listOf("checkoutEnabled", "adsEnabled", "rewardsEnabled", "cloudEnabled")) require(json.get(flag) == false)
+        // Older servers omit distribution; the local disabled policy remains authoritative.
+        if (json.has("distribution")) {
+            val distribution = json.getJSONObject("distribution")
+            require(distribution.getString("channel") == channel.name.lowercase(java.util.Locale.ROOT))
+            require(distribution.has("provider"))
+            val provider = if (distribution.isNull("provider")) null else distribution.getString("provider")
+            require(provider == channel.provider)
+            val updateMode = when (channel) {
+                DistributionAdChannel.WEBSITE -> "direct"
+                DistributionAdChannel.OPPO -> "store"
+                DistributionAdChannel.DEVELOPMENT -> "none"
+            }
+            require(distribution.getString("updateMode") == updateMode)
+            require(distribution.get("adsEnabled") == false)
+        }
         require(json.has("entitlementEndsAt"))
         val ends = if (json.isNull("entitlementEndsAt")) null else json.getString("entitlementEndsAt")
         ends?.let { Instant.parse(it) }
@@ -33,7 +48,9 @@ internal object LocalMembershipClient {
         val base = URI(BuildConfig.AUTH_WEBSITE_URL)
         require(base.scheme == "https" && base.host != null && base.userInfo == null &&
             base.rawPath in listOf("", "/") && base.rawQuery == null && base.rawFragment == null)
-        val connection = base.resolve("/api/entitlements/local-membership").toURL().openConnection() as HttpsURLConnection
+        val channel = DistributionAdChannel.current()
+        val declared = channel.name.lowercase(java.util.Locale.ROOT)
+        val connection = base.resolve("/api/entitlements/local-membership?channel=" + declared).toURL().openConnection() as HttpsURLConnection
         try {
             connection.instanceFollowRedirects = false
             connection.useCaches = false
@@ -54,7 +71,7 @@ internal object LocalMembershipClient {
                 }
                 result.toString()
             }
-            val status = parse(raw, account)
+            val status = parse(raw, account, channel)
             require(SupabaseClient.auth.currentSessionOrNull()?.user?.id == account)
             status
         } finally { connection.disconnect() }

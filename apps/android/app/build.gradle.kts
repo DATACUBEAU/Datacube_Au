@@ -41,6 +41,7 @@ val authWebsiteUrl = configuredValue("AUTH_WEBSITE_URL") ?: "https://datacube.fa
 // Select at build time, never infer the ad provider from installer metadata.
 // Unconfigured builds are ad-free. The channel alone does not enable an SDK.
 val distributionChannel = providers.gradleProperty("datacubeDistribution").orNull ?: "development"
+val providerContractTests = providers.gradleProperty("datacubeProviderContracts").orNull == "true"
 if (distributionChannel == "website") {
     require(!providers.environmentVariable("ANDROID_PERSONAL_DEBUG_KEYSTORE_PATH").orNull.isNullOrBlank()) {
         "Website APK requires the original registered Android signing key. Refusing a temporary debug signer."
@@ -88,6 +89,14 @@ android {
          storeFile = rootProject.file(keystorePath)
      }
  }
+ // Only the website build includes the direct APK installer permission/provider.
+ if (distributionChannel == "website") {
+     sourceSets.getByName("debug").manifest.srcFile("src/website/AndroidManifest.xml")
+     sourceSets.getByName("release").manifest.srcFile("src/website/AndroidManifest.xml")
+ }
+ if (providerContractTests) {
+     sourceSets.getByName("test").java.srcDir("src/providerContractTest/java")
+ }
  buildFeatures {
      compose = true
      buildConfig = true
@@ -132,6 +141,11 @@ dependencies {
  implementation(libs.litert.lm)
  ksp(libs.room.compiler)
  testImplementation(libs.junit)
+ // Only opt-in compatibility jobs resolve external SDKs; ordinary CI stays independent.
+ if (providerContractTests) {
+     testImplementation("com.google.android.gms:play-services-ads:25.5.0")
+     testImplementation("com.startapp:inapp-sdk:5.3.1")
+ }
  androidTestImplementation(libs.androidx.test.core)
  androidTestImplementation(libs.androidx.test.runner)
  androidTestImplementation(libs.androidx.test.ext.junit)
