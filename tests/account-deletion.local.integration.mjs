@@ -64,6 +64,15 @@ try {
     check(await admin.from('au_debug_logs').insert({user_id:id, source:'local-test', message:'fixture'}), 'seed legacy debug');
     check(await admin.from('au_rate_limits').insert({key:'deletion-fixture-'+id, owner_id:id, endpoint:'fixture', window_start:new Date().toISOString(), window_seconds:60, expires_at:new Date(Date.now()+60000).toISOString()}), 'seed legacy rate limit');
   }
+  console.log('Account deletion fixture: failed revocation must leave data intact');
+  await assert.rejects(deleteOwnAccount(admin, a.id, 'invalid-local-test-token'), /global session revocation/);
+  assert.equal(check(await admin.from('au_user_profiles').select('user_id').eq('user_id', a.id), 'profile after failed revocation').length, 1);
+  for (const name of files.filter(name => name.includes(a.id))) {
+    assert.equal(await check(await storage.download(name), 'storage after failed revocation').text(), 'local fixture only');
+  }
+  for (const [table,column] of [['au_feedback','user_id'],['au_debug_logs','user_id'],['au_rate_limits','owner_id']]) {
+    assert.equal(check(await admin.from(table).select(column).eq(column,a.id), 'retained after failed revocation '+table).length,1);
+  }
   console.log('Account deletion fixture: invoking guarded deletion');
   await deleteOwnAccount(admin, a.id, a.session.access_token);
   console.log('Account deletion fixture: verifying isolation');

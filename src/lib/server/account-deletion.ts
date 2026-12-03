@@ -130,6 +130,10 @@ export async function deleteOwnAccount(supabase: SupabaseClient, userId: string,
     const { error } = await supabase.from(table).select(column).eq(column, userId).limit(1);
     if (error) throw deletionError('schema preflight ' + table + '.' + column, error);
   }
+  // Revoke refresh sessions before the first storage or row mutation. Existing
+  // access JWTs remain valid until expiry; this is not a distributed write fence.
+  const { error: logoutError } = await supabase.auth.admin.signOut(accessToken, 'global');
+  if (logoutError) throw deletionError('global session revocation', logoutError);
   // Stop on a real error rather than reporting success after partial cleanup.
   for (const { bucket, paths } of fileSets) {
     for (let i = 0; i < paths.length; i += 100) {
@@ -143,8 +147,6 @@ export async function deleteOwnAccount(supabase: SupabaseClient, userId: string,
   }
   // The auth row is deliberately last; the remaining auth-linked data uses
   // foreign key cascades. Do not claim success if the final operation fails.
-  const { error: logoutError } = await supabase.auth.admin.signOut(accessToken, 'global');
-  if (logoutError) throw deletionError('global session revocation', logoutError);
   const { error: authError } = await supabase.auth.admin.deleteUser(userId);
   if (authError) throw deletionError('auth removal', authError);
 }
