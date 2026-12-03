@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import androidx.work.WorkInfo
 import au.datacube.app.BuildConfig
 import au.datacube.app.monetization.DistributionAdChannel
+import au.datacube.app.monetization.DistributionInstallInfo
 import au.datacube.app.updates.AndroidUpdateManager
 import au.datacube.app.updates.AndroidUpdateRelease
 import au.datacube.app.updates.AndroidUpdateDownloads
@@ -27,7 +28,9 @@ import kotlinx.coroutines.withContext
 /** WorkManager owns transfer lifetime; reopening this screen restores the saved request. */
 @Composable
 fun UpdateSettingsCard() {
-    val channel = DistributionAdChannel.current()
+    val context = LocalContext.current
+    val installInfo = remember(context) { DistributionInstallInfo.read(context) }
+    val channel = installInfo.channel
     if (!channel.usesDirectUpdater) {
         Surface(color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -36,12 +39,12 @@ fun UpdateSettingsCard() {
                 Text("App updates", style = MaterialTheme.typography.titleMedium)
                 Text("Installed: " + BuildConfig.VERSION_NAME, style = MaterialTheme.typography.bodySmall)
                 Text(channel.updateLabel, style = MaterialTheme.typography.bodyMedium)
+                Text(installInfo.installerLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(if (channel == DistributionAdChannel.OPPO) "Check for updates in OPPO App Market. Your documents and model downloads remain managed by AU." else "Public APK downloads are disabled for this build.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         return
     }
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val downloads = remember(context) { AndroidUpdateDownloads(context) }
     val workFlow = remember(downloads) { downloads.observe() }
@@ -105,6 +108,8 @@ fun UpdateSettingsCard() {
             Text("App updates", style = MaterialTheme.typography.titleMedium)
             Text("Installed: " + BuildConfig.VERSION_NAME + " · Updates preserve your documents and app settings.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            Text(channel.updateLabel, style = MaterialTheme.typography.bodyMedium)
+            Text(installInfo.installerLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (downloading) {
                 if (active?.state == WorkInfo.State.RUNNING && percent in 0..99) {
                     LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
