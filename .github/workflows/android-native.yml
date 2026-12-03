@@ -206,6 +206,18 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Ensure advertising SDKs remain outside shipped runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          for variant in debug release; do
+            bash ./gradlew :app:dependencies --configuration "${variant}RuntimeClasspath" --no-daemon > "$RUNNER_TEMP/au-$variant-runtime.txt"
+            if grep -Eq 'com[.]google[.]android[.]gms:play-services-ads|com[.]startapp:inapp-sdk' "$RUNNER_TEMP/au-$variant-runtime.txt"; then
+              echo "::error::Ad SDK escaped the isolated JVM test classpath"
+              exit 1
+            fi
+          done
+
       - name: Build separate unsigned OPPO ARM64 review package
         shell: bash
         run: |

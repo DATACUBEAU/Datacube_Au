@@ -137,6 +137,10 @@ dependencies {
  implementation(libs.litert.lm)
  ksp(libs.room.compiler)
  testImplementation(libs.junit)
+ // Provider SDK compatibility is compiled only on the JVM test classpath.
+ // Neither SDK is packaged or initialized in Android runtime variants.
+ testImplementation("com.google.android.gms:play-services-ads:25.5.0")
+ testImplementation("com.startapp:inapp-sdk:5.3.1")
  androidTestImplementation(libs.androidx.test.core)
  androidTestImplementation(libs.androidx.test.runner)
  androidTestImplementation(libs.androidx.test.ext.junit)
