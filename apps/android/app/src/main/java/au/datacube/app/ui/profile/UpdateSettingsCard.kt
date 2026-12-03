@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.work.WorkInfo
 import au.datacube.app.BuildConfig
+import au.datacube.app.monetization.DistributionAdChannel
 import au.datacube.app.updates.AndroidUpdateManager
 import au.datacube.app.updates.AndroidUpdateRelease
 import au.datacube.app.updates.AndroidUpdateDownloads
@@ -26,6 +27,20 @@ import kotlinx.coroutines.withContext
 /** WorkManager owns transfer lifetime; reopening this screen restores the saved request. */
 @Composable
 fun UpdateSettingsCard() {
+    val channel = DistributionAdChannel.current()
+    if (!channel.usesDirectUpdater) {
+        Surface(color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            shape = RoundedCornerShape(20.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("App updates", style = MaterialTheme.typography.titleMedium)
+                Text("Installed: " + BuildConfig.VERSION_NAME, style = MaterialTheme.typography.bodySmall)
+                Text(channel.updateLabel, style = MaterialTheme.typography.bodyMedium)
+                Text(if (channel == DistributionAdChannel.OPPO) "Check for updates in OPPO App Market. Your documents and model downloads remain managed by AU." else "Public APK downloads are disabled for this build.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        return
+    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val downloads = remember(context) { AndroidUpdateDownloads(context) }

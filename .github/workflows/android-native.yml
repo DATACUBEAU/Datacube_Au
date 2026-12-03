@@ -206,6 +206,45 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Build separate unsigned OPPO ARM64 review package
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash ./gradlew :app:assembleRelease --no-daemon -PdatacubeArm64Only=true -PdatacubeDistribution=oppo
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          report=app/build/oppo-review
+          mkdir -p "$report"
+          cp "$apk" "$report/DataCube-AU-OPPO-unsigned-review.apk"
+          aapt=$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)
+          test -n "$aapt"
+          "$aapt" dump badging "$apk" > "$report/apk-badging.txt"
+          "$aapt" dump permissions "$apk" > "$report/merged-permissions.txt"
+          "$aapt" dump xmltree "$apk" AndroidManifest.xml > "$report/merged-manifest.txt"
+          grep -q "^package: name='au.datacube.app'" "$report/apk-badging.txt"
+          if grep -q '^application-debuggable' "$report/apk-badging.txt"; then exit 1; fi
+          if grep -q 'android.permission.REQUEST_INSTALL_PACKAGES' "$report/merged-permissions.txt"; then
+            echo "::error::Store channel must not request direct APK installation"
+            exit 1
+          fi
+          if grep -q 'au.datacube.app.updates' "$report/merged-manifest.txt"; then
+            echo "::error::Store channel must not expose the direct updater provider"
+            exit 1
+          fi
+          mapfile -t abis < <(unzip -Z1 "$apk" | awk -F/ '$1 == "lib" && NF >= 3 {print $2}' | sort -u)
+          test "${#abis[@]}" -eq 1
+          test "${abis[0]}" = arm64-v8a
+          git rev-parse HEAD > "$report/source-commit.txt"
+          sha256sum "$report/DataCube-AU-OPPO-unsigned-review.apk" > "$report/apk-sha256.txt"
+          printf '%s\n' 'OPPO channel, unsigned review only. No store submission, signing or live ads.' > "$report/README.txt"
+
+      - name: Upload separate OPPO unsigned review package
+        uses: actions/upload-artifact@v4
+        with:
+          name: datacube-au-oppo-arm64-unsigned-review
+          path: apps/android/app/build/oppo-review/
+          if-no-files-found: error
+          retention-days: 7
+
       # Ordinary PR and push artifacts have transient CI signatures. They are not
       # guaranteed to be accepted by a Google Cloud Android OAuth client.
       - name: Upload CI debug APK (temporary signer)

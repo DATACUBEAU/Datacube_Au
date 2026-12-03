@@ -7,3 +7,7 @@ The unit test simulates eligible and ineligible states entirely locally. It does
 Before live integration: eligible publisher ownership, provider and store approval, privacy review, genuine age/consent eligibility, account entitlements, and provider-specific verification must be established. Unknown or ineligible age means no ad request. Core local learning remains available irrespective of ad availability or eligibility. Keep document contents, chat, audio, and other personal study data out of ad requests. Do not impose a mandatory ad prerequisite. Actual reward amounts and premium tool membership remain undecided. Do not activate new checkout or rewards.
 
 Public release remains subject to the unresolved Play Protect concern, signing review and device validation. This branch does not modify the publishing workflow or the existing signing identity.
+
+## Channel isolation
+
+Website builds keep their existing registered test signing gate and direct updater. OPPO and development builds do not request APK installation permission or include the direct updater FileProvider. UI, scheduling, worker and installer entry points fail closed outside website. The OPPO artifact generated in CI is unsigned and review-only. No public release is enabled. Build channel is a declared variant, not proof of an actual store download; source attribution and aggregate analytics remain separate work. No live ad SDK, credentials, payment setup or ad request is introduced.

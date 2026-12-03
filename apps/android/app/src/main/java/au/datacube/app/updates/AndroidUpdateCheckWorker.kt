@@ -20,6 +20,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import au.datacube.app.MainActivity
 import au.datacube.app.R
+import au.datacube.app.monetization.DistributionAdChannel
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 
@@ -29,6 +30,7 @@ class AndroidUpdateCheckWorker(
     parameters: WorkerParameters
 ) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
+        if (!DistributionAdChannel.current().usesDirectUpdater) return Result.success()
         return try {
             val available = AndroidUpdateManager.check(applicationContext)
             if (available != null && canNotify()) {
@@ -84,13 +86,23 @@ class AndroidUpdateCheckWorker(
         private const val WORK_NAME = "datacube-android-update-check"
 
         fun schedule(context: Context) {
+            val work = WorkManager.getInstance(context.applicationContext)
+            if (!DistributionAdChannel.current().usesDirectUpdater) {
+                work.cancelUniqueWork(WORK_NAME)
+                work.cancelUniqueWork("datacube-launch-update-check")
+                work.cancelUniqueWork(AndroidUpdateDownloads.WORK_NAME)
+                context.getSystemService(NotificationManager::class.java)?.apply {
+                    cancel(NOTIFICATION_ID)
+                    cancel(76002)
+                }
+                return
+            }
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()
             val request = PeriodicWorkRequestBuilder<AndroidUpdateCheckWorker>(
                 12, TimeUnit.HOURS
             ).setConstraints(constraints).build()
-            val work = WorkManager.getInstance(context.applicationContext)
             work.enqueueUniquePeriodicWork(
                     WORK_NAME, ExistingPeriodicWorkPolicy.UPDATE, request
                 )

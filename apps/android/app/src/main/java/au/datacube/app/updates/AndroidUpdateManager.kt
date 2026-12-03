@@ -9,6 +9,7 @@ import android.os.StatFs
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import au.datacube.app.BuildConfig
+import au.datacube.app.monetization.DistributionAdChannel
 import java.io.File
 import java.io.IOException
 import java.io.FileOutputStream
@@ -48,6 +49,7 @@ object AndroidUpdateManager {
 
     /** HTTPS metadata only: a small public JSON served by the user's website. */
     suspend fun check(context: Context): AndroidUpdateRelease? = withContext(Dispatchers.IO) {
+        if (!DistributionAdChannel.current().usesDirectUpdater) return@withContext null
         // Independent of authentication callbacks: use the official domain first,
         // fall back to independent GitHub release metadata when necessary.
         val origins = listOf("https://datacube.fabianodev.xyz", BuildConfig.AUTH_WEBSITE_URL.trimEnd('/')).distinct()
@@ -115,6 +117,7 @@ object AndroidUpdateManager {
     }
 
     fun existingDownload(context: Context, release: AndroidUpdateRelease): Boolean {
+        if (!DistributionAdChannel.current().usesDirectUpdater) return false
         val file = updateFile(context, release)
         val verified = context.getSharedPreferences("datacube_updates", Context.MODE_PRIVATE)
             .getString("verified_apk", null)
@@ -127,6 +130,7 @@ object AndroidUpdateManager {
         release: AndroidUpdateRelease,
         onProgress: suspend (Int) -> Unit = {}
     ): File = withContext(Dispatchers.IO) {
+        check(DistributionAdChannel.current().usesDirectUpdater) { "Updates are managed by your distribution channel." }
         require(release.versionCode > BuildConfig.VERSION_CODE &&
             releaseUrl.matches(release.apkUrl) &&
             release.sizeBytes in 1_000_000L..MAX_APK_BYTES &&
@@ -309,6 +313,7 @@ object AndroidUpdateManager {
     }
 
     suspend fun launchInstaller(context: Context, release: AndroidUpdateRelease): InstallStatus {
+        check(DistributionAdChannel.current().usesDirectUpdater) { "Updates are managed by your distribution channel." }
         val file = updateFile(context, release)
         check(file.isFile && file.length() == release.sizeBytes) {
             "The update has not been downloaded yet."
@@ -337,6 +342,7 @@ object AndroidUpdateManager {
     }
 
     fun openInstallPermissionSettings(context: Context) {
+        check(DistributionAdChannel.current().usesDirectUpdater) { "Updates are managed by your distribution channel." }
         val uri = Uri.parse("package:" + context.packageName)
         context.startActivity(
             Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, uri)

@@ -88,6 +88,11 @@ android {
          storeFile = rootProject.file(keystorePath)
      }
  }
+ // Only the website build includes the direct APK installer permission/provider.
+ if (distributionChannel == "website") {
+     sourceSets.getByName("debug").manifest.srcFile("src/website/AndroidManifest.xml")
+     sourceSets.getByName("release").manifest.srcFile("src/website/AndroidManifest.xml")
+ }
  buildFeatures {
      compose = true
      buildConfig = true
