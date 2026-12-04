@@ -18,3 +18,45 @@ test('unknown and ambiguous inputs fail closed without inventing origin', () => 
     });
   }
 });
+
+import { buildSyntheticDistributionReport } from '../src/lib/conex/synthetic-distribution-report';
+
+test('synthetic distribution counts separate channel, installer, version and reward feature', () => {
+  const first = {mode:'synthetic',eventId:'fixture-1',consent:true,channel:'website',
+    reportedSource:'uptodown',versionCode:2069,metric:'first_launch'};
+  const grant = {...first,eventId:'fixture-2',metric:'granted',feature:'image'};
+  const report = buildSyntheticDistributionReport([
+    first, {...first}, grant, {...grant,eventId:'fixture-3',metric:'committed'},
+    {...grant,eventId:'fixture-4',feature:'voice',metric:'verified'},
+    {...grant,eventId:'fixture-5',feature:'podcast',metric:'expired'},
+    {...first,eventId:'fixture-6',channel:'oppo',reportedSource:'unknown'},
+    {...first,eventId:'fixture-7',versionCode:2070},
+    {...first,eventId:'fixture-8',consent:false},
+  ]);
+  assert.equal(report.mode,'synthetic');
+  assert.equal(report.storeDownloads,null);
+  assert.equal(report.duplicateEvents,1);
+  assert.equal(report.excludedByConsent,1);
+  assert.equal(report.groups.length,3);
+  const direct = report.groups.find(g=>g.channel==='website' && g.versionCode===2069)!;
+  assert.equal(direct.reportedSource,'uptodown');
+  assert.equal(direct.firstLaunchEvents,1);
+  assert.deepEqual(direct.rewardEvents.image,{verified:0,granted:1,expired:0,committed:1});
+  assert.equal(direct.rewardEvents.voice.verified,1);
+  assert.equal(direct.rewardEvents.podcast.expired,1);
+  assert.equal(report.groups.find(g=>g.channel==='oppo')?.reportedSource,'unknown');
+});
+
+test('synthetic report rejects ambiguous or identifying payloads and replay conflicts', () => {
+  const row = {mode:'synthetic',eventId:'fixture-1',consent:true,channel:'website',
+    reportedSource:'other',versionCode:2069,metric:'first_launch'};
+  for (const invalid of [
+    {...row,mode:'live'}, {...row,eventId:'device-identifier'}, {...row,accountId:'fixture-account'},
+    {...row,documentText:'fixture text'}, {...row,channel:'uptodown'}, {...row,reportedSource:'website'},
+    {...row,versionCode:0}, {...row,versionCode:1.5}, {...row,metric:'store_download'},
+    {...row,metric:'granted'}, {...row,feature:'image'}, {...row,consent:'yes'},
+  ]) assert.throws(()=>buildSyntheticDistributionReport([invalid]),/Invalid synthetic event/);
+  assert.throws(()=>buildSyntheticDistributionReport([row,{...row,versionCode:2070}]),/Conflicting synthetic event/);
+  assert.throws(()=>buildSyntheticDistributionReport(Array(4097).fill(row)),/exceeds limit/);
+  assert.deepEqual(buildSyntheticDistributionReport([{...row,consent:false}]).groups,[]);
+});

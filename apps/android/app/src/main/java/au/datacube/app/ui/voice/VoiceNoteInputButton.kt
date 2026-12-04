@@ -70,6 +70,7 @@ internal fun VoiceNoteComposer(
     var playing by remember(recorder) { mutableStateOf(false) }
     var position by remember(recorder) { mutableIntStateOf(0) }
     val active = recording || paused || busy || preview != null
+    val requestPreview = au.datacube.app.ui.common.rememberForegroundAudioRequest(recorder, preview?.file?.absolutePath)
 
     fun stopPreview() {
         previewVersion++
@@ -234,14 +235,18 @@ internal fun VoiceNoteComposer(
                     IconButton(enabled = preview != null && !busy, onClick = {
                         if (playing) stopPreview() else {
                             val path = preview?.file?.absolutePath ?: return@IconButton
-                            playing = true
-                            position = 0
-                            val version = ++previewVersion
-                            previewJob = AuAudioPlayback.launch(context, "Preview voice note",
-                                onFinished = { if (previewVersion == version) { playing = false; player = null; position = 0 } }) {
-                                try { playPrivateVoiceNote(path) { if (previewVersion == version) player = it } }
-                                catch (cancelled: CancellationException) { throw cancelled }
-                                catch (_: Exception) { error = "Could not play the recording." }
+                            requestPreview {
+                                if (paused && !busy && preview?.file?.absolutePath == path) {
+                                    playing = true
+                                    position = 0
+                                    val version = ++previewVersion
+                                    previewJob = AuAudioPlayback.launch(context, "Preview voice note",
+                                        onFinished = { if (previewVersion == version) { playing = false; player = null; position = 0 } }) {
+                                        try { playPrivateVoiceNote(path) { if (previewVersion == version) player = it } }
+                                        catch (cancelled: CancellationException) { throw cancelled }
+                                        catch (_: Exception) { error = "Could not play the recording." }
+                                    }
+                                }
                             }
                         }
                     }) {
@@ -358,12 +363,13 @@ fun VoiceNotePlayback(audioPath: String, label: String) {
         }
     }
     DisposableEffect(audioPath) { onDispose { state.value?.cancel() } }
+    val requestSpeech = au.datacube.app.ui.common.rememberForegroundAudioRequest(audioPath)
     Column(Modifier.fillMaxWidth()) {
     TextButton(
         enabled = valid,
         onClick = {
             if (playing) state.value?.cancel()
-            else if (valid) {
+            else if (valid) requestSpeech {
                 failed = false
                 playing = true
                 state.value = AuAudioPlayback.launch(context, "Playing voice note",
