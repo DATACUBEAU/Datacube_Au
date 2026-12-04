@@ -17,3 +17,10 @@ Official references:
 - https://support.google.com/googleplay/android-developer/answer/2992033
 
 This is a preflight, not a security certification. Physical-device evidence and operator verification remain required.
+
+
+## OPPO artifact inspection — December 4, 2026
+
+Downloaded actual GitHub Actions artifact 15761610082 from main eaaa66782d22075f88d25494cd1f70d83897d7c8 / run 47174086154. Recomputed SHA-256 of the enclosed unsigned APK (86,967,595 bytes): 9a95930dc67e5de85b557ca35b2952237030172ca2118c4c0aa0048d75df2a42, matching the archived checksum. Badging identifies au.datacube.app, min SDK 26, target 35, ARM64 only and no debuggable flag. Permissions: notifications, optional microphone, internet/network state, foreground service/data sync/special use, wake lock, boot completed, signature-scoped dynamic receiver. No REQUEST_INSTALL_PACKAGES, SMS, contacts, location or accessibility permission in the reviewed report. Exported MainActivity exposes launcher and official HTTPS deep links; other explicitly exported services/receivers are library components with declared REVOCATION_NOTIFICATION, BIND_JOB_SERVICE or DUMP permissions. This limited metadata and archive inspection is not a malware assessment, signature verification or independent security clearance. No APK was installed, signed, submitted or published.
+
+Found release-review versionCode 4 / versionName 1.0.3, below the last published website test versionCode 2068. Review workflow now derives both review versions from full Git history using the existing website release version convention and verifies exact badging; 2068 is a historical lower bound, not a substitute for checking the latest published version before any actual release. Both channel review packages remain unsigned. Generic release-review artifact is development-channel, not website-channel. OPPO review now includes native-library and runtime-dependency evidence with an ad SDK exclusion gate. Full signing custody, warning resolution, operator verification and physical-device checks remain required.
