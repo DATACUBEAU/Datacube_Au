@@ -19,7 +19,8 @@ internal object AuVisualData {
             val p = row.split('|').map(String::trim)
             when (p.firstOrNull()) {
                 "NODE" -> {
-                    if (p.size != 3 || !identifier.matches(p[1]) || !text(p[2],36) || p[1] in nodes || nodes.size >= 8) return null
+                    if (edges.isNotEmpty() || p.size != 3 || !identifier.matches(p[1]) ||
+                        !text(p[2],36) || p[1] in nodes || nodes.size >= 8) return null
                     nodes[p[1]] = AuMapNode(p[1],p[2])
                 }
                 "EDGE" -> {
@@ -30,7 +31,22 @@ internal object AuVisualData {
                 else -> return null
             }
         }
-        if (nodes.size < 2 || edges.isEmpty() || nodes.keys.any { id -> edges.none { it.from == id || it.to == id } }) return null
+        if (nodes.size < 2 || edges.isEmpty()) return null
+        // All declared nodes must belong to one weakly connected component.
+        // Direction is preserved in the rendered edges; it is ignored only for
+        // this connectivity check, so directed cycles and shared targets are valid.
+        val reached = mutableSetOf(nodes.keys.first())
+        var expanded: Boolean
+        do {
+            expanded = false
+            for (edge in edges) {
+                if (edge.from in reached || edge.to in reached) {
+                    if (reached.add(edge.from)) expanded = true
+                    if (reached.add(edge.to)) expanded = true
+                }
+            }
+        } while (expanded)
+        if (reached.size != nodes.size) return null
         return AuMapData(title,nodes.values.toList(),edges.toList())
     }
     fun timeline(title: String, rows: List<String>): AuTimelineData? {

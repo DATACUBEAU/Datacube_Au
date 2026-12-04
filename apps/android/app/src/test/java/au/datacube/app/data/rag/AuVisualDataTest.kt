@@ -24,6 +24,18 @@ class AuVisualDataTest {
         assertNull(AuVisualData.map("Bad",rows+"EDGE | a | a | self"))
         assertNull(AuVisualData.map("Bad",rows+"NODE | d | Unconnected"))
     }
+    @Test fun mapsRejectDisconnectedComponentsAndNodesAfterEdges() {
+        val disconnected = listOf("NODE | a | A", "NODE | b | B", "NODE | c | C",
+            "NODE | d | D", "EDGE | a | b | first", "EDGE | c | d | second")
+        assertNull(AuVisualData.map("Disconnected", disconnected))
+        // Joining the components makes a valid graph without requiring all
+        // nodes to be reachable following the directed arrows.
+        assertNotNull(AuVisualData.map("Connected", disconnected + "EDGE | c | b | joins"))
+        val lateNode = listOf("NODE | a | A", "NODE | b | B", "EDGE | a | b | first",
+            "NODE | c | C", "EDGE | b | c | second")
+        assertNull(AuVisualData.map("Late node", lateNode))
+    }
+
     @Test fun plotsSupportSignedValuesAndRejectNonfiniteOrMisorderedLineData() {
         val rows=listOf("AXES | Time (s) | Position (m)","-2 | -3","0 | 1","3 | -1")
         val plot=AuVisualData.plot("Position",rows,false)!!

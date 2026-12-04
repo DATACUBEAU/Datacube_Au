@@ -13,7 +13,7 @@ enum class RewardFeature(val wire: String, val maximum: Int) {
 data class VerifiedOfflineLease internal constructor(
     val id: String, val accountId: String, val deviceId: String,
     val feature: RewardFeature, val units: Int, val sequence: Long,
-    val issuedAt: Long, val expiresAt: Long
+    val issuedAt: Long, val expiresAt: Long, val policyVersion: Int = 1
 )
 
 /** Verify the exact UTF-8 wire bytes. Trusted public key comes from app configuration,
@@ -21,7 +21,18 @@ data class VerifiedOfflineLease internal constructor(
 object OfflineLeaseVerifier {
     private val id = Regex("[A-Za-z0-9_-]{16,128}")
     fun verify(payload: String, signature: String, publicKey: PublicKey,
-        account: String, device: String, now: Long): VerifiedOfflineLease? = runCatching {
+        account: String, device: String, now: Long): VerifiedOfflineLease? =
+        verifyVersion(payload, signature, publicKey, account, device, now, 1)
+
+    /** Synthetic fixture validation only. Never install this in the legacy ledger.
+     * The test supplies authoritative server time; a production offline clock
+     * and atomic V2 ledger are still required before any feature can use it. */
+    internal fun verifySynthetic(payload: String, signature: String, publicKey: PublicKey,
+        account: String, device: String, serverNow: Long): VerifiedOfflineLease? =
+        verifyVersion(payload, signature, publicKey, account, device, serverNow, 2)
+
+    private fun verifyVersion(payload: String, signature: String, publicKey: PublicKey,
+        account: String, device: String, now: Long, version: Int): VerifiedOfflineLease? = runCatching {
         require(payload.length <= 1024 && signature.length <= 256)
         require(publicKey.algorithm == "EC")
         val verifier = Signature.getInstance("SHA256withECDSA")
@@ -29,16 +40,22 @@ object OfflineLeaseVerifier {
         verifier.update(payload.toByteArray(Charsets.UTF_8))
         require(verifier.verify(Base64.decode(signature, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)))
         val p = payload.split('\n')
-        require(p.size == 9 && p[0] == "AU-REWARD-V1")
+        require(p.size == 9 && p[0] == "AU-REWARD-V$version")
         require(p.subList(1,4).all { id.matches(it) } && p[2] == account && p[3] == device)
         val feature = RewardFeature.entries.single { it.wire == p[4] }
         val units = p[5].toInt()
         val sequence = p[6].toLong()
         val issued = p[7].toLong()
         val expires = p[8].toLong()
-        require(units in 1..feature.maximum && sequence > 0 && issued > 0 &&
-            now >= issued && now < expires && expires - issued in 1..604800000L)
-        VerifiedOfflineLease(p[1],p[2],p[3],feature,units,sequence,issued,expires)
+        require(sequence > 0 && issued > 0 && now >= issued && now < expires)
+        if (version == 2) {
+            val maxSafeInteger = 9_007_199_254_740_991L
+            require(units in 1..5 && sequence <= maxSafeInteger && expires <= maxSafeInteger &&
+                expires - issued == 7_200_000L)
+        } else {
+            require(units in 1..feature.maximum && expires - issued in 1..604800000L)
+        }
+        VerifiedOfflineLease(p[1],p[2],p[3],feature,units,sequence,issued,expires,version)
     }.getOrNull()
 }
 
@@ -69,7 +86,8 @@ class OfflineRewardLedger(context: Context, private val account: String, private
             .put("remaining",b.remaining).put("expires",b.expires).toString()).commit()
 
     fun install(lease: VerifiedOfflineLease): Boolean = synchronized(lock) {
-        if (lease.accountId != account || lease.deviceId != device) return@synchronized false
+        if (lease.policyVersion != 1 || lease.accountId != account || lease.deviceId != device)
+            return@synchronized false
         runCatching {
             val previous = read(lease.feature)
             val next = if (previous == null) LeaseBalance(lease.sequence,lease.id,lease.units,lease.expiresAt)

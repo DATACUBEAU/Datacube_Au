@@ -835,6 +835,7 @@ private fun AuthenticatedWorkspace(
                     onBack = { navController.popBackStack() },
                     onSignOut = {
                          au.datacube.app.work.AuBackgroundWork.cancelAll()
+                         au.datacube.app.notifications.LocalNotificationService(context).clearChatResponses()
                          au.datacube.app.ui.common.AuReadAloudSessions.stopAll()
                          au.datacube.app.audio.AuAudioPlayback.stop()
                          DocumentChatSessions.releaseAll()

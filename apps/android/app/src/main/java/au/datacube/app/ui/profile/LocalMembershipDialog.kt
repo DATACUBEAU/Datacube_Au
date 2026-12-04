@@ -44,7 +44,8 @@ internal fun LocalMembershipDialog(account: String, onClose: () -> Unit) {
                     }
                     Text(label, style = MaterialTheme.typography.titleMedium)
                     verified.endsAt?.let { Text("Entitlement ends: " + it, style = MaterialTheme.typography.bodySmall) }
-                    Text("Verified online. Display only; no offline entitlement is issued.", style = MaterialTheme.typography.bodySmall)
+                    Text("Status checked: " + verified.checkedAt, style = MaterialTheme.typography.bodySmall)
+                    Text("Online snapshot only. Check again for current status; no offline entitlement is issued.", style = MaterialTheme.typography.bodySmall)
                 }
             }
         },

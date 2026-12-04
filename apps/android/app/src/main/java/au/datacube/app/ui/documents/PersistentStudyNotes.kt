@@ -71,10 +71,14 @@ internal object PersistentStudyNotes {
                 val bytes = JSONObject().put("version",1).put("sourceHash",expectedHash)
                     .put("text",text.take(12_000)).put("sources",rows).put("processedBlocks",processedBlocks).toString().toByteArray(Charsets.UTF_8)
                 require(bytes.size <= 256_000)
+                currentCoroutineContext().ensureActive()
                 val atomic = AtomicFile(target)
                 val output = atomic.startWrite()
-                try { output.write(bytes); atomic.finishWrite(output) }
-                catch (e: Exception) { atomic.failWrite(output); throw e }
+                try {
+                    output.write(bytes)
+                    currentCoroutineContext().ensureActive()
+                    atomic.finishWrite(output)
+                } catch (e: Exception) { atomic.failWrite(output); throw e }
             }
         }
 
