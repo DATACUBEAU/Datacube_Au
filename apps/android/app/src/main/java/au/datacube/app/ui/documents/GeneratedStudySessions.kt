@@ -22,6 +22,7 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -39,32 +40,60 @@ internal data class GeneratedPracticeQuestion(
 )
 
 internal object GeneratedPracticeParser {
+    // Horizontal whitespace only: a missing value must never consume the
+    // next labelled field (or a later question's answer).
+    private val fieldLine = Regex("""(?i)^[ \t]*(QUESTION|ANSWER|SOURCE|TOPIC):[ \t]*(.*)$""")
+    private val sourceNumber = Regex("""(?:([1-9][0-9]*)|\[([1-9][0-9]*)])""")
+
     fun parse(raw: String, evidence: List<SourceSnippet>): List<GeneratedPracticeQuestion> {
-        val marker = Regex("(?im)^QUESTION:\\s*(.+)$")
-        val matches = marker.findAll(raw).toList()
-        return matches.mapIndexedNotNull { i, match ->
-            val block = raw.substring(match.range.last + 1,
-                matches.getOrNull(i + 1)?.range?.first ?: raw.length)
-            fun field(name: String): String = Regex("(?im)^" + name + ":\\s*(.+)$")
-                .find(block)?.groupValues?.get(1)?.trim().orEmpty()
-            val answer = field("ANSWER")
-            val sourceIndex = field("SOURCE").trim('[', ']').toIntOrNull()
-                ?: return@mapIndexedNotNull null
-            val source = evidence.getOrNull(sourceIndex - 1) ?: return@mapIndexedNotNull null
-            val prompt = match.groupValues[1].trim()
-            if (prompt.isBlank() || answer.isBlank()) return@mapIndexedNotNull null
-            GeneratedPracticeQuestion(prompt.take(500), answer.take(1800), source.text,
-                source.page, field("TOPIC").take(100).ifBlank { "Practice" })
-        }.distinctBy { it.prompt.lowercase() }.take(15)
+        val result = mutableListOf<GeneratedPracticeQuestion>()
+        var fields = linkedMapOf<String, String>()
+        var invalid = false
+
+        fun finish() {
+            if (!invalid) {
+                val prompt = fields["QUESTION"].orEmpty()
+                val answer = fields["ANSWER"].orEmpty()
+                val sourceMatch = sourceNumber.matchEntire(fields["SOURCE"].orEmpty())
+                val index = sourceMatch?.let { it.groupValues[1].ifBlank { it.groupValues[2] }.toIntOrNull() }
+                val source = index?.let { evidence.getOrNull(it - 1) }
+                if (prompt.isNotBlank() && answer.isNotBlank() && source != null && source.text.isNotBlank()) {
+                    result += GeneratedPracticeQuestion(prompt.take(500), answer.take(1800), source.text,
+                        source.page, fields["TOPIC"].orEmpty().take(100).ifBlank { "Practice" })
+                }
+            }
+            fields = linkedMapOf()
+            invalid = false
+        }
+
+        for (line in raw.lineSequence()) {
+            val match = fieldLine.matchEntire(line)
+            if (match == null) {
+                // Keep only explicit, single-line structured fields.
+                if (fields.isNotEmpty() && line.isNotBlank()) invalid = true
+                continue
+            }
+            val name = match.groupValues[1].uppercase(java.util.Locale.ROOT)
+            if (name == "QUESTION") finish()
+            if (name != "QUESTION" && "QUESTION" !in fields) continue
+            if (fields.put(name, match.groupValues[2].trim()) != null) invalid = true
+        }
+        finish()
+        return result.distinctBy { it.prompt.lowercase(java.util.Locale.ROOT) }.take(15)
     }
 }
+
+/** Distinct temporary input and output paths, including for TXT sources. */
+internal fun studyReferenceFiles(directory: File, id: String, extension: String): Pair<File, File> =
+    File(directory, "$id.input.$extension") to File(directory, "$id.extracted.txt")
+
 internal data class GeneratedStudySection(val topic: String, val details: String)
 
 /** Only represent sections actually emitted by AU; no fabricated concepts. */
 internal object GeneratedStudySectionParser {
     fun parse(text: String): List<GeneratedStudySection> {
         if (text.isBlank()) return emptyList()
-        val marker = Regex("""(?im)^(?:#{1,3}\s*)?(?:TOPIC|PRIORITY):\s*(.+?)\s*$""")
+        val marker = Regex("""(?im)^(?:#{1,3}[ \t]*)?(?:TOPIC|PRIORITY):[ \t]*(\S[^\r\n]*?)[ \t]*$""")
         val matches = marker.findAll(text).toList()
         if (matches.isEmpty()) {
             return text.split(Regex("""\n\s*\n"""))
@@ -90,6 +119,7 @@ class GeneratedStudySession {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var generation: Job? = null
     private var restored = false
+    private var disposed = false
     var restoring by mutableStateOf(false)
         private set
     var response by mutableStateOf("")
@@ -112,14 +142,14 @@ class GeneratedStudySession {
         private set
 
     fun restoreNotes(context: Context, documentId: String) {
-        if (restored || restoring || working) return
+        if (disposed || restored || restoring || working) return
         restoring = true
         val app = context.applicationContext
         scope.launch {
             try {
                 val saved = PersistentStudyNotes.load(app.filesDir,documentId)
                 withContext(Dispatchers.Main) {
-                    if (!working && response.isBlank() && saved != null) {
+                    if (!disposed && !working && response.isBlank() && saved != null) {
                         response = saved.text
                         sources = saved.sources
                         processedBlocks = saved.processedBlocks
@@ -129,8 +159,10 @@ class GeneratedStudySession {
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { /* Unreadable or obsolete notes can be regenerated. */ }
             finally { withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
-                restored = true
-                restoring = false
+                if (!disposed) {
+                    restored = true
+                    restoring = false
+                }
             } }
         }
     }
@@ -141,8 +173,9 @@ class GeneratedStudySession {
         questionCount: Int = 5, questionStyle: String = "Explain",
         focus: String = "All topics"
     ) {
-        if (working || restoring || !LocalGenerativeEngine.installed(context)) {
-            if (!working) error = "Select an installed AU model in Models to generate content."
+        if (disposed || working || restoring || attaching) return
+        if (!LocalGenerativeEngine.installed(context)) {
+            error = "Select an installed AU model in Models to generate content."
             return
         }
         generation?.cancel()
@@ -207,6 +240,7 @@ class GeneratedStudySession {
                 LocalGenerativeEngine.generate(app, prepared.text, studyTask = true, studyVisuals = false,
                     studyOutputTokens = when (mode) { GeneratedStudyMode.NOTES -> 1500; GeneratedStudyMode.REVISION -> 1800; GeneratedStudyMode.PRACTICE -> 3072 },
                     onStage = { event -> withContext(Dispatchers.Main) { stage = event } }) { chunk ->
+                    check(answer.length + chunk.length <= 24_000) { "Study output is too long. Request a smaller study set." }
                     answer.append(chunk)
                     val now = SystemClock.elapsedRealtime()
                     if (now - last >= 120) {
@@ -248,7 +282,7 @@ class GeneratedStudySession {
                                 topics.forEachIndexed { index, topic -> appendLine("${index + 2} | 1 | $topic | Topic") }
                                 append("[/TREE]")
                             }
-                            if (au.datacube.app.ui.common.AuResponseParser.parse(tree).any {
+                            if (complete.length + tree.length + 2 <= 12_000 && au.datacube.app.ui.common.AuResponseParser.parse(tree).any {
                                 it is au.datacube.app.ui.common.AuResponseBlock.Tree
                             }) complete += "\n\n$tree"
                         }
@@ -267,6 +301,7 @@ class GeneratedStudySession {
                     response = complete.take(18_000)
                     stage = "Ready"
                 }
+                currentCoroutineContext().ensureActive()
                 LocalNotificationService(app).showAiReady("$documentId-${mode.name}", when (mode) {
                     GeneratedStudyMode.NOTES -> "Smart Notes are ready"
                     GeneratedStudyMode.REVISION -> "Revision forecast is ready"
@@ -275,16 +310,18 @@ class GeneratedStudySession {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
+                currentCoroutineContext().ensureActive()
                 withContext(Dispatchers.Main) {
-                    error = failure.message ?: "AU could not generate study content."
+                    if (!disposed) error = failure.message ?: "AU could not generate study content."
                 }
+                currentCoroutineContext().ensureActive()
                 runCatching { LocalNotificationService(app).showAiReady("$documentId-${mode.name}", "Study generation needs attention. Open AU to review.") }
             }
         }
         generation = job
         job.invokeOnCompletion { cause ->
             scope.launch(Dispatchers.Main) {
-                if (generation === job) {
+                if (!disposed && generation === job) {
                     if (cause is CancellationException) stage = "Stopped"
                     working = false
                     generation = null
@@ -303,9 +340,29 @@ class GeneratedStudySession {
         }
     }
 
+    /** Permanent disposal is distinct from stopping an answer. All child jobs,
+     * including restore and attachment extraction, belong to this session.
+     * Called from the UI/session owner when the document or account leaves. */
+    internal fun dispose() {
+        if (disposed) return
+        disposed = true
+        scope.cancel()
+        generation = null
+        response = ""
+        sources = emptyList()
+        processedBlocks = 0
+        attachmentLabel = null
+        attachmentText = null
+        error = null
+        stage = ""
+        working = false
+        restoring = false
+        attaching = false
+    }
+
     /** Optional PDF/TXT/MD attachment, chosen explicitly by the user. */
     fun attach(context: Context, uri: Uri) {
-        if (attaching || working) return
+        if (disposed || attaching || working) return
         attaching = true
         error = null
         scope.launch {
@@ -326,8 +383,9 @@ class GeneratedStudySession {
                     "Only PDF, TXT and Markdown reference files are supported."
                 }
                 check(workDir.isDirectory || workDir.mkdirs())
-                original = File(workDir, "$id.$extension")
-                extracted = File(workDir, "$id.txt")
+                val (inputFile, extractedFile) = studyReferenceFiles(workDir, id, extension)
+                original = inputFile
+                extracted = extractedFile
                 val maxBytes = if (extension == "pdf") 30L * 1024 * 1024
                     else 20L * 1024 * 1024
                 val input = app.contentResolver.openInputStream(uri)
@@ -351,27 +409,40 @@ class GeneratedStudySession {
                     PdfDocumentTextExtractor() else PlainTextDocumentExtractor()
                 extractor.extract(original!!, extracted!!) { }
                 val chars = CharArray(20_000)
-                val read = extracted!!.bufferedReader().use { it.read(chars) }
-                require(read > 40) { "The attachment has too little readable text." }
+                val read = extracted!!.bufferedReader().use { reader ->
+                    var total = 0
+                    while (total < chars.size) {
+                        currentCoroutineContext().ensureActive()
+                        val count = reader.read(chars, total, chars.size - total)
+                        if (count < 0) break
+                        total += count
+                    }
+                    total
+                }
+                require(read > 40 && String(chars, 0, read).isNotBlank()) { "The attachment has too little readable text." }
                 withContext(Dispatchers.Main) {
-                    attachmentLabel = label.take(90)
-                    attachmentText = String(chars, 0, read)
+                    if (!disposed) {
+                        attachmentLabel = label.take(90)
+                        attachmentText = String(chars, 0, read)
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 withContext(Dispatchers.Main) {
-                    error = failure.message ?: "Could not read the additional reference."
+                    if (!disposed) error = failure.message ?: "Could not read the additional reference."
                 }
             } finally {
                 original?.delete()
                 extracted?.delete()
-                withContext(Dispatchers.Main) { attaching = false }
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
+                    if (!disposed) attaching = false
+                }
             }
         }
     }
     fun removeAttachment() {
-        if (working || attaching) return
+        if (disposed || working || attaching) return
         attachmentText = null
         attachmentLabel = null
     }
@@ -385,12 +456,12 @@ object GeneratedStudySessions {
         return active.getOrPut(key) { GeneratedStudySession() }
     }
     @Synchronized fun releaseAll() {
-        active.values.forEach { it.stop() }
+        active.values.forEach { it.dispose() }
         active.clear()
     }
     @Synchronized fun clear(documentId: String) {
         active.keys.filter { it.startsWith("$documentId:") }.forEach { key ->
-            active.remove(key)?.stop()
+            active.remove(key)?.dispose()
         }
     }
 }

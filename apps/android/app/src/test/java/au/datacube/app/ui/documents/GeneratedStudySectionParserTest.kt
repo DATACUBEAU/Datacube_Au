@@ -24,6 +24,13 @@ class GeneratedStudySectionParserTest {
         assertEquals("Variables", sections.first().topic)
     }
 
+    @Test fun emptyHeadingDoesNotConsumeFollowingLineAsTopic() {
+        val parsed = GeneratedStudySectionParser.parse("TOPIC:\nReadable explanation.\nTOPIC: Real topic\nActual details.")
+        assertEquals(1, parsed.size)
+        assertEquals("Real topic", parsed.single().topic)
+        assertEquals("Actual details.", parsed.single().details)
+    }
+
     @Test fun unstructuredGeneratedTextIsStillShownWithoutInventedTopics() {
         val sections = GeneratedStudySectionParser.parse(
             "First paragraph with a useful explanation.\n\nSecond useful paragraph."

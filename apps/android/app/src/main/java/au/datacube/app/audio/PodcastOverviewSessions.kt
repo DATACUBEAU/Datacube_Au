@@ -101,7 +101,7 @@ class PodcastOverviewSession(private val documentId: String) {
         waveform = emptyList()
         activeSpeakerIndex = -1
         playbackStage = if (startTurn == 0) "Preparing the voices" else "Resuming part ${startTurn + 1}"
-        playbackJob = AuAudioPlayback.launch(app, "Preparing or playing podcast", onFinished = {
+        playbackJob = AuAudioPlayback.launch(app, "Preparing or playing podcast", onPodcastInterrupted = ::pauseForForegroundVoice, onFinished = {
             if (token == playbackRevision) {
                 listening = false
                 activeSpeakerIndex = -1
@@ -202,6 +202,19 @@ class PodcastOverviewSession(private val documentId: String) {
         pauseRequested = !pauseRequested
         paused = pauseRequested
         playbackStage = if (paused) "Paused" else "Continuing audio"
+    }
+
+    /** Release the shared native audio slot, retaining the current speaker turn
+     * so a later explicit Play resumes the podcast rather than restarting it. */
+    private fun pauseForForegroundVoice() {
+        playbackRevision++
+        playbackJob?.cancel()
+        playbackJob = null
+        listening = false
+        paused = true
+        pauseRequested = false
+        activeSpeakerIndex = -1
+        playbackStage = "Paused for voice playback"
     }
 
     fun stopPlayback() {

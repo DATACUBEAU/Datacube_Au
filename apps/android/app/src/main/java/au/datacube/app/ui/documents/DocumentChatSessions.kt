@@ -268,7 +268,7 @@ internal class DocumentChatSession(private val historyKey: String) {
 
     /** One cleanup path for text, attachment and grounded requests. Notifications
      * are best effort; a notification failure must never lock the composer. */
-    fun finishRequest(firstIndex: Int, startedAt: Long, successful: Boolean, notify: () -> Unit) {
+    fun finishRequest(firstIndex: Int, startedAt: Long, successful: Boolean, notify: (String) -> Unit) {
         try {
             for (index in firstIndex.coerceAtLeast(0) until messages.size) {
                 val turn = messages[index]
@@ -276,11 +276,12 @@ internal class DocumentChatSession(private val historyKey: String) {
                     generating = false, generationError = if (successful) "Response could not finish." else "Reply stopped.")
             }
             recordWorkDuration(firstIndex, startedAt)
-            if (successful && messages.drop(firstIndex).any {
+            val completed = if (successful) messages.drop(firstIndex.coerceAtLeast(0)).lastOrNull {
                 !it.isUser && !it.generating && it.generationError == null &&
                     "Answered a simple greeting locally" !in it.steps &&
                     (it.answer.isNotBlank() || it.matches.isNotEmpty())
-            }) runCatching { notify() }.onFailure {
+            } else null
+            if (completed != null) runCatching { notify(completed.answer) }.onFailure {
                 android.util.Log.w("AuChat", "Response notification could not be delivered", it)
             }
         } finally {

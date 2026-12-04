@@ -32,6 +32,23 @@ class AuVisualControllerTest {
         assertEquals(raw,AuVisualController.complete("Explain without diagrams",raw).answer)
         assertEquals(raw,AuVisualController.complete("List two things",raw).answer)
     }
+    @Test fun lineAndScatterAreNotInterchangeable() {
+        val body = " Position\nAXES | Time | Position\n0 | 1\n1 | 2\n"
+        val line = "[PLOT]" + body + "[/PLOT]"
+        val scatter = "[SCATTER]" + body + "[/SCATTER]"
+        assertEquals("Validated native visual", AuVisualController.complete("Create a line chart",line).event)
+        assertEquals("Validated native visual", AuVisualController.complete("Create a scatter plot",scatter).event)
+        assertTrue(AuVisualController.complete("Create a line chart",scatter).answer.contains("requested visual could not be rendered"))
+        assertTrue(AuVisualController.complete("Create a scatter plot",line).answer.contains("requested visual could not be rendered"))
+    }
+
+    @Test fun disconnectedMapIsNotReportedAsValidated() {
+        val raw = "[MAP] Relationships\nNODE | a | A\nNODE | b | B\nNODE | c | C\nNODE | d | D\nEDGE | a | b | first\nEDGE | c | d | second\n[/MAP]"
+        val result = AuVisualController.complete("Create a relationship map", raw)
+        assertTrue(result.answer.contains("requested visual could not be rendered"))
+        assertFalse(AuResponseParser.parse(result.answer).any { it is AuResponseBlock.RelationshipMap })
+    }
+
     @Test fun validExistingFlowNeedsNoRepair() {
         val raw = "[FLOW] Platform calls\nSend request\nReceive result\n[/FLOW]"
         assertEquals(raw,AuVisualController.complete("Create a flowchart",raw).answer)

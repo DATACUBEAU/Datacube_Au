@@ -73,6 +73,49 @@ class StudyGenerationPromptTest {
         assertEquals("A verified passage", parsed.single().reference)
     }
 
+    @Test fun practiceRejectsBlankFieldsDuplicateFieldsAndMalformedSourceBrackets() {
+        val evidence = listOf(SourceSnippet("A verified passage", 7))
+        val raw = """
+            QUESTION: Blank answer?
+            ANSWER:
+            SOURCE: 1
+            TOPIC: Concept
+            QUESTION:
+            ANSWER: Not a question.
+            SOURCE: 1
+            TOPIC: Concept
+            QUESTION: Conflicting sources?
+            ANSWER: Some answer.
+            SOURCE: 1
+            SOURCE: 9
+            TOPIC: Concept
+            QUESTION: Bad bracket?
+            ANSWER: Some answer.
+            SOURCE: [1
+            TOPIC: Concept
+            QUESTION: Valid?
+            ANSWER: Valid answer.
+            SOURCE: [1]
+            TOPIC: Concept
+        """.trimIndent()
+        val parsed = GeneratedPracticeParser.parse(raw, evidence)
+        assertEquals(listOf("Valid?"), parsed.map { it.prompt })
+        assertEquals("Valid answer.", parsed.single().modelAnswer)
+        assertEquals(7, parsed.single().page)
+    }
+
+    @Test fun textReferenceInputAndOutputNeverAlias() {
+        val directory = java.io.File("fixture-reference-directory")
+        for (extension in listOf("txt", "md", "pdf")) {
+            val (input, output) = studyReferenceFiles(directory, "fixture", extension)
+            assertFalse(input == output)
+            assertEquals(directory, input.parentFile)
+            assertEquals(directory, output.parentFile)
+            assertTrue(input.name.endsWith(".$extension"))
+            assertTrue(output.name.endsWith(".txt"))
+        }
+    }
+
     @Test fun fallbackOverviewCoversStartMiddleAndEnd() {
         val chunks = (0..39).toList()
         val sample = StudyGenerationPrompt.spreadAcross(chunks, 10)

@@ -21,7 +21,8 @@ internal object AuVisualController {
             AuVisualPlan.Kind.FORMULA -> block is AuResponseBlock.Formula
             AuVisualPlan.Kind.STEPS -> block is AuResponseBlock.Steps
             AuVisualPlan.Kind.MAP -> block is AuResponseBlock.RelationshipMap
-            AuVisualPlan.Kind.PLOT, AuVisualPlan.Kind.SCATTER -> block is AuResponseBlock.NumericPlot
+            AuVisualPlan.Kind.PLOT -> block is AuResponseBlock.NumericPlot && !block.data.scatter
+            AuVisualPlan.Kind.SCATTER -> block is AuResponseBlock.NumericPlot && block.data.scatter
             AuVisualPlan.Kind.TIMELINE -> block is AuResponseBlock.Timeline
             AuVisualPlan.Kind.PEOPLE -> block is AuResponseBlock.People
             AuVisualPlan.Kind.AUTO -> false

@@ -29,6 +29,27 @@ class LocalMembershipStatusDeviceTest {
             assertTrue(runCatching { parse(JSONObject(expected.toString()).apply { remove("provider") }) }.isFailure)
         }
     }
+    @Test fun expiredPaidSnapshotsAreUnknownWithoutReinterpretingExistingRights() {
+        val checked = "2026-12-01T12:00:00Z"
+        for (plan in listOf("pro","promo_pro","premium")) {
+            for (expiry in listOf("2026-12-01T11:59:59Z",checked)) {
+                val raw = payload().put("plan",plan).put("entitlementEndsAt",expiry).toString()
+                assertTrue(runCatching { LocalMembershipClient.parse(raw,"account-a") }.isFailure)
+            }
+            val valid = payload().put("plan",plan).put("entitlementEndsAt","2026-12-01T12:00:00.001Z")
+            assertEquals(plan,LocalMembershipClient.parse(valid.toString(),"account-a").plan)
+            val indefinite = payload().put("plan",plan).put("entitlementEndsAt",JSONObject.NULL)
+            assertNull(LocalMembershipClient.parse(indefinite.toString(),"account-a").endsAt)
+        }
+        assertEquals("free",LocalMembershipClient.parse(payload().put("plan","free")
+            .put("entitlementEndsAt",checked).toString(),"account-a").plan)
+        assertEquals("admin",LocalMembershipClient.parse(payload().put("plan","admin")
+            .put("entitlementEndsAt",JSONObject.NULL).toString(),"account-a").plan)
+        for (key in listOf("checkedAt","entitlementEndsAt")) {
+            assertTrue(runCatching { LocalMembershipClient.parse(payload().put(key,"invalid").toString(),"account-a") }.isFailure)
+        }
+    }
+
     @Test fun onlyMatchingAccountAndDisabledCommercialFlagsAreAccepted() {
         assertEquals("pro", LocalMembershipClient.parse(payload().toString(), "account-a").plan)
         assertTrue(runCatching { LocalMembershipClient.parse(payload().toString(), "account-b") }.isFailure)
