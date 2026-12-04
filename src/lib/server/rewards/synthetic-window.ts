@@ -56,18 +56,29 @@ export class SyntheticRewardLedger implements RewardStore {
     return 'granted';
   }
 
-  balance(account: string, feature: RewardFeature, now: number): number {
-    if (!this.time(now)) return 0;
-    const window = this.windows.get(this.scope(account,feature));
-    return window && now < window.grant.expiresAt ? window.remaining : 0;
+  snapshot(account: string, feature: RewardFeature, now: number): {
+    remaining: number; issuedAt: number | null; expiresAt: number | null;
+  } {
+    const window = this.time(now) ? this.windows.get(this.scope(account,feature)) : undefined;
+    return window && now < window.grant.expiresAt
+      ? {remaining:window.remaining,issuedAt:window.grant.issuedAt,expiresAt:window.grant.expiresAt}
+      : {remaining:0,issuedAt:null,expiresAt:null};
   }
 
-  reserve(account: string, feature: RewardFeature, operationId: string, now: number): Status | 'rejected' {
+  balance(account: string, feature: RewardFeature, now: number): number {
+    return this.snapshot(account,feature,now).remaining;
+  }
+
+  reserve(account: string, feature: RewardFeature, operationId: string, now: number): Status | 'already_reserved' | 'rejected' {
     if (!this.time(now) || !operationId || operationId.length > 128) return 'rejected';
     const key = JSON.stringify([account,feature,operationId]);
     const previous = this.operations.get(key);
     // A retry must not allocate again, even in a subsequent window.
-    if (previous) return previous.status;
+    if (previous) {
+      // Only a newly returned 'reserved' authorizes starting the operation.
+      // Retries can inspect prior status, but cannot start it again.
+      return previous.status === 'reserved' ? 'already_reserved' : previous.status;
+    }
     const window = this.windows.get(this.scope(account,feature));
     if (!window || now >= window.grant.expiresAt || window.remaining < 1) return 'rejected';
     window.remaining--;

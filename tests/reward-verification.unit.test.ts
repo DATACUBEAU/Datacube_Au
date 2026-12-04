@@ -66,7 +66,10 @@ async function main() {
   for (const feature of features) assert.equal(ledger.balance('account-A',feature,now+200),5);
   const time = now+300;
   assert.equal(ledger.reserve('account-A','image','op-1',time),'reserved');
-  assert.equal(ledger.reserve('account-A','image','op-1',time),'reserved');
+  assert.equal(ledger.reserve('account-A','image','op-1',time),'already_reserved');
+  assert.deepEqual(ledger.snapshot('account-A','image',time),{
+    remaining:4,issuedAt:now,expiresAt:now+REWARD_WINDOW_MS,
+  });
   assert.equal(ledger.balance('account-A','image',time),4);
   assert.equal(ledger.balance('account-B','image',time),5);
   assert.equal(ledger.finish('account-B','image','op-1',true,time),'rejected');
