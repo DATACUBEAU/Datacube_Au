@@ -493,7 +493,7 @@ fun DocumentChatWorkspace(
                 messages[answerIndex] = messages[answerIndex].copy(generating = false, generationError = "AU could not understand this attachment.")
             } finally {
                 session.finishRequest(firstResponseIndex, workStartedAt, kotlinx.coroutines.currentCoroutineContext().isActive) {
-                    au.datacube.app.notifications.LocalNotificationService(context.applicationContext).showAiReady("chat-answer-$chatOwner-$threadId", "AU response is ready", au.datacube.app.notifications.TaskDestination.chat(accountId, threadId, collectionId, documentId))
+                    au.datacube.app.notifications.LocalNotificationService(context.applicationContext).showChatResponse("chat-answer-$chatOwner-$threadId", it, au.datacube.app.notifications.TaskDestination.chat(accountId, threadId, collectionId, documentId))
                 }
             }
         }
@@ -845,7 +845,7 @@ fun DocumentChatWorkspace(
                                     messages.add(ChatMessage(cleanPrompt, emptyList(), false, steps = events.toList(), generationError = "Document search could not finish. Try again."))
                                 } finally {
                                     session.finishRequest(firstResponseIndex, workStartedAt, kotlinx.coroutines.currentCoroutineContext().isActive) {
-                                        au.datacube.app.notifications.LocalNotificationService(context.applicationContext).showAiReady("chat-answer-$chatOwner-$threadId", "AU response is ready", au.datacube.app.notifications.TaskDestination.chat(accountId, threadId, collectionId, documentId))
+                                        au.datacube.app.notifications.LocalNotificationService(context.applicationContext).showChatResponse("chat-answer-$chatOwner-$threadId", it, au.datacube.app.notifications.TaskDestination.chat(accountId, threadId, collectionId, documentId))
                                     }
                                 }
                             }
