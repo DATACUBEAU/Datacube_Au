@@ -88,7 +88,7 @@ internal class AuReadAloudState(private val context: Context, private val scope:
             if (streaming) { pendingSeek.set(target); positionMs = target } else seekTo(target)
             return
         }
-        val resume = playing || job?.isActive == true
+        val resume = AuAudioPlayback.owns(job)
         revision++
         job?.cancel()
         playing = false
@@ -272,7 +272,8 @@ internal class AuReadAloudState(private val context: Context, private val scope:
         }
         scope.launch {
             delay(15_000L)
-            if (token == revision && preparing && !streaming && active == id) {
+            if (token == revision && preparing && !streaming && active == id &&
+                AuAudioPlayback.owns(job)) {
                 play(id, answer, true, neuralVoice)
                 notice = "Kokoro startup was slow · switched to Android voice"
             }
@@ -415,7 +416,7 @@ internal class AuReadAloudState(private val context: Context, private val scope:
 
     fun seekTo(targetMs: Long) {
         if (streaming || preparing || parts.isEmpty()) return
-        val resume = playing || job?.isActive == true
+        val resume = AuAudioPlayback.owns(job)
         revision++
         job?.cancel()
         playing = false

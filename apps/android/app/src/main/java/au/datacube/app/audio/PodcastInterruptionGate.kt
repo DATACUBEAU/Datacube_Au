@@ -10,6 +10,7 @@ internal class PodcastInterruptionGate {
         pause = onPause
     }
     fun ticket(): Any? = current
+    fun canStartForeground(): Boolean = current == null
     fun clear(ticket: Any) {
         if (current === ticket) {
             current = null

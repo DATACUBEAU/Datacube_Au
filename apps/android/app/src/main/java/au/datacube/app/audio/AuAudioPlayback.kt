@@ -15,9 +15,18 @@ object AuAudioPlayback {
 
     internal fun podcastTicket(): Any? = podcastGate.ticket()
     internal fun confirmPodcastPause(ticket: Any): Boolean = podcastGate.confirm(ticket)
+    internal fun owns(job: Job?): Boolean = job != null && current === job && job.isActive
 
     fun launch(context: Context, label: String, onFinished: () -> Unit = {},
         onPodcastInterrupted: (() -> Unit)? = null, block: suspend () -> Unit): Job {
+        // UI confirmation is not the only defense. Automatic fallbacks and
+        // stale seek callbacks must not silently replace a podcast.
+        if (onPodcastInterrupted == null && !podcastGate.canStartForeground()) {
+            return Job().also { rejected ->
+                rejected.cancel()
+                scope.launch { onFinished() }
+            }
+        }
         stop()
         val app = context.applicationContext
         val job = scope.launch(start = CoroutineStart.LAZY) {

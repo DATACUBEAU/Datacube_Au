@@ -12,15 +12,18 @@ class PodcastInterruptionGateTest {
         var secondPauses = 0
         gate.install(first) { firstPauses++ }
         assertSame(first, gate.ticket())
+        assertFalse(gate.canStartForeground())
         assertEquals(0, firstPauses)
         gate.install(second) { secondPauses++ }
         gate.clear(first) // delayed cleanup cannot clear the replacement
         assertFalse(gate.confirm(first))
+        assertFalse(gate.canStartForeground())
         assertEquals(0, firstPauses)
         assertEquals(0, secondPauses)
         assertTrue(gate.confirm(second))
         assertEquals(1, secondPauses)
         assertNull(gate.ticket())
+        assertTrue(gate.canStartForeground())
         assertTrue(gate.confirm(second))
         assertEquals(1, secondPauses)
     }
