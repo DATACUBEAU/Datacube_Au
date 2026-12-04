@@ -26,12 +26,9 @@ object LocalEmbeddingRuntime {
     // Runtime version is part of the vector namespace; never mix previous vectors.
     const val INDEX_ID = "$MODEL_ID:litert-text-v2-structured"
     private var active: EmbeddingEngine? = null
-    private var activePath: String? = null
-    private var activeBytes = -1L
-    private var activeModified = -1L
-    private var healthVerifiedStamp: String? = null
-    private var queryCacheStamp: String? = null
-    private val queryCache = LinkedHashMap<String, FloatArray>(16, .75f, true)
+    private var activeIdentity: VerifiedModelActivation.Identity? = null
+    private var healthVerifiedIdentity: VerifiedModelActivation.Identity? = null
+    private val queryCache = VerifiedEmbeddingQueryCache()
 
     fun available(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
@@ -51,21 +48,22 @@ object LocalEmbeddingRuntime {
             val artifact = requireNotNull(VerifiedModelDownloads.find(MODEL_ID))
             val model = File(context.filesDir, "models/installed/$MODEL_ID/${artifact.fileName}")
             check(model.isFile) { "Download the EmbeddingGemma 2 search model first." }
-            val stamp = model.absolutePath + ":" + model.length() + ":" + model.lastModified() + ":" + artifact.sha256
-            if (queryCacheStamp != stamp) {
+            val identity = VerifiedModelActivation.identity(model, artifact.sha256)
+            queryCache.select(identity)
+            if (cacheQuery && !background) queryCache.get(text)?.let { cached ->
+                if (identity == VerifiedModelActivation.identity(model, artifact.sha256)) return@admit cached
                 queryCache.clear()
-                queryCacheStamp = stamp
+                error("Search model changed during retrieval. Restore it and retry.")
             }
-            if (cacheQuery && !background) queryCache[text]?.let { return@admit it.copyOf() }
-            val resident = activePath == model.absolutePath && activeBytes == model.length() &&
-                activeModified == model.lastModified() && active != null
+            val resident = identity != null && activeIdentity == identity && active != null
             LocalComputeGate.prepare(context, LocalComputeGate.Engine.EMBEDDING, resident, model.length())
             if (!resident) {
-                active?.close()
-                active = null
-                // Check the full publisher digest when loading, even if files were imported manually.
+                closeAdmitted()
+                // Check publisher digest before opening the native engine.
                 VerifiedModelActivation.verify(model, artifact.sha256,
                     "Search model failed publisher checksum verification. Re-download it.")
+                val verified = VerifiedModelActivation.identity(model, artifact.sha256)
+                check(identity == verified) { "Search model changed during verification. Retry." }
                 val candidate = EmbeddingEngine(EmbeddingEngineConfig(
                     modelPath = model.absolutePath,
                     backend = Backend.CPU(),
@@ -73,32 +71,39 @@ object LocalEmbeddingRuntime {
                     audioBackend = null,
                     cacheDir = context.cacheDir.absolutePath
                 ))
-                candidate.initialize()
                 try {
-                    if (healthVerifiedStamp != stamp) {
-                    val first = compute(candidate, "A textbook explains concepts and definitions.")
-                    val repeated = compute(candidate, "A textbook explains concepts and definitions.")
-                    val different = compute(candidate, "Ocean tides follow gravitational forces.")
-                    check(first.size == repeated.size && first.size == different.size &&
-                        DenseVectorCodec.cosine(first, repeated) >= .99 && DenseVectorCodec.cosine(first, different) < .99999) {
-                        "Search model failed the real-vector activation health check."
+                    candidate.initialize()
+                    currentCoroutineContext().ensureActive()
+                    if (verified == null || healthVerifiedIdentity != verified) {
+                        val first = compute(candidate, "A textbook explains concepts and definitions.")
+                        val repeated = compute(candidate, "A textbook explains concepts and definitions.")
+                        val different = compute(candidate, "Ocean tides follow gravitational forces.")
+                        check(first.size == repeated.size && first.size == different.size &&
+                            DenseVectorCodec.cosine(first, repeated) >= .99 && DenseVectorCodec.cosine(first, different) < .99999) {
+                            "Search model failed the real-vector activation health check."
+                        }
                     }
-                    healthVerifiedStamp = stamp
+                    currentCoroutineContext().ensureActive()
+                    check(verified == VerifiedModelActivation.identity(model, artifact.sha256)) {
+                        "Search model changed during activation. Retry."
                     }
-                } catch (failure: Exception) {
+                    healthVerifiedIdentity = verified
+                    active = candidate
+                    activeIdentity = verified
+                } catch (failure: Throwable) {
                     runCatching { candidate.close() }
                     throw failure
                 }
-                active = candidate
-                activePath = model.absolutePath
-                activeBytes = model.length()
-                activeModified = model.lastModified()
             }
             val vector = compute(checkNotNull(active), text)
-            if (cacheQuery && !background) {
-                queryCache[text] = vector.copyOf()
-                while (queryCache.size > 16) queryCache.remove(queryCache.keys.first())
+            currentCoroutineContext().ensureActive()
+            if (identity != VerifiedModelActivation.identity(model, artifact.sha256)) {
+                queryCache.clear()
+                healthVerifiedIdentity = null
+                closeAdmitted()
+                error("Search model changed during retrieval. Restore it and retry.")
             }
+            if (cacheQuery && !background) queryCache.put(text, vector)
             vector
         }
     }
@@ -121,16 +126,14 @@ object LocalEmbeddingRuntime {
     suspend fun close() = mutex.withLock {
         closeAdmitted()
         queryCache.clear()
-        queryCacheStamp = null
-        healthVerifiedStamp = null
+        healthVerifiedIdentity = null
         VerifiedModelActivation.clear()
     }
 
     internal fun closeAdmitted() {
-        active?.close()
+        val previous = active
         active = null
-        activePath = null
-        activeBytes = -1L
-        activeModified = -1L
+        activeIdentity = null
+        previous?.close()
     }
 }
