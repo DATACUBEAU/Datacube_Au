@@ -102,6 +102,33 @@ function withEnv(
 }
 
 async function main() {
+  await run('billing rate guard separates scopes and bounds active buckets', () => {
+    const originalNow = Date.now;
+    const start = 1_000_000_000;
+    const hit = (scope: string, key: string) =>
+      consumeBillingRateLimit({scope,key,maxHits:1,windowMs:60_000});
+    try {
+      Date.now = () => start;
+      // Previously both inputs produced the key 'a:b:c'.
+      assert.equal(hit('a:b','c').limited,false);
+      assert.equal(hit('a','b:c').limited,false);
+      assert.equal(hit('a:b','c').limited,true);
+      for (let i = 0; i < 4094; i++) {
+        assert.equal(hit('capacity-fixture',String(i)).limited,false);
+      }
+      assert.equal(hit('capacity-fixture','overflow').limited,true);
+      assert.equal(hit('capacity-fixture','0').limited,true);
+      Date.now = () => start + 30_001;
+      assert.equal(hit('capacity-fixture','overflow').limited,true);
+      Date.now = () => start + 60_002;
+      assert.equal(hit('capacity-fixture','overflow').limited,false);
+      assert.equal(hit('capacity-fixture','0').limited,false);
+    } finally {
+      Date.now = originalNow;
+      hit('capacity-fixture','cleanup');
+    }
+  });
+
   await run('local launch is fail-closed without changing existing billing rights', () => {
     assert.equal(newCheckoutAvailability().enabled, false);
     assert.equal(newCheckoutAvailability().code, 'local_pro_not_launched');
