@@ -428,8 +428,14 @@ internal class AuReadAloudState(private val context: Context, private val scope:
 internal object AuReadAloudSessions {
     private val sessions = linkedMapOf<String, AuReadAloudState>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    fun get(key: String, context: Context): AuReadAloudState =
-        sessions.getOrPut(key) { AuReadAloudState(context.applicationContext, scope) }
+    fun create(context: Context): AuReadAloudState = AuReadAloudState(context.applicationContext, scope)
+    fun attach(key: String, state: AuReadAloudState) {
+        sessions.put(key, state)?.takeIf { it !== state }?.stop()
+    }
+    fun detach(key: String, state: AuReadAloudState) {
+        if (sessions[key] === state) sessions.remove(key)
+        state.stop()
+    }
     fun activate(current: AuReadAloudState) {
         sessions.values.filter { it !== current && it.active != null }.forEach { it.stop() }
     }
@@ -443,7 +449,12 @@ internal object AuReadAloudSessions {
 @Composable
 internal fun rememberAuReadAloud(key: String): AuReadAloudState {
     val context = LocalContext.current.applicationContext
-    return remember(context, key) { AuReadAloudSessions.get(key, context) }
+    val speech = remember(context, key) { AuReadAloudSessions.create(context) }
+    DisposableEffect(key, speech) {
+        AuReadAloudSessions.attach(key, speech)
+        onDispose { AuReadAloudSessions.detach(key, speech) }
+    }
+    return speech
 }
 
 @Composable
@@ -451,12 +462,15 @@ internal fun AuReadAloudAction(speech: AuReadAloudState, id: Int, answer: String
     val context = LocalContext.current
     var choosing by remember(id, answer) { mutableStateOf(false) }
     var selected by remember(id, answer) { mutableStateOf("android") }
+    val requestSpeech = rememberForegroundAudioRequest(speech, id, answer)
     IconButton(onClick = {
-        if (speech.active == id && speech.canToggle) speech.toggle()
+        if (speech.active == id && speech.canToggle) {
+            if (speech.playing) speech.toggle() else requestSpeech { speech.toggle() }
+        }
         else if (speech.active == id && speech.preparing) speech.stop()
         else if (OfflineNarrationPreferences(context).readAloudEngine == "ask" && speech.neuralAvailable) {
             selected = "android"; choosing = true
-        } else speech.playPreferred(id, answer)
+        } else requestSpeech { speech.playPreferred(id, answer) }
     }) {
         Icon(if (speech.active == id && speech.playing) Icons.Outlined.Pause else Icons.Outlined.VolumeUp,
             contentDescription = if (speech.active == id && speech.playing) "Pause read aloud" else "Read aloud",
@@ -485,8 +499,10 @@ internal fun AuReadAloudAction(speech: AuReadAloudState, id: Int, answer: String
                 }
             }, confirmButton = { TextButton(onClick = {
                 choosing = false
-                if (selected == "kokoro" && speech.neuralAvailable) speech.playKokoro(id, answer)
-                else speech.playAndroid(id, answer)
+                requestSpeech {
+                    if (selected == "kokoro" && speech.neuralAvailable) speech.playKokoro(id, answer)
+                    else speech.playAndroid(id, answer)
+                }
             }) { Text("Play") } }, dismissButton = { TextButton(onClick = { choosing = false }) { Text("Cancel") } })
     }
 }
@@ -498,10 +514,13 @@ private fun timeLabel(ms: Long): String {
 
 @Composable
 internal fun AuReadAloudBar(speech: AuReadAloudState) {
+    val requestSpeech = rememberForegroundAudioRequest(speech, "bar", speech.active)
     AnimatedVisibility(visible = speech.active != null) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = speech::toggle, enabled = speech.canToggle,
+                IconButton(onClick = {
+                    if (speech.playing) speech.toggle() else requestSpeech { speech.toggle() }
+                }, enabled = speech.canToggle,
                     modifier = Modifier.size(44.dp)) {
                     Icon(if (speech.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
                         contentDescription = if (speech.playing) "Pause read aloud" else "Resume read aloud",
