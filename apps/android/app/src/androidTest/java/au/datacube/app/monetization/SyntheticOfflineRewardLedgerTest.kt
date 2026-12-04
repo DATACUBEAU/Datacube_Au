@@ -51,8 +51,12 @@ class SyntheticOfflineRewardLedgerTest {
                 }
                 assertEquals(Outcome.RESERVED,ledger.reserve(image,op,start))
                 assertEquals(Outcome.ALREADY_RESERVED,ledger.reserve(image,op,start))
-                assertEquals(4,ledger.snapshot(image,start).remaining)
-                assertEquals(5,ledger.snapshot(RewardFeature.VOICE,start).remaining)
+                val all = ledger.snapshotAll(start)
+                assertEquals(4,all.getValue(image).remaining)
+                assertEquals(5,all.getValue(RewardFeature.VOICE).remaining)
+                assertEquals(5,all.getValue(RewardFeature.PODCAST).remaining)
+                assertTrue(all.values.all { it.status == SyntheticOfflineRewardLedger.WindowStatus.ACTIVE })
+                assertTrue(all.values.all { it.expiresAt == expiry })
                 val (payload,sig) = grant(image,2,start+1)
                 assertFalse(ledger.install(payload,sig,keys.public,start+1))
                 assertFalse(ledger.install(first.first,first.second,keys.public,start+1))
@@ -60,11 +64,17 @@ class SyntheticOfflineRewardLedgerTest {
             newLedger().use { reopened ->
                 assertEquals(Outcome.ALREADY_RESERVED,reopened.reserve(image,op,start+1))
                 assertEquals(Outcome.REJECTED,reopened.reserve(image,"rollback_fixture_01",start))
+                assertTrue(reopened.snapshotAll(start).values.all {
+                    it.status == SyntheticOfflineRewardLedger.WindowStatus.UNAVAILABLE && it.remaining == 0
+                })
                 assertEquals(Outcome.RELEASED,reopened.finish(image,op,false,start+1))
                 assertEquals(Outcome.RELEASED,reopened.finish(image,op,false,start+1))
                 assertEquals(5,reopened.snapshot(image,start+1).remaining)
                 assertEquals(Outcome.RESERVED,reopened.reserve(image,late,expiry-1))
                 assertEquals(0,reopened.snapshot(image,expiry).remaining)
+                assertTrue(reopened.snapshotAll(expiry).values.all {
+                    it.status == SyntheticOfflineRewardLedger.WindowStatus.EXPIRED && it.remaining == 0
+                })
                 assertTrue(reopened.install(second.first,second.second,keys.public,expiry))
                 assertEquals(Outcome.RELEASED,reopened.finish(image,late,false,expiry))
                 assertEquals(5,reopened.snapshot(image,expiry).remaining)
@@ -72,10 +82,16 @@ class SyntheticOfflineRewardLedgerTest {
             }
             newLedger(UUID.randomUUID().toString()).use { other ->
                 assertEquals(0,other.snapshot(image,expiry).remaining)
+                assertTrue(other.snapshotAll(expiry).values.all {
+                    it.status == SyntheticOfflineRewardLedger.WindowStatus.ABSENT
+                })
                 assertFalse(other.install(second.first,second.second,keys.public,expiry))
             }
             newLedger(d=UUID.randomUUID().toString()).use { other ->
                 assertEquals(0,other.snapshot(image,expiry).remaining)
+                assertTrue(other.snapshotAll(expiry).values.all {
+                    it.status == SyntheticOfflineRewardLedger.WindowStatus.ABSENT
+                })
                 assertFalse(other.install(second.first,second.second,keys.public,expiry))
             }
             val executor = Executors.newFixedThreadPool(3)

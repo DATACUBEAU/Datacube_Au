@@ -37,7 +37,8 @@ internal class SyntheticOfflineRewardLedger(
     }
 
     enum class Outcome { RESERVED, ALREADY_RESERVED, COMMITTED, RELEASED, REJECTED }
-    data class Snapshot(val remaining: Int, val issuedAt: Long?, val expiresAt: Long?)
+    enum class WindowStatus { ACTIVE, ABSENT, EXPIRED, UNAVAILABLE }
+    data class Snapshot(val remaining: Int, val issuedAt: Long?, val expiresAt: Long?, val status: WindowStatus)
     private data class Window(val sequence: Long, val issued: Long, val expires: Long, val units: Int, val remaining: Int)
     private data class Operation(val sequence: Long, val status: Outcome)
 
@@ -86,11 +87,27 @@ internal class SyntheticOfflineRewardLedger(
         }
     }
 
+    private fun snapshot(db: SQLiteDatabase, feature: RewardFeature, now: Long): Snapshot {
+        val current = window(db,feature) ?: return Snapshot(0,null,null,WindowStatus.ABSENT)
+        return when {
+            now < current.issued -> Snapshot(0,null,null,WindowStatus.UNAVAILABLE)
+            now >= current.expires -> Snapshot(0,current.issued,current.expires,WindowStatus.EXPIRED)
+            else -> Snapshot(current.remaining,current.issued,current.expires,WindowStatus.ACTIVE)
+        }
+    }
+
     fun snapshot(feature: RewardFeature, serverNow: Long): Snapshot =
-        transaction(serverNow,Snapshot(0,null,null)) { db ->
-            val current = window(db,feature)
-            if (current == null || serverNow !in current.issued until current.expires) Snapshot(0,null,null)
-            else Snapshot(current.remaining,current.issued,current.expires)
+        transaction(serverNow,Snapshot(0,null,null,WindowStatus.UNAVAILABLE)) { db ->
+            snapshot(db,feature,serverNow)
+        }
+
+    /** One authoritative clock watermark and one transaction for the entire UI.
+     * Storage failure or rollback cannot present a partially trusted balance. */
+    fun snapshotAll(serverNow: Long): Map<RewardFeature, Snapshot> =
+        transaction(serverNow,RewardFeature.entries.associateWith {
+            Snapshot(0,null,null,WindowStatus.UNAVAILABLE)
+        }) { db ->
+            RewardFeature.entries.associateWith { snapshot(db,it,serverNow) }
         }
 
     /** Only a fresh RESERVED authorizes the simulated operation. */
