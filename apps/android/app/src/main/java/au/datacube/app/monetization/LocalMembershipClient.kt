@@ -36,9 +36,14 @@ internal object LocalMembershipClient {
         }
         require(json.has("entitlementEndsAt"))
         val ends = if (json.isNull("entitlementEndsAt")) null else json.getString("entitlementEndsAt")
-        ends?.let { Instant.parse(it) }
+        val expiry = ends?.let { Instant.parse(it) }
         val checked = json.getString("checkedAt")
-        Instant.parse(checked)
+        val checkedInstant = Instant.parse(checked)
+        // A contradictory paid snapshot is unknown, not a downgrade to Free.
+        // Null expiry is legitimate for existing indefinite entitlements.
+        if (plan in setOf("pro", "promo_pro", "premium") && expiry != null) {
+            require(expiry.isAfter(checkedInstant))
+        }
         return LocalMembershipStatus(plan, ends, checked)
     }
 

@@ -103,7 +103,26 @@ class SyntheticOfflineRewardLedgerTest {
                 assertEquals(5,results.count { it == Outcome.RESERVED })
                 assertEquals(1,results.count { it == Outcome.REJECTED })
             } finally { executor.shutdownNow() }
-            newLedger().use { assertEquals(0,it.snapshot(image,expiry).remaining) }
+            // A committed receipt must survive close/reopen and reject a later
+            // attempted refund, including after a subsequent grant.
+            val committed = "concurrent_fixture_" + (1..6).first { n ->
+                newLedger().use { it.reserve(image,"concurrent_fixture_$n",expiry) } == Outcome.ALREADY_RESERVED
+            }
+            newLedger().use {
+                assertEquals(0,it.snapshot(image,expiry).remaining)
+                assertEquals(Outcome.COMMITTED,it.finish(image,committed,true,expiry))
+            }
+            newLedger().use {
+                assertEquals(Outcome.COMMITTED,it.reserve(image,committed,expiry))
+                assertEquals(Outcome.COMMITTED,it.finish(image,committed,false,expiry))
+                assertEquals(0,it.snapshot(image,expiry).remaining)
+                val nextStart = expiry + 7_200_000L
+                val third = grant(image,3,nextStart)
+                assertTrue(it.install(third.first,third.second,keys.public,nextStart))
+                assertEquals(Outcome.COMMITTED,it.reserve(image,committed,nextStart))
+                assertEquals(Outcome.COMMITTED,it.finish(image,committed,false,nextStart))
+                assertEquals(5,it.snapshot(image,nextStart).remaining)
+            }
         } finally { context.deleteDatabase(SyntheticOfflineRewardLedger.databaseName(fixture)) }
     }
 }
