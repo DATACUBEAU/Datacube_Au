@@ -16,6 +16,19 @@ class VerifiedModelActivationTest {
         assertFalse(cache.contains(null))
     }
 
+    @Test fun residentEngineRejectsSameSizeAndTimestampReplacement() {
+        val key = VerifiedChatEngineKey(original, null, audio = true, vision = false)
+        assertTrue(key.canServe(original.copy(), null))
+        assertTrue(key.canServe(original, null, needsAudio = true))
+        assertFalse(key.canServe(original, null, needsVision = true))
+        assertFalse(key.canServe(original, 4096))
+        assertFalse(key.canServe(original.copy(inode = 43L), null))
+        assertFalse(key.canServe(original.copy(changedSeconds = 101L), null))
+        assertFalse(key.canServe(original.copy(publisherSha256 = "b".repeat(64)), null))
+        assertFalse(key.canServe(null, null))
+        assertFalse(VerifiedChatEngineKey(null, null, false, false).canServe(null, null))
+    }
+
     @Test fun modelReplacementOrPublisherChangeInvalidatesReceipt() {
         val cache = VerifiedModelActivation.Receipts()
         cache.remember(original)
