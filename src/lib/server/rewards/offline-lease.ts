@@ -1,5 +1,6 @@
 import { createPrivateKey, sign } from 'node:crypto';
-import { REWARD_UNITS, type RewardFeature } from './reward-engine';
+// V1 wire compatibility only; V2 windows must not be converted into legacy leases.
+import { LEGACY_REWARD_UNITS, type RewardFeature } from './reward-engine';
 
 export interface OfflineRewardLease {
   id: string;
@@ -23,8 +24,8 @@ export interface OfflineAllocationStore {
 
 export function leasePayload(lease: OfflineRewardLease): string {
   if (![lease.id, lease.accountId, lease.deviceId].every(id => idPattern.test(id)) ||
-      !Object.prototype.hasOwnProperty.call(REWARD_UNITS, lease.feature) ||
-      !Number.isSafeInteger(lease.units) || lease.units < 1 || lease.units > REWARD_UNITS[lease.feature] ||
+      !Object.prototype.hasOwnProperty.call(LEGACY_REWARD_UNITS, lease.feature) ||
+      !Number.isSafeInteger(lease.units) || lease.units < 1 || lease.units > LEGACY_REWARD_UNITS[lease.feature] ||
       !Number.isSafeInteger(lease.sequence) || lease.sequence < 1 ||
       !Number.isSafeInteger(lease.issuedAt) || lease.issuedAt < 1 ||
       !Number.isSafeInteger(lease.expiresAt) || lease.expiresAt <= lease.issuedAt ||
@@ -44,7 +45,7 @@ export function signOfflineLease(lease: OfflineRewardLease, privatePem: string) 
 export async function issueOfflineLease(store: OfflineAllocationStore, accountId: string,
   deviceId: string, feature: RewardFeature, operationId: string, privatePem: string) {
   if (![accountId,deviceId,operationId].every(id => idPattern.test(id)) ||
-      !Object.prototype.hasOwnProperty.call(REWARD_UNITS,feature)) throw new Error('invalid_allocation');
+      !Object.prototype.hasOwnProperty.call(LEGACY_REWARD_UNITS,feature)) throw new Error('invalid_allocation');
   // The caller must authenticate account ownership and prove the registered device key.
   const lease = await store.allocate(accountId,deviceId,feature,operationId);
   if (!lease) return null;
