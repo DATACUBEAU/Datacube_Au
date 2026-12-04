@@ -36,7 +36,7 @@ internal object VerifiedModelActivation {
 
     private val receipts = Receipts()
 
-    private fun identity(file: File, expected: String): Identity? = runCatching {
+    internal fun identity(file: File, expected: String): Identity? = runCatching {
         val canonical = file.canonicalFile
         val stat = Os.stat(canonical.path)
         require(stat.st_size > 0 && file.isFile)
@@ -67,4 +67,19 @@ internal object VerifiedModelActivation {
 
     /** Called for explicit model release, not automatic memory-pressure eviction. */
     fun clear() = receipts.clear()
+}
+
+/** A resident native engine may serve a compatible request only while its
+ * verified artifact identity and initialization configuration still match.
+ * Unknown identity deliberately disables warm reuse. */
+internal data class VerifiedChatEngineKey(
+    val identity: VerifiedModelActivation.Identity?,
+    val contextWindow: Int?,
+    val audio: Boolean,
+    val vision: Boolean
+) {
+    fun canServe(current: VerifiedModelActivation.Identity?, window: Int?,
+        needsAudio: Boolean = false, needsVision: Boolean = false): Boolean =
+        identity != null && identity == current && contextWindow == window &&
+            (!needsAudio || audio) && (!needsVision || vision)
 }
