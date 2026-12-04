@@ -166,6 +166,9 @@ jobs:
           printf 'Verified Android package identity: au.datacube.app / %s\n' "$actual" >> "$GITHUB_STEP_SUMMARY"
           printf 'Verified App Links APK certificate SHA-256: %s\n' "$apk_sha256" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Test release review manifest validation
+        run: python3 -m unittest discover -s scripts -p test_release_review_manifest.py
+
       - name: Run lint
         run: bash ./gradlew :app:lintDebug --no-daemon
 
@@ -210,6 +213,8 @@ jobs:
           test -n "$aapt"
           git rev-parse HEAD > "$report/source-commit.txt"
           sha256sum "$apk" > "$report/apk-sha256.txt"
+          # Preserve the exact development APK before the OPPO assembly overwrites it.
+          cp "$apk" "$RUNNER_TEMP/datacube-development-unsigned-review.apk"
           "$aapt" dump badging "$apk" > "$report/apk-badging.txt"
           "$aapt" dump permissions "$apk" > "$report/merged-permissions.txt"
           "$aapt" dump xmltree "$apk" AndroidManifest.xml > "$report/merged-manifest.txt"
@@ -285,6 +290,27 @@ jobs:
         with:
           name: datacube-au-oppo-arm64-unsigned-review
           path: apps/android/app/build/oppo-review/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Verify paired release review evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/release_review_manifest.py \
+            --source "$(git rev-parse HEAD)" --version "$DATACUBE_REVIEW_VERSION_CODE" \
+            --development-apk "$RUNNER_TEMP/datacube-development-unsigned-review.apk" \
+            --development-report app/build/release-review \
+            --oppo-apk app/build/oppo-review/DataCube-AU-OPPO-unsigned-review.apk \
+            --oppo-report app/build/oppo-review \
+            --output app/build/distribution-review.json
+          rm -f "$RUNNER_TEMP/datacube-development-unsigned-review.apk"
+
+      - name: Upload paired release review manifest (not an updater manifest)
+        uses: actions/upload-artifact@v4
+        with:
+          name: datacube-au-distribution-review-manifest
+          path: apps/android/app/build/distribution-review.json
           if-no-files-found: error
           retention-days: 7
 
