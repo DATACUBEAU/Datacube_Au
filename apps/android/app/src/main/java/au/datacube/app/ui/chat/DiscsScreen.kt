@@ -457,7 +457,7 @@ fun DiscsScreen(
                     generationError = "AU could not finish this request."))
             } finally {
                 session.finishRequest(firstResponseIndex, workStartedAt, kotlinx.coroutines.currentCoroutineContext().isActive) {
-                    au.datacube.app.notifications.LocalNotificationService(context.applicationContext).showAiReady("chat-answer-$ownerId-$threadId", "AU response is ready", au.datacube.app.notifications.TaskDestination.chat(accountId, threadId, collectionId))
+                    au.datacube.app.notifications.LocalNotificationService(context.applicationContext).showChatResponse("chat-answer-$ownerId-$threadId", it, au.datacube.app.notifications.TaskDestination.chat(accountId, threadId, collectionId))
                 }
             }
         }
@@ -520,7 +520,7 @@ fun DiscsScreen(
                     generationError = "AU could not understand this attachment.")
             } finally {
                 session.finishRequest(firstResponseIndex, workStartedAt, kotlinx.coroutines.currentCoroutineContext().isActive) {
-                    au.datacube.app.notifications.LocalNotificationService(context.applicationContext).showAiReady("chat-answer-$ownerId-$threadId", "AU response is ready", au.datacube.app.notifications.TaskDestination.chat(accountId, threadId, collectionId))
+                    au.datacube.app.notifications.LocalNotificationService(context.applicationContext).showChatResponse("chat-answer-$ownerId-$threadId", it, au.datacube.app.notifications.TaskDestination.chat(accountId, threadId, collectionId))
                 }
             }
         }

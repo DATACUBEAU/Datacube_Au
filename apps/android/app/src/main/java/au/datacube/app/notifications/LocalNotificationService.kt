@@ -220,6 +220,43 @@ class LocalNotificationService(private val context: Context) {
             .setContentIntent(open).setOnlyAlertOnce(true).setAutoCancel(true).build()) }
     }
 
+    /** Only completed, visible answer prose is shown; no reasoning, source
+     * excerpts or model commands. Lock-screen public version is generic.
+     * Missing account-scoped navigation deliberately suppresses the preview.
+     */
+    fun showChatResponse(key: String, answer: String, destination: String) {
+        if (!destination.startsWith("chat-task/") || TaskDestination.validated(destination) == null) {
+            showAiReady(key, "AU response is ready", destination)
+            return
+        }
+        val manager = manager() ?: return
+        manager.createNotificationChannel(NotificationChannel("au_ai_ready", "AI and audio ready", NotificationManager.IMPORTANCE_HIGH))
+        val open = TaskDestination.pending(context, destination, key)
+        val generic = "AU response is ready"
+        val preview = ChatNotificationPreview.fromAnswer(answer) ?: generic
+        val publicNotice = Notification.Builder(context, "au_ai_ready")
+            .setSmallIcon(R.drawable.ic_notification_datacube)
+            .setContentTitle("DataCube AU").setContentText(generic)
+            .setVisibility(Notification.VISIBILITY_PUBLIC).setContentIntent(open)
+            .setAutoCancel(true).build()
+        runCatching {
+            manager.notify("au-ready-$key", 1, Notification.Builder(context, "au_ai_ready")
+                .setSmallIcon(R.drawable.ic_notification_datacube)
+                .setContentTitle("AU responded").setContentText(preview)
+                .setStyle(Notification.BigTextStyle().bigText(preview))
+                .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicNotice)
+                .setContentIntent(open).setOnlyAlertOnce(true).setAutoCancel(true).build())
+        }
+    }
+
+    fun clearChatResponses() {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        runCatching {
+            manager.activeNotifications.filter { it.tag?.startsWith("au-ready-chat-answer-") == true }
+                .forEach { manager.cancel(it.tag, it.id) }
+        }
+    }
+
     fun cancelDocument(documentId: String, legacyJobIds: Collection<String>) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         manager.cancel(tag(documentId), COMPLETE_ID)
