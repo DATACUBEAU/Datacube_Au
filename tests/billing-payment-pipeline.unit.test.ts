@@ -102,20 +102,30 @@ function withEnv(
 }
 
 async function main() {
-  await run('billing limiter expires old buckets and fails closed at capacity', () => {
+  await run('billing rate guard separates scopes and bounds active buckets', () => {
     const originalNow = Date.now;
+    const start = 1_000_000_000;
+    const hit = (scope: string, key: string) =>
+      consumeBillingRateLimit({scope,key,maxHits:1,windowMs:60_000});
     try {
-      Date.now = () => 1_000_000_000;
-      for (let i = 0; i < 4096; i++) {
-        assert.equal(consumeBillingRateLimit({scope:'capacity-fixture',key:String(i),maxHits:1,windowMs:60000}).limited,false);
+      Date.now = () => start;
+      // Previously both inputs produced the key 'a:b:c'.
+      assert.equal(hit('a:b','c').limited,false);
+      assert.equal(hit('a','b:c').limited,false);
+      assert.equal(hit('a:b','c').limited,true);
+      for (let i = 0; i < 4094; i++) {
+        assert.equal(hit('capacity-fixture',String(i)).limited,false);
       }
-      assert.equal(consumeBillingRateLimit({scope:'capacity-fixture',key:'overflow',maxHits:1,windowMs:60000}).limited,true);
-      Date.now = () => 1_000_060_001;
-      assert.equal(consumeBillingRateLimit({scope:'capacity-fixture',key:'overflow',maxHits:1,windowMs:60000}).limited,false);
+      assert.equal(hit('capacity-fixture','overflow').limited,true);
+      assert.equal(hit('capacity-fixture','0').limited,true);
+      Date.now = () => start + 30_001;
+      assert.equal(hit('capacity-fixture','overflow').limited,true);
+      Date.now = () => start + 60_002;
+      assert.equal(hit('capacity-fixture','overflow').limited,false);
+      assert.equal(hit('capacity-fixture','0').limited,false);
     } finally {
       Date.now = originalNow;
-      // Force an expiry sweep so other cases run against their normal clock.
-      consumeBillingRateLimit({scope:'capacity-fixture',key:'cleanup',maxHits:1,windowMs:1000});
+      hit('capacity-fixture','cleanup');
     }
   });
 

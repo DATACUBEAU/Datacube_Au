@@ -24,8 +24,10 @@ type StoredRequestIdempotencyRecord = {
   expires_at: string | null;
 };
 
+// This process-local guard is a bounded safety net, not a distributed quota.
 const routeBuckets = new Map<string, RateLimitBucket>();
 const MAX_RATE_BUCKETS = 4096;
+const SWEEP_INTERVAL_MS = 30_000;
 let nextSweepAt = 0;
 
 function isSchemaDriftError(error: any): boolean {
@@ -78,16 +80,22 @@ export function consumeBillingRateLimit(input: {
   windowMs: number;
 }): { limited: boolean; retryAfterSeconds: number } {
   const now = Date.now();
-  if (now >= nextSweepAt || routeBuckets.size >= MAX_RATE_BUCKETS) {
-    for (const [key, bucket] of routeBuckets) if (bucket.resetAt <= now) routeBuckets.delete(key);
-    nextSweepAt = now + 30_000;
+  // Never sweep on every rejected request at capacity. A bounded sweep
+  // prevents random keys from turning the limiter into an O(n) hot path.
+  if (now >= nextSweepAt) {
+    for (const [key, bucket] of routeBuckets) {
+      if (bucket.resetAt <= now) routeBuckets.delete(key);
+    }
+    nextSweepAt = now + SWEEP_INTERVAL_MS;
   }
-  const cacheKey = createHash('sha256').update(JSON.stringify([input.scope, input.key])).digest('hex');
+  const cacheKey = createHash('sha256').update(JSON.stringify([input.scope,input.key])).digest('hex');
   const current = routeBuckets.get(cacheKey);
 
   if (!current || current.resetAt <= now) {
+    // Keep existing live limits intact instead of evicting them to admit
+    // new identities. A new identity can retry after the next sweep.
     if (!current && routeBuckets.size >= MAX_RATE_BUCKETS) {
-      return { limited: true, retryAfterSeconds: 30 };
+      return { limited: true, retryAfterSeconds: Math.max(1,Math.ceil((nextSweepAt-now)/1000)) };
     }
     routeBuckets.set(cacheKey, {
       count: 1,
