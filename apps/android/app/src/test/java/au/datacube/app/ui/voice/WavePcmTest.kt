@@ -48,6 +48,17 @@ class WavePcmTest {
         assertEquals(256_000, WavePcm.captureBufferBytes(256_000))
     }
 
+    @Test fun playbackWatchdogRejectsStallsAndResetsOnPositionChanges() {
+        val watchdog = VoicePlaybackWatchdog(0, 1000L)
+        assertEquals(true, watchdog.progressing(0, 15_999L))
+        assertEquals(false, watchdog.progressing(0, 16_000L))
+        assertEquals(true, watchdog.progressing(1200, 16_001L))
+        assertEquals(true, watchdog.progressing(1200, 31_000L))
+        assertEquals(false, watchdog.progressing(1200, 31_001L))
+        assertEquals(true, watchdog.progressing(500, 31_002L))
+        assertEquals(false, watchdog.progressing(500, 46_002L))
+    }
+
     @Test fun rejectsAudioLargerThanConsentBound() {
         assertThrows(IllegalArgumentException::class.java) {
             WavePcm.header(WavePcm.MAX_AUDIO_BYTES + 1)
