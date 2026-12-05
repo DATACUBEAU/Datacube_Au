@@ -60,3 +60,18 @@ test('synthetic report rejects ambiguous or identifying payloads and replay conf
   assert.throws(()=>buildSyntheticDistributionReport(Array(4097).fill(row)),/exceeds limit/);
   assert.deepEqual(buildSyntheticDistributionReport([{...row,consent:false}]).groups,[]);
 });
+
+
+import { readFileSync } from 'node:fs';
+
+test('public download distinguishes test builds from approved production releases', () => {
+  const page = readFileSync('src/app/download/page.tsx', 'utf8');
+  assert.match(page, /Android test release/);
+  assert.match(page, /Production distribution is pending security and release review/);
+  assert.match(page, /Test version \{release.versionName\}/);
+  assert.match(page, /Download test APK/);
+  assert.match(page, /Do not bypass browser or Android security warnings/);
+  assert.match(page, /If Play Protect flags the app as harmful, don’t install it/);
+  assert.doesNotMatch(page, /Download anyway/);
+  assert.match(page, /same package and signing identity/);
+});
