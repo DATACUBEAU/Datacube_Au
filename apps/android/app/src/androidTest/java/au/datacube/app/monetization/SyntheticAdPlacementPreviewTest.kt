@@ -1,5 +1,10 @@
 package au.datacube.app.monetization
 
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import java.util.UUID
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
@@ -74,6 +79,54 @@ class SyntheticAdPlacementPreviewTest {
             rule.runOnIdle { state.value = denied }
             panel.assertDoesNotExist()
             rule.onNodeWithText("Core learning stays available").assertExists()
+        }
+    }
+
+    @Test fun offlineAndRecreatedPreviewCannotMintPersistedRewardWindows() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val fixture = UUID.randomUUID().toString()
+        val account = UUID.randomUUID().toString()
+        val device = UUID.randomUUID().toString()
+        val state = mutableStateOf(eligible)
+        val attached = mutableStateOf(true)
+        val now = 1000L
+        fun readBalances() = SyntheticOfflineRewardLedger(context, fixture, account, device).use {
+            it.snapshotAll(now)
+        }
+        try {
+            val before = readBalances()
+            assertTrue(before.values.all {
+                it.status == SyntheticOfflineRewardLedger.WindowStatus.ABSENT && it.remaining == 0
+            })
+            rule.setContent {
+                DataCubeTheme {
+                    Column {
+                        Text("Core learning stays available")
+                        if (attached.value) {
+                            SyntheticAdPlacementPreview(DistributionAdChannel.WEBSITE,
+                                NativeAdPlacement.HOME, state.value)
+                        }
+                    }
+                }
+            }
+            val panel = rule.onNodeWithTag("synthetic-ad-placement")
+            panel.assertExists()
+            rule.runOnIdle { state.value = eligible.copy(online = false) }
+            panel.assertDoesNotExist()
+            rule.runOnIdle { attached.value = false }
+            panel.assertDoesNotExist()
+            rule.runOnIdle { attached.value = true }
+            panel.assertDoesNotExist()
+            rule.onNodeWithText("Core learning stays available").assertExists()
+            assertEquals(before, readBalances())
+            // Reconnection alone does not restore consent or provider readiness.
+            rule.runOnIdle { state.value = eligible.copy(consentAllowsAds = false, providerReady = false) }
+            panel.assertDoesNotExist()
+            rule.runOnIdle { state.value = eligible }
+            panel.assertExists()
+            assertEquals(before, readBalances())
+        } finally {
+            context.deleteDatabase(SyntheticOfflineRewardLedger.databaseName(fixture))
         }
     }
 }
