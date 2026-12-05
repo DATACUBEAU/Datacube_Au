@@ -364,16 +364,14 @@ class PodcastOverviewSession(private val documentId: String) {
         val json = JSONObject(AtomicFile(file).openRead().bufferedReader().use { it.readText() })
         if (json.optInt("version") != 1) return emptyList()
         val array = json.optJSONArray("turns") ?: return emptyList()
-        val content = (0 until minOf(array.length(), PodcastDialogue.MAX_TURNS)).mapNotNull { i ->
-            val entry = array.optJSONObject(i) ?: return@mapNotNull null
-            val role = runCatching {
-                PodcastSpeaker.valueOf(entry.optString("speaker"))
-            }.getOrNull() ?: return@mapNotNull null
-            val words = PodcastDialogue.sanitize(entry.optString("text"))
-            if (words.length < 12) return@mapNotNull null
+        if (array.length() !in 4..PodcastDialogue.MAX_TURNS) return emptyList()
+        return PodcastDialogue.restore((0 until array.length()).map { i ->
+            val entry = array.optJSONObject(i) ?: return@map null
+            val speaker = entry.opt("speaker") as? String ?: return@map null
+            val words = entry.opt("text") as? String ?: return@map null
+            val role = runCatching { PodcastSpeaker.valueOf(speaker) }.getOrNull() ?: return@map null
             PodcastTurn(role, words)
-        }
-        return if (content.size >= 4) content else emptyList()
+        })
     }
 
     private fun saveFile(dir: File, script: List<PodcastTurn>) {
