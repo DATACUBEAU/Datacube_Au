@@ -87,9 +87,18 @@ test('Conex preview never represents synthetic activity as live metrics', () => 
   assert.equal(preview.report.duplicateEvents, 1);
   assert.equal(preview.report.excludedByConsent, 1);
   assert.equal(preview.report.groups.reduce((n, row) => n + row.firstLaunchEvents, 0), 2);
+  const website = preview.report.groups.find(group => group.channel === 'website')!;
+  const oppo = preview.report.groups.find(group => group.channel === 'oppo')!;
+  assert.deepEqual(website.rewardEvents.image, { verified: 1, granted: 1, expired: 0, committed: 1 });
+  assert.deepEqual(website.rewardEvents.voice, { verified: 1, granted: 1, expired: 1, committed: 0 });
+  assert.deepEqual(oppo.rewardEvents.podcast, { verified: 1, granted: 1, expired: 0, committed: 0 });
   const panel = readFileSync('src/components/admin/conex-distribution-preview.tsx', 'utf8');
   assert.match(panel, /No provider reporting is connected/);
   assert.match(panel, /Fixed synthetic fixtures only/);
+  assert.match(panel, /Synthetic reward lifecycle by feature/);
+  assert.match(panel, /counts\.verified/);
+  assert.match(panel, /counts\.expired/);
+  assert.match(panel, /not unique users, remaining allowance, actual ad views or revenue/);
   assert.match(panel, /Unavailable/);
   assert.match(panel, /Registered account totals remain in the Users tab/);
   assert.doesNotMatch(panel, /\bfetch\s*\(|localStorage|sessionStorage/);
