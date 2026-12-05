@@ -37,6 +37,17 @@ class WavePcmTest {
         assertEquals(false, guard.matches("owner-a", "thread-a"))
     }
 
+    @Test fun captureBufferRejectsUnsupportedFormatsAndAlignsPcmFrames() {
+        listOf(-3, -2, -1, 0, 256_001, Int.MAX_VALUE).forEach { minimum ->
+            assertThrows(IllegalStateException::class.java) { WavePcm.captureBufferBytes(minimum) }
+        }
+        assertEquals(4096, WavePcm.captureBufferBytes(1))
+        assertEquals(4096, WavePcm.captureBufferBytes(4096))
+        assertEquals(4098, WavePcm.captureBufferBytes(4097))
+        assertEquals(256_000, WavePcm.captureBufferBytes(255_999))
+        assertEquals(256_000, WavePcm.captureBufferBytes(256_000))
+    }
+
     @Test fun rejectsAudioLargerThanConsentBound() {
         assertThrows(IllegalArgumentException::class.java) {
             WavePcm.header(WavePcm.MAX_AUDIO_BYTES + 1)
