@@ -75,6 +75,37 @@ async function main() {
     assert.deepEqual(operations, ['signout', 'au_messages', 'au_sessions']);
   });
 
+  await run('malformed preflight responses prevent all account deletion mutations', async () => {
+    const userId = '00000000-0000-4000-8000-000000000001';
+    for (const fault of ['subscription', 'transactions', 'buckets', 'duplicate-buckets', 'schema']) {
+      const operations: string[] = [];
+      const client = {
+        from() {
+          return {
+            select() { return {eq() { return {
+              maybeSingle:async()=>({data:fault === 'subscription' ? undefined : null,error:null}),
+              limit:async()=>({data:fault === 'schema' ? null : [],error:null}),
+              in:()=>({limit:async()=>({data:fault === 'transactions' ? null : [],error:null})}),
+            }; }}; },
+            delete() { operations.push('row-delete'); return {eq:async()=>({error:null})}; },
+          };
+        },
+        storage:{
+          listBuckets:async()=>({data:fault === 'buckets' ? [{}] :
+            fault === 'duplicate-buckets' ? [{id:'documents'},{id:'documents'}] : [],error:null}),
+          from:()=>({remove:async()=>{operations.push('storage-remove');return {error:null};}}),
+        },
+        auth:{admin:{
+          signOut:async()=>{operations.push('signout');return {error:null};},
+          deleteUser:async()=>{operations.push('auth-delete');return {error:null};},
+        }},
+      } as unknown as SupabaseClient;
+      await assert.rejects(deleteOwnAccount(client,userId,'fixture'),
+        /preflight|Turn off automatic renewal/);
+      assert.deepEqual(operations, [], fault);
+    }
+  });
+
   await run('residual storage prevents final auth removal even after successful remove response', async () => {
     const operations: string[] = [];
     const userId = '00000000-0000-4000-8000-000000000001';
