@@ -25,6 +25,18 @@ class WavePcmTest {
         assertEquals(samples, data.getInt(40))
     }
 
+    @Test fun voiceSessionRejectsOtherAccountsThreadsAndDisposedRecorders() {
+        val guard = VoiceNoteSessionGuard("owner-a", "thread-a")
+        assertEquals(true, guard.matches("owner-a", "thread-a"))
+        assertEquals(false, guard.matches("owner-b", "thread-a"))
+        assertEquals(false, guard.matches("owner-a", "thread-b"))
+        guard.invalidate()
+        assertEquals(false, guard.matches("owner-a", "thread-a"))
+        val replacement = VoiceNoteSessionGuard("owner-a", "thread-a")
+        assertEquals(true, replacement.matches("owner-a", "thread-a"))
+        assertEquals(false, guard.matches("owner-a", "thread-a"))
+    }
+
     @Test fun rejectsAudioLargerThanConsentBound() {
         assertThrows(IllegalArgumentException::class.java) {
             WavePcm.header(WavePcm.MAX_AUDIO_BYTES + 1)
