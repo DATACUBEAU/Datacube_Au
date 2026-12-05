@@ -1,4 +1,6 @@
 package au.datacube.app.notifications
+import au.datacube.app.ui.documents.GeneratedStudyMode
+import au.datacube.app.ui.documents.destination
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -26,6 +28,16 @@ class TaskDestinationTest {
         assertTrue(keys.intersect(TaskDestination.documentCompletionKeys("sample-other").toSet()).isEmpty())
         assertTrue(TaskDestination.documentCompletionKeys("../other").isEmpty())
         assertTrue(TaskDestination.documentCompletionKeys("").isEmpty())
+    }
+
+    @Test fun explicitStudyDestinationsDoNotDependOnNotificationKeyPrefixes() {
+        for (id in listOf("sample", "model-example", "apk-example")) {
+            assertEquals("document/$id?tab=1", GeneratedStudyMode.NOTES.destination(id))
+            assertEquals("document/$id?tab=2", GeneratedStudyMode.REVISION.destination(id))
+            assertEquals("document/$id?tab=3", GeneratedStudyMode.PRACTICE.destination(id))
+            assertEquals("document/$id?tab=4", TaskDestination.document(id, 4))
+        }
+        assertEquals("documents", GeneratedStudyMode.NOTES.destination("../other"))
     }
 
     @Test fun updateNotificationsOpenSpecificUpdateDestination() {
