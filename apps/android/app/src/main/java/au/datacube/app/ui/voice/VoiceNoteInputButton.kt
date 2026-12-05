@@ -6,11 +6,12 @@ import android.media.MediaPlayer
 import au.datacube.app.audio.AuAudioPlayback
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.BackHandler
@@ -334,33 +335,58 @@ internal fun VoiceNoteComposer(
     }
 }
 
-/** Serialize voice notes with read-aloud and podcasts. Release the player on stop,
- * screen disposal, errors and natural completion. Never start overlapping playback. */
-private suspend fun playPrivateVoiceNote(path: String, onPlayer: (MediaPlayer?) -> Unit) = suspendCancellableCoroutine<Unit> { continuation ->
-    val player = MediaPlayer()
-    fun release() { runCatching { player.release() } }
-    continuation.invokeOnCancellation { release() }
-    try {
-        player.setDataSource(path)
-        player.setOnPreparedListener { if (continuation.isActive) runCatching { onPlayer(it); it.start() }.onFailure { error ->
-            release()
-            if (continuation.isActive) continuation.resumeWithException(error)
-        } }
-        player.setOnCompletionListener {
-            release()
-            if (continuation.isActive) continuation.resume(Unit)
+/** Elapsed monotonic time without a position change, including a lost
+ * completion callback. Seeks count as movement, not as a new playback. */
+internal class VoicePlaybackWatchdog(private var position: Int, private var lastMovementMs: Long) {
+    fun progressing(currentPosition: Int, nowMs: Long): Boolean {
+        if (currentPosition != position) {
+            position = currentPosition
+            lastMovementMs = nowMs
         }
-        player.setOnErrorListener { _, _, _ ->
-            release()
-            if (continuation.isActive) continuation.resumeWithException(IllegalStateException("Voice note could not play."))
-            true
-        }
-        player.prepareAsync()
-    } catch (error: Exception) {
-        release()
-        if (continuation.isActive) continuation.resumeWithException(error)
+        return nowMs - lastMovementMs < 15_000L
     }
 }
+
+/** Serialize voice notes with read-aloud and podcasts. Bound callback waits
+ * and release exactly once, including cancellation and stalled playback. */
+private suspend fun playPrivateVoiceNote(path: String, onPlayer: (MediaPlayer?) -> Unit) =
+    withContext(Dispatchers.Main.immediate) {
+        val player = MediaPlayer()
+        val prepared = CompletableDeferred<Unit>()
+        val completed = CompletableDeferred<Unit>()
+        try {
+            player.setDataSource(path)
+            player.setOnPreparedListener { prepared.complete(Unit) }
+            player.setOnCompletionListener { completed.complete(Unit) }
+            player.setOnErrorListener { _, _, _ ->
+                val failure = IllegalStateException("Voice note could not play.")
+                prepared.completeExceptionally(failure)
+                completed.completeExceptionally(failure)
+                true
+            }
+            player.prepareAsync()
+            check(withTimeoutOrNull(10_000L) { prepared.await(); true } == true) {
+                "Voice note preparation timed out."
+            }
+            if (!completed.isCompleted) {
+                player.start()
+                onPlayer(player)
+                val watchdog = VoicePlaybackWatchdog(player.currentPosition, android.os.SystemClock.elapsedRealtime())
+                while (!completed.isCompleted) {
+                    delay(200L)
+                    if (!completed.isCompleted) {
+                        check(watchdog.progressing(player.currentPosition, android.os.SystemClock.elapsedRealtime())) {
+                            "Voice note playback stopped progressing."
+                        }
+                    }
+                }
+            }
+            completed.await()
+        } finally {
+            runCatching { player.release() }
+            onPlayer(null)
+        }
+    }
 
 /** Private voice bubble with an actual stop control. */
 @Composable
