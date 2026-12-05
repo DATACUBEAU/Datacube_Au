@@ -91,6 +91,15 @@ internal data class GeneratedStudySection(val topic: String, val details: String
 
 /** Only represent sections actually emitted by AU; no fabricated concepts. */
 internal object GeneratedStudySectionParser {
+    private val topicLine = Regex("""(?i)^[ \t]*(?:#{1,3}[ \t]*)?TOPIC:[ \t]*(\S[^\r\n]*?)[ \t]*$""")
+
+    /** Only explicit, nonempty TOPIC lines become fallback concept-map nodes.
+     * Inspect each line independently so a missing title never consumes prose. */
+    fun fallbackTopics(text: String): List<String> =
+        text.lineSequence().mapNotNull { topicLine.matchEntire(it)?.groupValues?.get(1) }
+            .map { it.replace('|', ' ').replace('*', ' ').trim().take(65) }
+            .filter { it.isNotBlank() }.distinct().take(4).toList()
+
     fun parse(text: String): List<GeneratedStudySection> {
         if (text.isBlank()) return emptyList()
         val marker = Regex("""(?im)^(?:#{1,3}[ \t]*)?(?:TOPIC|PRIORITY):[ \t]*(\S[^\r\n]*?)[ \t]*$""")
@@ -271,9 +280,7 @@ class GeneratedStudySession {
                     val hasConceptMap = blocks.any { it is au.datacube.app.ui.common.AuResponseBlock.Tree ||
                         it is au.datacube.app.ui.common.AuResponseBlock.Workflow }
                     if (!hasConceptMap) {
-                        val topics = Regex("""(?im)^(?:#{1,3}\s*)?TOPIC:\s*(.+?)\s*$""")
-                            .findAll(complete).map { it.groupValues[1].replace('|', ' ').replace('*', ' ').trim().take(65) }
-                            .filter { it.isNotBlank() }.distinct().take(4).toList()
+                        val topics = GeneratedStudySectionParser.fallbackTopics(complete)
                         if (topics.isNotEmpty()) {
                             val root = documentName.replace('|', ' ').replace('\n', ' ').replace('\r', ' ').trim().take(65).ifBlank { "Study notes" }
                             val tree = buildString {
