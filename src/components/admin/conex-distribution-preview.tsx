@@ -52,6 +52,27 @@ export function ConexDistributionPreview() {
                 </tbody>
               </table>
             </div>
+            <div className="mt-4 overflow-x-auto rounded-lg border">
+              <table className="w-full min-w-[560px] text-left text-sm">
+                <caption className="p-3 text-left font-medium">Synthetic reward lifecycle by feature</caption>
+                <thead className="bg-muted/40">
+                  <tr>{['Build / installer / version', 'Feature', 'Verified', 'Granted', 'Expired', 'Committed'].map(label => <th key={label} scope="col" className="p-3">{label}</th>)}</tr>
+                </thead>
+                <tbody>
+                  {report.groups.flatMap(group => Object.entries(group.rewardEvents).map(([feature, counts]) => (
+                    <tr className="border-t" key={JSON.stringify([group.channel, group.reportedSource, group.versionCode, feature])}>
+                      <td className="p-3">{group.channel} / {group.reportedSource} / {group.versionCode}</td>
+                      <th scope="row" className="p-3 font-medium">{feature}</th>
+                      <td className="p-3">{counts.verified}</td>
+                      <td className="p-3">{counts.granted}</td>
+                      <td className="p-3">{counts.expired}</td>
+                      <td className="p-3">{counts.committed}</td>
+                    </tr>
+                  )))}
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-2 text-xs text-muted-foreground">Fixture event counts only, not unique users, remaining allowance, actual ad views or revenue.</p>
             <p className="mt-3 text-xs text-muted-foreground">Duplicate fixture events ignored: {report.duplicateEvents}. Excluded by simulated consent: {report.excludedByConsent}.</p>
           </details>
         </CardContent>
