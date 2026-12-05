@@ -41,6 +41,10 @@ async function main() {
     assert.equal(paths.length,101);
     assert.equal(paths[100],'owner/nested/final.pdf');
     await assert.rejects(collectAccountFiles(async()=>{throw new Error('storage listing failed');},'owner'));
+    await assert.rejects(collectAccountFiles(async()=>null as never,'owner'), /Invalid storage listing/);
+    await assert.rejects(collectAccountFiles(async()=>[{name:'unknown'}],'owner'), /Unclassified storage entry/);
+    await assert.rejects(collectAccountFiles(async()=>[{name:'duplicate',id:'a'},{name:'duplicate',id:'b'}],'owner'), /Duplicate storage entry/);
+    await assert.rejects(collectAccountFiles(async()=>Array.from({length:100},(_,i)=>({name:'file'+i,id:String(i)})),'owner'), /Duplicate storage entry/);
   });
 
   await run('account deletion preflights every owner field and never deletes auth on cleanup failure', async () => {
@@ -69,6 +73,36 @@ async function main() {
     assert.ok(!operations.includes('auth-delete'));
     // Revocation is now required before the first destructive operation.
     assert.deepEqual(operations, ['signout', 'au_messages', 'au_sessions']);
+  });
+
+  await run('residual storage prevents final auth removal even after successful remove response', async () => {
+    const operations: string[] = [];
+    const userId = '00000000-0000-4000-8000-000000000001';
+    const client = {
+      from() {
+        return {
+          select() { return {eq() { return {
+            maybeSingle:async()=>({data:null,error:null}),
+            limit:async()=>({data:[],error:null}),
+            in:()=>({limit:async()=>({data:[],error:null})}),
+          }; }}; },
+          delete() { return {eq:async()=>({error:null})}; },
+        };
+      },
+      storage:{
+        listBuckets:async()=>({data:[{id:'documents'}],error:null}),
+        from:()=>({
+          list:async(folder:string)=>({data:folder===userId?[{name:'residual.pdf',id:'fixture'}]:[],error:null}),
+          remove:async()=>{operations.push('remove');return {error:null};},
+        }),
+      },
+      auth:{admin:{
+        signOut:async()=>{operations.push('signout');return {error:null};},
+        deleteUser:async()=>{operations.push('auth-delete');return {error:null};},
+      }},
+    } as unknown as SupabaseClient;
+    await assert.rejects(deleteOwnAccount(client,userId,'fixture'),/storage verification/);
+    assert.deepEqual(operations,['signout','remove']);
   });
 
   await run('cron retention route is server-secret protected and supports aggregate dry-run', () => {

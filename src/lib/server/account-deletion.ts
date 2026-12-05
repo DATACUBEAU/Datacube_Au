@@ -65,6 +65,7 @@ export async function collectAccountFiles(
   const paths: string[] = [];
   const pending = [root];
   const visited = new Set<string>();
+  const seenEntries = new Set<string>();
   const PAGE = 100;
   let pages = 0;
   while (pending.length) {
@@ -74,12 +75,16 @@ export async function collectAccountFiles(
     for (let offset = 0; ; offset += PAGE) {
       if (++pages > 200 || paths.length > 10_000) throw new Error('Account storage cleanup exceeds safe bounds');
       const entries = await list(folder, offset);
+      if (!Array.isArray(entries) || entries.length > PAGE) throw new Error('Invalid storage listing');
       for (const entry of entries) {
-        if (!entry.name || entry.name.includes('/') || entry.name === '.' || entry.name === '..')
+        if (!entry || typeof entry.name !== 'string' || !entry.name || entry.name.includes('/') || entry.name === '.' || entry.name === '..')
           throw new Error('Unexpected storage entry');
         const path = folder + '/' + entry.name;
-        if (entry.id || entry.metadata) paths.push(path);
-        else pending.push(path);
+        if (seenEntries.has(path)) throw new Error('Duplicate storage entry');
+        seenEntries.add(path);
+        if (typeof entry.id === 'string' && entry.id.length > 0) paths.push(path);
+        else if (entry.id === null && entry.metadata == null) pending.push(path);
+        else throw new Error('Unclassified storage entry');
       }
       if (entries.length < PAGE) break;
     }
@@ -106,22 +111,25 @@ export async function deleteOwnAccount(supabase: SupabaseClient, userId: string,
   if (transactions?.length) throw new AccountDeletionBlocked('payment_pending', 'A payment is still being processed. Please resolve it before deleting your account.');
   // Both historic private buckets and both observed ownership layouts.
   const { data: buckets, error: bucketError } = await supabase.storage.listBuckets();
-  if (bucketError) throw deletionError('bucket preflight', bucketError);
+  if (bucketError || !Array.isArray(buckets)) throw deletionError('bucket preflight', bucketError);
   const known = new Set(['DataCube', 'documents', process.env.NEXT_PUBLIC_SUPABASE_BUCKET, process.env.BUCKET].filter(Boolean));
   const fileSets: Array<{ bucket: string; paths: string[] }> = [];
-  for (const bucket of buckets || []) {
-    if (!known.has(bucket.id)) continue;
-    const storage = supabase.storage.from(bucket.id);
+  async function listOwnedFiles(bucketId: string): Promise<string[]> {
+    const storage = supabase.storage.from(bucketId);
     const paths = new Set<string>();
     for (const root of [userId, 'uploads/' + userId]) {
       const found = await collectAccountFiles(async (folder, offset) => {
         const { data, error } = await storage.list(folder, { limit: 100, offset, sortBy: { column: 'name', order: 'asc' } });
-        if (error) throw deletionError('storage listing', error);
-        return data || [];
+        if (error || !Array.isArray(data)) throw deletionError('storage listing', error);
+        return data;
       }, root);
       found.forEach(path => paths.add(path));
     }
-    fileSets.push({ bucket: bucket.id, paths: [...paths] });
+    return [...paths];
+  }
+  for (const bucket of buckets) {
+    if (!known.has(bucket.id)) continue;
+    fileSets.push({ bucket: bucket.id, paths: await listOwnedFiles(bucket.id) });
   }
   // Confirm the deployed schema exposes every planned ownership field before
   // the first irreversible operation. A stale schema must fail before cleanup.
@@ -144,6 +152,14 @@ export async function deleteOwnAccount(supabase: SupabaseClient, userId: string,
   for (const [table, column] of USER_DATA) {
     const { error } = await supabase.from(table).delete().eq(column, userId);
     if (error) throw deletionError('row removal ' + table + '.' + column, error);
+  }
+  // A successful remove response is not proof that a prefix is empty.
+  // Detect residual/new files before removing auth. This is a check, not a
+  // write fence: a concurrent upload can still race this final observation.
+  for (const { bucket } of fileSets) {
+    if ((await listOwnedFiles(bucket)).length !== 0) {
+      throw new Error('Account deletion failed at storage verification');
+    }
   }
   // The auth row is deliberately last; the remaining auth-linked data uses
   // foreign key cascades. Do not claim success if the final operation fails.
