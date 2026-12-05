@@ -16,12 +16,10 @@ import {
   type RetentionTargetType,
 } from '@/lib/server/retention-policy';
 import { isProtectedOwnerUserId } from '@/lib/admin/protected-owner';
+import { requireRetentionLeaseDecision, RetentionLeaseUnavailableError } from '@/lib/server/retention-lease';
 
 const DEFAULT_BUCKET = firstEnv('BUCKET', 'NEXT_PUBLIC_SUPABASE_BUCKET') || 'documents';
 const DEFAULT_PREVIEW_LIMIT = 50;
-const RETENTION_LOCAL_LEASE_TTL_MS = 15 * 60 * 1000;
-
-let localRetentionLease: { workerId: string; expiresAtMs: number } | null = null;
 
 type SupabaseAdmin = ReturnType<typeof createSupabaseAdminClient>;
 
@@ -285,19 +283,6 @@ function isMissingColumnError(error: unknown): boolean {
   );
 }
 
-function isMissingFunctionError(error: unknown): boolean {
-  const code = String((error as any)?.code || '').trim().toUpperCase();
-  const message = String((error as any)?.message || '').toLowerCase();
-  return (
-    code === '42883' ||
-    code === 'PGRST202' ||
-    (message.includes('function') && message.includes('does not exist')) ||
-    message.includes('could not find the function') ||
-    message.includes('could not find the public.try_claim_retention_lease') ||
-    message.includes('could not find the public.release_retention_lease')
-  );
-}
-
 function isReadOnlyRelationError(error: unknown): boolean {
   const code = String((error as any)?.code || '').trim().toUpperCase();
   const message = String((error as any)?.message || '').toLowerCase();
@@ -309,25 +294,6 @@ function isReadOnlyRelationError(error: unknown): boolean {
     message.includes('not automatically updatable') ||
     message.includes('read-only')
   );
-}
-
-function claimLocalRetentionLease(workerId: string): boolean {
-  const nowMs = Date.now();
-  if (localRetentionLease && localRetentionLease.expiresAtMs > nowMs) {
-    return localRetentionLease.workerId === workerId;
-  }
-
-  localRetentionLease = {
-    workerId,
-    expiresAtMs: nowMs + RETENTION_LOCAL_LEASE_TTL_MS,
-  };
-  return true;
-}
-
-function releaseLocalRetentionLease(workerId: string): void {
-  if (localRetentionLease?.workerId === workerId) {
-    localRetentionLease = null;
-  }
 }
 
 function isAuthUserMissingError(error: unknown): boolean {
@@ -655,37 +621,27 @@ async function finishRunRecord(
 }
 
 async function claimLease(supabase: SupabaseAdmin, workerId: string): Promise<boolean> {
-  const { data, error } = await supabase.rpc('try_claim_retention_lease', {
-    p_lease_key: 'retention_cleanup',
-    p_worker_id: workerId,
-    p_ttl_seconds: 900,
-  });
-  if (error) {
-    if (isMissingFunctionError(error)) {
-      logRetention('lease-fallback', { reason: 'db_lease_rpc_missing' });
-      return claimLocalRetentionLease(workerId);
-    }
-    throw error;
+  // The local-first migration retires this RPC. Never replace a missing
+  // distributed lease with a per-process lock or claim a cleanup succeeded.
+  try {
+    const { data, error } = await supabase.rpc('try_claim_retention_lease', {
+      p_lease_key: 'retention_cleanup',
+      p_worker_id: workerId,
+      p_ttl_seconds: 900,
+    });
+    return requireRetentionLeaseDecision(data, error);
+  } catch {
+    logRetention('lease-unavailable', { reason: 'distributed_lease_unavailable' });
+    throw new RetentionLeaseUnavailableError();
   }
-  if (typeof data === 'boolean') {
-    return data;
-  }
-  return Boolean((data as any)?.claimed);
 }
 
 async function releaseLease(supabase: SupabaseAdmin, workerId: string): Promise<void> {
-  const { error } = await supabase.rpc('release_retention_lease', {
+  const { data, error } = await supabase.rpc('release_retention_lease', {
     p_lease_key: 'retention_cleanup',
     p_worker_id: workerId,
   });
-  if (error && isMissingFunctionError(error)) {
-    releaseLocalRetentionLease(workerId);
-    return;
-  }
-  if (error && !isMissingRelationError(error)) {
-    throw error;
-  }
-  releaseLocalRetentionLease(workerId);
+  if (!requireRetentionLeaseDecision(data, error)) throw new RetentionLeaseUnavailableError();
 }
 
 function buildUserSnapshots(

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { timingSafeEqual } from 'crypto';
 import { runRetentionCleanup } from '@/lib/server/retention';
+import { RetentionLeaseUnavailableError } from '@/lib/server/retention-lease';
 
 export const runtime = 'nodejs';
 
@@ -66,7 +67,10 @@ async function handleRun(req: NextRequest) {
       },
       { status: 200 },
     );
-  } catch {
+  } catch (error) {
+    if (error instanceof RetentionLeaseUnavailableError) {
+      return jsonNoStore({ error: 'retention_lease_unavailable', message: 'Automatic cleanup is unavailable.' }, { status: 503 });
+    }
     return jsonNoStore(
       {
         error: 'retention_cleanup_failed',
