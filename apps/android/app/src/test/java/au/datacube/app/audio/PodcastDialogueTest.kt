@@ -39,6 +39,26 @@ class PodcastDialogueTest {
         assertTrue(PodcastDialogue.restore(List(4) { valid }.flatten()).isEmpty())
     }
 
+    @Test fun invalidatedPodcastCannotRestoreOrWriteAnOldTranscript() {
+        val lifetime = PodcastTranscriptLifetime()
+        val original = requireNotNull(lifetime.ticket())
+        var cached = false
+        assertTrue(lifetime.runIfCurrent(original) { cached = true })
+        lifetime.invalidate { cached = false }
+        assertTrue(!lifetime.runIfCurrent(original) { cached = true })
+        assertTrue(!cached)
+        val current = requireNotNull(lifetime.ticket())
+        assertTrue(lifetime.runIfCurrent(current) { cached = true })
+        lifetime.invalidate(retire = true) { cached = false }
+        assertEquals(null, lifetime.ticket())
+        assertTrue(!lifetime.runIfCurrent(current) { cached = true })
+        assertTrue(!cached)
+        val replacement = PodcastTranscriptLifetime()
+        assertTrue(replacement.runIfCurrent(requireNotNull(replacement.ticket())) { cached = true })
+        assertTrue(!lifetime.runIfCurrent(current) { cached = false })
+        assertTrue(cached)
+    }
+
     @Test fun preservesLongTurnAndKeepsTypicalPodcastSentenceTogether() {
         val passage = ("A continuous explanation connects the ideas without dropping words. ").repeat(12).trim()
         assertEquals(passage, PodcastDialogue.sanitize(passage))
