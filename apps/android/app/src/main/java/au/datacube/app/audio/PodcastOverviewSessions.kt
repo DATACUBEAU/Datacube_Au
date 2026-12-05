@@ -6,6 +6,7 @@ import au.datacube.app.ui.documents.PersistentStudyNotes
 import android.content.Context
 import au.datacube.app.work.AuBackgroundWork
 import au.datacube.app.notifications.LocalNotificationService
+import au.datacube.app.notifications.TaskDestination
 import android.os.SystemClock
 import android.util.AtomicFile
 import androidx.compose.runtime.getValue
@@ -124,7 +125,7 @@ class PodcastOverviewSession(private val documentId: String) {
         waveform = emptyList()
         activeSpeakerIndex = -1
         playbackStage = if (startTurn == 0) "Preparing the voices" else "Resuming part ${startTurn + 1}"
-        playbackJob = AuAudioPlayback.launch(app, "Preparing or playing podcast", onPodcastInterrupted = ::pauseForForegroundVoice, onFinished = {
+        playbackJob = AuAudioPlayback.launch(app, "Preparing or playing podcast", destination = TaskDestination.document(documentId, 4), onPodcastInterrupted = ::pauseForForegroundVoice, onFinished = {
             if (token == playbackRevision) {
                 listening = false
                 activeSpeakerIndex = -1
@@ -377,7 +378,7 @@ class PodcastOverviewSession(private val documentId: String) {
                 job = null
             }
         }
-        job?.let { AuBackgroundWork.track(app, it, "Preparing podcast conversation") }
+        job?.let { AuBackgroundWork.track(app, it, "Preparing podcast conversation", TaskDestination.document(documentId, 4)) }
     }
 
     fun stop() {
