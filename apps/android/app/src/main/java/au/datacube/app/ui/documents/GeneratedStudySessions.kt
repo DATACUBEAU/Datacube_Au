@@ -22,6 +22,7 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -118,6 +119,7 @@ class GeneratedStudySession {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var generation: Job? = null
     private var restored = false
+    private var disposed = false
     var restoring by mutableStateOf(false)
         private set
     var response by mutableStateOf("")
@@ -140,14 +142,14 @@ class GeneratedStudySession {
         private set
 
     fun restoreNotes(context: Context, documentId: String) {
-        if (restored || restoring || working) return
+        if (disposed || restored || restoring || working) return
         restoring = true
         val app = context.applicationContext
         scope.launch {
             try {
                 val saved = PersistentStudyNotes.load(app.filesDir,documentId)
                 withContext(Dispatchers.Main) {
-                    if (!working && response.isBlank() && saved != null) {
+                    if (!disposed && !working && response.isBlank() && saved != null) {
                         response = saved.text
                         sources = saved.sources
                         processedBlocks = saved.processedBlocks
@@ -157,8 +159,10 @@ class GeneratedStudySession {
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { /* Unreadable or obsolete notes can be regenerated. */ }
             finally { withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
-                restored = true
-                restoring = false
+                if (!disposed) {
+                    restored = true
+                    restoring = false
+                }
             } }
         }
     }
@@ -169,8 +173,9 @@ class GeneratedStudySession {
         questionCount: Int = 5, questionStyle: String = "Explain",
         focus: String = "All topics"
     ) {
-        if (working || restoring || !LocalGenerativeEngine.installed(context)) {
-            if (!working) error = "Select an installed AU model in Models to generate content."
+        if (disposed || working || restoring || attaching) return
+        if (!LocalGenerativeEngine.installed(context)) {
+            error = "Select an installed AU model in Models to generate content."
             return
         }
         generation?.cancel()
@@ -296,6 +301,7 @@ class GeneratedStudySession {
                     response = complete.take(18_000)
                     stage = "Ready"
                 }
+                currentCoroutineContext().ensureActive()
                 LocalNotificationService(app).showAiReady("$documentId-${mode.name}", when (mode) {
                     GeneratedStudyMode.NOTES -> "Smart Notes are ready"
                     GeneratedStudyMode.REVISION -> "Revision forecast is ready"
@@ -304,16 +310,18 @@ class GeneratedStudySession {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
+                currentCoroutineContext().ensureActive()
                 withContext(Dispatchers.Main) {
-                    error = failure.message ?: "AU could not generate study content."
+                    if (!disposed) error = failure.message ?: "AU could not generate study content."
                 }
+                currentCoroutineContext().ensureActive()
                 runCatching { LocalNotificationService(app).showAiReady("$documentId-${mode.name}", "Study generation needs attention. Open AU to review.") }
             }
         }
         generation = job
         job.invokeOnCompletion { cause ->
             scope.launch(Dispatchers.Main) {
-                if (generation === job) {
+                if (!disposed && generation === job) {
                     if (cause is CancellationException) stage = "Stopped"
                     working = false
                     generation = null
@@ -332,9 +340,29 @@ class GeneratedStudySession {
         }
     }
 
+    /** Permanent disposal is distinct from stopping an answer. All child jobs,
+     * including restore and attachment extraction, belong to this session.
+     * Called from the UI/session owner when the document or account leaves. */
+    internal fun dispose() {
+        if (disposed) return
+        disposed = true
+        scope.cancel()
+        generation = null
+        response = ""
+        sources = emptyList()
+        processedBlocks = 0
+        attachmentLabel = null
+        attachmentText = null
+        error = null
+        stage = ""
+        working = false
+        restoring = false
+        attaching = false
+    }
+
     /** Optional PDF/TXT/MD attachment, chosen explicitly by the user. */
     fun attach(context: Context, uri: Uri) {
-        if (attaching || working) return
+        if (disposed || attaching || working) return
         attaching = true
         error = null
         scope.launch {
@@ -393,24 +421,28 @@ class GeneratedStudySession {
                 }
                 require(read > 40 && String(chars, 0, read).isNotBlank()) { "The attachment has too little readable text." }
                 withContext(Dispatchers.Main) {
-                    attachmentLabel = label.take(90)
-                    attachmentText = String(chars, 0, read)
+                    if (!disposed) {
+                        attachmentLabel = label.take(90)
+                        attachmentText = String(chars, 0, read)
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 withContext(Dispatchers.Main) {
-                    error = failure.message ?: "Could not read the additional reference."
+                    if (!disposed) error = failure.message ?: "Could not read the additional reference."
                 }
             } finally {
                 original?.delete()
                 extracted?.delete()
-                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) { attaching = false }
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
+                    if (!disposed) attaching = false
+                }
             }
         }
     }
     fun removeAttachment() {
-        if (working || attaching) return
+        if (disposed || working || attaching) return
         attachmentText = null
         attachmentLabel = null
     }
@@ -424,12 +456,12 @@ object GeneratedStudySessions {
         return active.getOrPut(key) { GeneratedStudySession() }
     }
     @Synchronized fun releaseAll() {
-        active.values.forEach { it.stop() }
+        active.values.forEach { it.dispose() }
         active.clear()
     }
     @Synchronized fun clear(documentId: String) {
         active.keys.filter { it.startsWith("$documentId:") }.forEach { key ->
-            active.remove(key)?.stop()
+            active.remove(key)?.dispose()
         }
     }
 }

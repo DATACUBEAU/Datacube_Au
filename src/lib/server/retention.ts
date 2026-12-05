@@ -16,6 +16,7 @@ import {
   type RetentionTargetType,
 } from '@/lib/server/retention-policy';
 import { isProtectedOwnerUserId } from '@/lib/admin/protected-owner';
+import { requireRetentionLeaseDecision, RetentionLeaseUnavailableError } from '@/lib/server/retention-lease';
 
 const DEFAULT_BUCKET = firstEnv('BUCKET', 'NEXT_PUBLIC_SUPABASE_BUCKET') || 'documents';
 const DEFAULT_PREVIEW_LIMIT = 50;
@@ -279,19 +280,6 @@ function isMissingColumnError(error: unknown): boolean {
     code === '42703' ||
     (message.includes('column') && message.includes('does not exist')) ||
     (details.includes('column') && details.includes('does not exist'))
-  );
-}
-
-function isMissingFunctionError(error: unknown): boolean {
-  const code = String((error as any)?.code || '').trim().toUpperCase();
-  const message = String((error as any)?.message || '').toLowerCase();
-  return (
-    code === '42883' ||
-    code === 'PGRST202' ||
-    (message.includes('function') && message.includes('does not exist')) ||
-    message.includes('could not find the function') ||
-    message.includes('could not find the public.try_claim_retention_lease') ||
-    message.includes('could not find the public.release_retention_lease')
   );
 }
 
@@ -633,30 +621,27 @@ async function finishRunRecord(
 }
 
 async function claimLease(supabase: SupabaseAdmin, workerId: string): Promise<boolean> {
-  const { data, error } = await supabase.rpc('try_claim_retention_lease', {
-    p_lease_key: 'retention_cleanup',
-    p_worker_id: workerId,
-    p_ttl_seconds: 900,
-  });
-  if (error) {
-    if (isMissingFunctionError(error)) {
-      logRetention('lease-unavailable', { reason: 'db_lease_rpc_missing' });
-      throw new Error('Retention execution requires the distributed database lease.');
-    }
-    throw error;
+  // The local-first migration retires this RPC. Never replace a missing
+  // distributed lease with a per-process lock or claim a cleanup succeeded.
+  try {
+    const { data, error } = await supabase.rpc('try_claim_retention_lease', {
+      p_lease_key: 'retention_cleanup',
+      p_worker_id: workerId,
+      p_ttl_seconds: 900,
+    });
+    return requireRetentionLeaseDecision(data, error);
+  } catch {
+    logRetention('lease-unavailable', { reason: 'distributed_lease_unavailable' });
+    throw new RetentionLeaseUnavailableError();
   }
-  if (typeof data === 'boolean') {
-    return data;
-  }
-  return Boolean((data as any)?.claimed);
 }
 
 async function releaseLease(supabase: SupabaseAdmin, workerId: string): Promise<void> {
-  const { error } = await supabase.rpc('release_retention_lease', {
+  const { data, error } = await supabase.rpc('release_retention_lease', {
     p_lease_key: 'retention_cleanup',
     p_worker_id: workerId,
   });
-  if (error) throw error;
+  if (!requireRetentionLeaseDecision(data, error)) throw new RetentionLeaseUnavailableError();
 }
 
 function buildUserSnapshots(

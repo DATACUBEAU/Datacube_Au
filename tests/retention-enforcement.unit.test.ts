@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { requireRetentionLeaseDecision, RetentionLeaseUnavailableError } from '../src/lib/server/retention-lease';
 import { collectAccountFiles, deleteOwnAccount, deletionBillingBlocked } from '../src/lib/server/account-deletion';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
@@ -161,14 +162,33 @@ async function main() {
     assert.match(retention, /lastError: deleteError\.message/);
   });
 
-  await run('missing retention lease RPC stops execution instead of using a local lock', () => {
+  await run('distributed lease errors and malformed responses fail closed', () => {
+    assert.equal(requireRetentionLeaseDecision(true, null), true);
+    assert.equal(requireRetentionLeaseDecision(false, null), false);
+    for (const payload of [null, undefined, 'true', 1, { claimed: true }, { claimed: 'false' }, []]) {
+      assert.throws(() => requireRetentionLeaseDecision(payload, null), RetentionLeaseUnavailableError);
+    }
+    for (const error of [{ code: '42883' }, { code: 'PGRST202' }, { code: '42501' }, new Error('network')]) {
+      assert.throws(() => requireRetentionLeaseDecision(true, error), RetentionLeaseUnavailableError);
+    }
+  });
+
+  await run('retired lease cannot authorize scheduled cleanup via a local fallback', () => {
+    const retirement = readRepoFile('supabase', 'migrations', '20261115183703_retire_legacy_document_pipeline_local_first.sql');
+    assert.match(retirement, /drop function if exists public\.try_claim_retention_lease\(text, text, integer\)/i);
+    assert.match(retirement, /drop function if exists public\.release_retention_lease\(text, text\)/i);
     const retention = readRepoFile('src', 'lib', 'server', 'retention.ts');
-    assert.match(retention, /function isMissingFunctionError/);
-    assert.match(retention, /code === '42883'/);
-    assert.match(retention, /code === 'PGRST202'/);
-    assert.match(retention, /Retention execution requires the distributed database lease/);
-    assert.doesNotMatch(retention, /claimLocalRetentionLease/);
-    assert.doesNotMatch(retention, /releaseLocalRetentionLease/);
+    assert.doesNotMatch(retention, /claimLocalRetentionLease|releaseLocalRetentionLease|RETENTION_LOCAL_LEASE_TTL_MS/);
+    const runBody = retention.slice(retention.indexOf('export async function runRetentionCleanup'), retention.indexOf('export async function deleteUserAccountWithRetention'));
+    assert.match(runBody, /await claimLease\(supabase, workerId\)[\s\S]*await createRunRecord[\s\S]*await processDocumentCandidate/);
+    for (const route of [
+      readRepoFile('src', 'app', 'api', 'cron', 'retention', 'route.ts'),
+      readRepoFile('src', 'app', 'api', 'admin', 'retention', 'route.ts'),
+    ]) {
+      assert.match(route, /error instanceof RetentionLeaseUnavailableError/);
+      assert.match(route, /retention_lease_unavailable/);
+      assert.match(route, /status: 503/);
+    }
   });
 
   await run('authenticated activity is updated through a server-only route', () => {

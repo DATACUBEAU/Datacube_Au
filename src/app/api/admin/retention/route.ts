@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getRetentionOverview, runRetentionCleanup } from '@/lib/server/retention';
+import { RetentionLeaseUnavailableError } from '@/lib/server/retention-lease';
 import {
   AccessControlError,
   requireAdmin,
@@ -27,6 +28,10 @@ async function requireConexAdmin(req: NextRequest) {
 }
 
 function jsonError(error: unknown) {
+  if (error instanceof RetentionLeaseUnavailableError) {
+    return NextResponse.json({ error: 'retention_lease_unavailable', details: 'Automatic cleanup is unavailable.' },
+      { status: 503, headers: { 'Cache-Control': 'no-store' } });
+  }
   if (error instanceof AccessControlError) {
     return NextResponse.json(
       { error: error.decision.code || 'forbidden', details: error.decision.reason },

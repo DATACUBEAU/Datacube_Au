@@ -1,0 +1,8 @@
+# Synthetic placement preview — December 5, 2026
+
+This instrumentation-only Compose fixture exercises existing NativeAdPolicy using simulated channel and eligibility state. Website/Uptodown map to the website fixture; OPPO maps to the store fixture; development has no fixture. Only Home, document overview and Settings may show the labeled noninteractive placeholder. Unknown/ineligible age, denied consent, offline, background, ad-free, busy and provider-unavailable conditions remove it immediately on recomposition. The test harness keeps unrelated learning content present.
+
+The fixture is in src/androidTest only, not app navigation or an installable production feature. It has no SDK initialization, provider IDs, network calls, actual advertisements, impression tracking, click handlers, timers, reward issuance, payment, or entitlement enforcement. All state is simulated; no personal data is read. Existing production AdServingMode.DISABLED and release checks remain unchanged. These tests verify policy-driven appearance/removal, not an advertising provider integration or actual Android lifecycle callbacks. Production release, eligible publisher and provider approval, consent/privacy review, verified signing and real-device acceptance remain separate gates.
+
+
+An additional instrumentation regression recreates the local preview while offline, checks reconnect without consent/readiness, and reopens a fresh synthetic SQLite ledger before and after. All three test windows must remain absent with zero balance. This verifies fixture separation only; no offline advertising cache, real lifecycle or provider integration is introduced.
