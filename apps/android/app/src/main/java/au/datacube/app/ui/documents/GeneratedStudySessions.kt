@@ -305,24 +305,27 @@ class GeneratedStudySession {
                     PersistentStudyNotes.save(app.filesDir,documentId,sourceHash,complete,sources, sequential?.blocks ?: 0)
                 }
                 withContext(Dispatchers.Main) {
-                    response = complete.take(18_000)
-                    stage = "Ready"
+                    currentCoroutineContext().ensureActive()
+                    publishIfActive {
+                        response = complete.take(18_000)
+                        stage = "Ready"
+                        LocalNotificationService(app).showAiReady("$documentId-${mode.name}", when (mode) {
+                            GeneratedStudyMode.NOTES -> "Smart Notes are ready"
+                            GeneratedStudyMode.REVISION -> "Revision forecast is ready"
+                            GeneratedStudyMode.PRACTICE -> "Practice questions are ready"
+                        })
+                    }
                 }
-                currentCoroutineContext().ensureActive()
-                LocalNotificationService(app).showAiReady("$documentId-${mode.name}", when (mode) {
-                    GeneratedStudyMode.NOTES -> "Smart Notes are ready"
-                    GeneratedStudyMode.REVISION -> "Revision forecast is ready"
-                    GeneratedStudyMode.PRACTICE -> "Practice questions are ready"
-                })
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                currentCoroutineContext().ensureActive()
                 withContext(Dispatchers.Main) {
-                    if (!disposed) error = failure.message ?: "AU could not generate study content."
+                    currentCoroutineContext().ensureActive()
+                    publishIfActive {
+                        error = failure.message ?: "AU could not generate study content."
+                        runCatching { LocalNotificationService(app).showAiReady("$documentId-${mode.name}", "Study generation needs attention. Open AU to review.") }
+                    }
                 }
-                currentCoroutineContext().ensureActive()
-                runCatching { LocalNotificationService(app).showAiReady("$documentId-${mode.name}", "Study generation needs attention. Open AU to review.") }
             }
         }
         generation = job
@@ -337,6 +340,12 @@ class GeneratedStudySession {
         }
         job.start()
         AuBackgroundWork.track(app, job, "Preparing study content", au.datacube.app.notifications.TaskDestination.document(documentId, when (mode) { GeneratedStudyMode.NOTES -> 1; GeneratedStudyMode.REVISION -> 2; GeneratedStudyMode.PRACTICE -> 3 }))
+    }
+
+    /** Publication and disposal are serialized on the main dispatcher. */
+    @androidx.annotation.MainThread
+    internal fun publishIfActive(publish: () -> Unit) {
+        if (!disposed) publish()
     }
 
     fun stop() {
