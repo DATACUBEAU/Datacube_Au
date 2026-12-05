@@ -1,6 +1,9 @@
 # DataCube AU — zero-budget launch decision
 Date: 2026-11-25. This decision supersedes earlier plans to activate cloud AI at launch.
 
+## Current reward contract — December 2 supersession (synthetic only)
+The earlier ten-use, 1,800-second podcast and five-hour proposals below are historical, not the current implementation contract. The canonical V2 synthetic policy in `src/lib/server/rewards/reward-engine.ts` defines five uses **per feature** (image, voice note and podcast) for two hours from issuance. A window expires at its deadline; unused units do not carry forward, and a fresh verified fixture is required to create a replacement window. An active window cannot stack or extend even when exhausted. A reservation from an expired window may settle but must never credit a replacement window. Historical V1 lease units remain wire-compatible and must not be reinterpreted as V2 uses. This does not authorize live rewards, ad requests, account tracking, checkout, or production distribution. Core learning stays available without advertisements.
+
 ## Scope
 - Kotlin/Jetpack Compose is the active Android client; Room, WorkManager and local models remain the inference/document backbone.
 - Local inference, RAG, study tools, voice, podcasts, document storage and previously authenticated offline access remain on-device.
