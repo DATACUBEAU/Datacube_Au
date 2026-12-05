@@ -7,7 +7,8 @@ type Subscription = {
 
 /** Account removal cannot stand in for provider cancellation. */
 export function deletionBillingBlocked(row: Subscription | null): boolean {
-  if (!row) return false;
+  if (row === null) return false;
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return true;
   const status = String(row.status || '').trim().toLowerCase();
   if (['canceled', 'cancelled', 'expired'].includes(status)) return false;
   if (status !== 'non_renewing' || row.cancel_at_period_end !== true) return true;
@@ -107,11 +108,15 @@ export async function deleteOwnAccount(supabase: SupabaseClient, userId: string,
   // while a checkout is in flight can orphan a payment.
   const { data: transactions, error: transactionError } = await supabase.from('billing_transactions')
     .select('status').eq('user_id', userId).in('status', ['pending', 'processing', 'initialized']).limit(1);
-  if (transactionError) throw deletionError('transaction preflight', transactionError);
-  if (transactions?.length) throw new AccountDeletionBlocked('payment_pending', 'A payment is still being processed. Please resolve it before deleting your account.');
+  if (transactionError || !Array.isArray(transactions)) throw deletionError('transaction preflight', transactionError);
+  if (transactions.length) throw new AccountDeletionBlocked('payment_pending', 'A payment is still being processed. Please resolve it before deleting your account.');
   // Both historic private buckets and both observed ownership layouts.
   const { data: buckets, error: bucketError } = await supabase.storage.listBuckets();
-  if (bucketError || !Array.isArray(buckets)) throw deletionError('bucket preflight', bucketError);
+  if (bucketError || !Array.isArray(buckets) || buckets.some(bucket =>
+    !bucket || typeof bucket.id !== 'string' || !bucket.id.trim()) ||
+    new Set(buckets.map(bucket => bucket.id)).size !== buckets.length) {
+    throw deletionError('bucket preflight', bucketError);
+  }
   const known = new Set(['DataCube', 'documents', process.env.NEXT_PUBLIC_SUPABASE_BUCKET, process.env.BUCKET].filter(Boolean));
   const fileSets: Array<{ bucket: string; paths: string[] }> = [];
   async function listOwnedFiles(bucketId: string): Promise<string[]> {
@@ -135,8 +140,10 @@ export async function deleteOwnAccount(supabase: SupabaseClient, userId: string,
   // the first irreversible operation. A stale schema must fail before cleanup.
   for (const [table, column] of USER_DATA) {
     // A bounded GET retains PostgREST error codes; HEAD can discard error bodies.
-    const { error } = await supabase.from(table).select(column).eq(column, userId).limit(1);
-    if (error) throw deletionError('schema preflight ' + table + '.' + column, error);
+    const { data, error } = await supabase.from(table).select(column).eq(column, userId).limit(1);
+    if (error || !Array.isArray(data) || data.length > 1) {
+      throw deletionError('schema preflight ' + table + '.' + column, error);
+    }
   }
   // Revoke refresh sessions before the first storage or row mutation. Existing
   // access JWTs remain valid until expiry; this is not a distributed write fence.
