@@ -18,6 +18,16 @@ class TaskDestinationTest {
         assertEquals("app-updates",TaskDestination.navigationRoute(TaskDestination.UPDATES,account))
     }
 
+    @Test fun documentCleanupTargetsOnlyExactStudyNotifications() {
+        val keys = TaskDestination.documentCompletionKeys("sample")
+        assertEquals(listOf("sample-NOTES", "sample-REVISION", "sample-PRACTICE", "sample-podcast"), keys)
+        assertEquals(listOf(1, 2, 3, 4).map { "document/sample?tab=$it" },
+            keys.map { TaskDestination.forCompletion(it) })
+        assertTrue(keys.intersect(TaskDestination.documentCompletionKeys("sample-other").toSet()).isEmpty())
+        assertTrue(TaskDestination.documentCompletionKeys("../other").isEmpty())
+        assertTrue(TaskDestination.documentCompletionKeys("").isEmpty())
+    }
+
     @Test fun updateNotificationsOpenSpecificUpdateDestination() {
         assertEquals("app-updates", TaskDestination.forCompletion("apk-123"))
         assertEquals("app-updates", TaskDestination.validated(TaskDestination.UPDATES))
