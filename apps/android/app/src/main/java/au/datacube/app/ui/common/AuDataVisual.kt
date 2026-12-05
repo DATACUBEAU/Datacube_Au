@@ -37,11 +37,15 @@ internal fun AuNumericPlot(data: AuPlotData) {
         }
         extent(data.series.map { it.x }) to extent(data.series.map { it.y })
     }
+    val (xTicks,yTicks) = remember(bounds) {
+        auPlotAxisTicks(bounds.first.first, bounds.first.second) to
+            auPlotAxisTicks(bounds.second.first, bounds.second.second)
+    }
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)) {
         Text(data.title,style=MaterialTheme.typography.titleMedium)
         Text(data.yLabel,style=MaterialTheme.typography.labelMedium)
         Canvas(Modifier.fillMaxWidth().aspectRatio(1.45f).semantics {
-            contentDescription="${data.title}. ${data.series.size} points. Horizontal axis ${data.xLabel}, vertical axis ${data.yLabel}."
+            contentDescription="${data.title}. ${data.series.size} points. Horizontal axis ${data.xLabel}: ${xTicks.joinToString { it.second }}. Vertical axis ${data.yLabel}: ${yTicks.joinToString { it.second }}."
         }) {
             val left=62.dp.toPx(); val right=(size.width-12.dp.toPx()).coerceAtLeast(left+1)
             val top=12.dp.toPx(); val bottom=(size.height-28.dp.toPx()).coerceAtLeast(top+1)
@@ -56,8 +60,6 @@ internal fun AuNumericPlot(data: AuPlotData) {
                 val measured = paint.measureText(label)
                 if (measured > width && width > 0f) paint.textSize *= width / measured
             }
-            val xTicks = auPlotAxisTicks(xRange.first, xRange.second)
-            val yTicks = auPlotAxisTicks(yRange.first, yRange.second)
             xTicks.forEach { (xv, label) ->
                 drawLine(grid,Offset(x(xv),top),Offset(x(xv),bottom),1.dp.toPx())
                 fitLabel(label, (right-left)/4f-2.dp.toPx())
