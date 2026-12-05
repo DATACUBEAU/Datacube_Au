@@ -20,13 +20,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import au.datacube.app.data.rag.*
-import java.util.Locale
 import kotlin.math.*
 
-private fun number(value: Double): String =
-    if (abs(value) >= 10000 || (value != 0.0 && abs(value) < .001))
-        String.format(Locale.ROOT,"%.2e",value)
-    else String.format(Locale.ROOT,"%.3f",value).trimEnd('0').trimEnd('.').let { if(it=="-0") "0" else it }
+private fun number(value: Double): String = formatAuVisualNumber(value)
 
 @Composable
 internal fun AuNumericPlot(data: AuPlotData) {
@@ -53,14 +49,24 @@ internal fun AuNumericPlot(data: AuPlotData) {
             fun x(v:Double)=left+((v-xRange.first)/(xRange.second-xRange.first)).toFloat()*(right-left)
             fun y(v:Double)=bottom-((v-yRange.first)/(yRange.second-yRange.first)).toFloat()*(bottom-top)
             val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply { color=ink.toArgb();textSize=10.dp.toPx() }
-            for(i in 0..4) {
-                val xv=xRange.first+(xRange.second-xRange.first)*i/4
-                val yv=yRange.first+(yRange.second-yRange.first)*i/4
+            // Fit distinct labels to their axis slots rather than silently rounding
+            // different measurements to the same visible number.
+            fun fitLabel(label: String, width: Float) {
+                paint.textSize = 10.dp.toPx()
+                val measured = paint.measureText(label)
+                if (measured > width && width > 0f) paint.textSize *= width / measured
+            }
+            val xTicks = auPlotAxisTicks(xRange.first, xRange.second)
+            val yTicks = auPlotAxisTicks(yRange.first, yRange.second)
+            xTicks.forEach { (xv, label) ->
                 drawLine(grid,Offset(x(xv),top),Offset(x(xv),bottom),1.dp.toPx())
-                drawLine(grid,Offset(left,y(yv)),Offset(right,y(yv)),1.dp.toPx())
-                val label=number(xv)
+                fitLabel(label, (right-left)/4f-2.dp.toPx())
                 drawContext.canvas.nativeCanvas.drawText(label,(x(xv)-paint.measureText(label)/2).coerceIn(0f,(size.width-paint.measureText(label)).coerceAtLeast(0f)),bottom+15.dp.toPx(),paint)
-                drawContext.canvas.nativeCanvas.drawText(number(yv),2.dp.toPx(),y(yv)+3.dp.toPx(),paint)
+            }
+            yTicks.forEach { (yv, label) ->
+                drawLine(grid,Offset(left,y(yv)),Offset(right,y(yv)),1.dp.toPx())
+                fitLabel(label, left-5.dp.toPx())
+                drawContext.canvas.nativeCanvas.drawText(label,2.dp.toPx(),y(yv)+3.dp.toPx(),paint)
             }
             if(0.0 in xRange.first..xRange.second) drawLine(ink,Offset(x(0.0),top),Offset(x(0.0),bottom),1.dp.toPx())
             if(0.0 in yRange.first..yRange.second) drawLine(ink,Offset(left,y(0.0)),Offset(right,y(0.0)),1.dp.toPx())
