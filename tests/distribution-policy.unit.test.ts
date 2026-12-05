@@ -75,3 +75,26 @@ test('public download distinguishes test builds from approved production release
   assert.doesNotMatch(page, /Download anyway/);
   assert.match(page, /same package and signing identity/);
 });
+
+
+import { buildDistributionPreview } from '../src/lib/conex/distribution-preview';
+
+test('Conex preview never represents synthetic activity as live metrics', () => {
+  const preview = buildDistributionPreview();
+  assert.equal(preview.mode, 'synthetic');
+  assert.deepEqual(preview.live, { impressions: null, rewardedCompletions: null, revenue: null, storeDownloads: null });
+  assert.equal(preview.report.groups.length, 2);
+  assert.equal(preview.report.duplicateEvents, 1);
+  assert.equal(preview.report.excludedByConsent, 1);
+  assert.equal(preview.report.groups.reduce((n, row) => n + row.firstLaunchEvents, 0), 2);
+  const panel = readFileSync('src/components/admin/conex-distribution-preview.tsx', 'utf8');
+  assert.match(panel, /No provider reporting is connected/);
+  assert.match(panel, /Fixed synthetic fixtures only/);
+  assert.match(panel, /Unavailable/);
+  assert.match(panel, /Registered account totals remain in the Users tab/);
+  assert.doesNotMatch(panel, /\bfetch\s*\(|localStorage|sessionStorage/);
+  const page = readFileSync('src/app/conex/page.tsx', 'utf8');
+  const unlocked = page.indexOf('if (step === 3)');
+  const tab = page.indexOf('<TabsContent value="distribution"');
+  assert.ok(unlocked >= 0 && tab > unlocked);
+});
