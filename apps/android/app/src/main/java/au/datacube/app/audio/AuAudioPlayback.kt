@@ -18,7 +18,7 @@ object AuAudioPlayback {
     internal fun owns(job: Job?): Boolean = job != null && current === job && job.isActive
 
     fun launch(context: Context, label: String, onFinished: () -> Unit = {},
-        onPodcastInterrupted: (() -> Unit)? = null, block: suspend () -> Unit): Job {
+        onPodcastInterrupted: (() -> Unit)? = null, destination: String? = null, block: suspend () -> Unit): Job {
         // UI confirmation is not the only defense. Automatic fallbacks and
         // stale seek callbacks must not silently replace a podcast.
         if (onPodcastInterrupted == null && !podcastGate.canStartForeground()) {
@@ -41,7 +41,7 @@ object AuAudioPlayback {
             onFinished()
         } }
         job.start()
-        AuBackgroundWork.track(app, job, label)
+        AuBackgroundWork.track(app, job, label, destination)
         return job
     }
 

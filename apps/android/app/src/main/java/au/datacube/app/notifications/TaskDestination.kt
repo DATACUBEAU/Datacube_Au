@@ -55,6 +55,11 @@ object TaskDestination {
         return PendingIntent.getActivity(context, 0, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
+    /** Exact completion keys owned by this document, not prefix matches. */
+    internal fun documentCompletionKeys(documentId: String): List<String> =
+        if (documentId.matches(id)) listOf("NOTES", "REVISION", "PRACTICE", "podcast")
+            .map { "$documentId-$it" } else emptyList()
+
     fun forCompletion(key: String): String? = when {
         key.startsWith("model-") -> "models"
         key.startsWith("apk-") -> UPDATES

@@ -6,11 +6,12 @@ import android.media.MediaPlayer
 import au.datacube.app.audio.AuAudioPlayback
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.BackHandler
@@ -42,6 +43,14 @@ data class VoiceNoteConfig(
     val onReady: (RecordedVoiceNote) -> Unit
 )
 
+/** Main-thread lifetime boundary for an explicit recording session. */
+internal class VoiceNoteSessionGuard(private val ownerId: String, private val sessionId: String) {
+    private var active = true
+    fun invalidate() { active = false }
+    fun matches(owner: String, session: String): Boolean =
+        active && ownerId == owner && sessionId == session
+}
+
 /** Replaces the entire typing composer while recording or reviewing. */
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
@@ -57,6 +66,10 @@ internal fun VoiceNoteComposer(
     val recorder = remember(context, config.ownerId, config.sessionId) {
         LocalVoiceNoteRecorder(context, config.ownerId)
     }
+    val sessionGuard = remember(recorder) { VoiceNoteSessionGuard(config.ownerId, config.sessionId) }
+    var permissionTarget by remember { mutableStateOf<VoiceNoteSessionGuard?>(null) }
+    var preparationJob by remember(recorder) { mutableStateOf<Job?>(null) }
+    fun canUseSession(): Boolean = sessionGuard.matches(currentConfig.ownerId, currentConfig.sessionId)
     var recording by remember(recorder) { mutableStateOf(false) }
     var paused by remember(recorder) { mutableStateOf(false) }
     var busy by remember(recorder) { mutableStateOf(false) }
@@ -95,7 +108,7 @@ internal fun VoiceNoteComposer(
     }
 
     fun start() {
-        if (!currentConfig.enabled || active) return
+        if (!canUseSession() || !currentConfig.enabled || !currentConfig.supportsAudio || active) return
         try {
             recorder.start(scope)
             focus.clearFocus(force = true)
@@ -118,8 +131,11 @@ internal fun VoiceNoteComposer(
             millis = recorder.durationMillis
             paused = true
             busy = true
-            scope.launch {
-                try { preview = recorder.pausedPreview() }
+            preparationJob = scope.launch {
+                try {
+                    val prepared = recorder.pausedPreview()
+                    if (canUseSession()) preview = prepared else prepared?.file?.delete()
+                }
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { error = "Could not prepare the preview. You can still resume or send." }
                 finally { busy = false }
@@ -146,17 +162,18 @@ internal fun VoiceNoteComposer(
     }
 
     fun send() {
-        if (!recording || busy || millis < 1000 || !currentConfig.enabled) return
+        if (!canUseSession() || !recording || busy || millis < 1000 || !currentConfig.enabled || !currentConfig.supportsAudio) return
         stopPreview()
         preview?.file?.delete()
         preview = null
         busy = true
-        scope.launch {
+        preparationJob = scope.launch {
             var note: RecordedVoiceNote? = null
             try {
                 note = recorder.finish()
+                if (!canUseSession()) return@launch
                 if (note == null) error = "Record at least one second."
-                else if (!currentConfig.enabled) error = "Chat is busy. Record again when it is ready."
+                else if (!currentConfig.enabled || !currentConfig.supportsAudio) error = "Chat or selected model is not ready. Record again when it is ready."
                 else {
                     currentConfig.onReady(note)
                     note = null // Ownership transferred to chat history.
@@ -174,7 +191,11 @@ internal fun VoiceNoteComposer(
     }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        if (it) start() else error = "Microphone permission is required. You can still type."
+        val target = permissionTarget
+        permissionTarget = null
+        if (target === sessionGuard && canUseSession()) {
+            if (it) start() else error = "Microphone permission is required. You can still type."
+        }
     }
     LaunchedEffect(recording, paused) {
         if (!recording || paused) return@LaunchedEffect
@@ -201,6 +222,8 @@ internal fun VoiceNoteComposer(
     }
     DisposableEffect(recorder) {
         onDispose {
+            sessionGuard.invalidate()
+            preparationJob?.cancel()
             previewJob?.cancel()
             recorder.cancel()
             preview?.file?.delete()
@@ -214,7 +237,10 @@ internal fun VoiceNoteComposer(
             IconButton(enabled = currentConfig.enabled, modifier = Modifier.size(48.dp), onClick = {
                 if (!currentConfig.supportsAudio) error = "Select an installed Gemma 4 E2B or E4B model to record voice notes."
                 else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) start()
-                else permission.launch(Manifest.permission.RECORD_AUDIO)
+                else if (permissionTarget == null) {
+                    permissionTarget = sessionGuard
+                    permission.launch(Manifest.permission.RECORD_AUDIO)
+                }
             }) {
                 Icon(if (currentConfig.supportsAudio) Icons.Outlined.Mic else Icons.Outlined.MicOff, "Record a voice note")
             }
@@ -297,7 +323,7 @@ internal fun VoiceNoteComposer(
                     Spacer(Modifier.width(8.dp))
                     Text(if (paused) "Resume" else "Pause")
                 }
-                FilledIconButton(onClick = ::send, enabled = !busy && millis >= 1000 && currentConfig.enabled) {
+                FilledIconButton(onClick = ::send, enabled = !busy && millis >= 1000 && currentConfig.enabled && currentConfig.supportsAudio) {
                     Icon(Icons.Outlined.Send, "Send recording")
                 }
             }
@@ -309,33 +335,58 @@ internal fun VoiceNoteComposer(
     }
 }
 
-/** Serialize voice notes with read-aloud and podcasts. Release the player on stop,
- * screen disposal, errors and natural completion. Never start overlapping playback. */
-private suspend fun playPrivateVoiceNote(path: String, onPlayer: (MediaPlayer?) -> Unit) = suspendCancellableCoroutine<Unit> { continuation ->
-    val player = MediaPlayer()
-    fun release() { runCatching { player.release() } }
-    continuation.invokeOnCancellation { release() }
-    try {
-        player.setDataSource(path)
-        player.setOnPreparedListener { if (continuation.isActive) runCatching { onPlayer(it); it.start() }.onFailure { error ->
-            release()
-            if (continuation.isActive) continuation.resumeWithException(error)
-        } }
-        player.setOnCompletionListener {
-            release()
-            if (continuation.isActive) continuation.resume(Unit)
+/** Elapsed monotonic time without a position change, including a lost
+ * completion callback. Seeks count as movement, not as a new playback. */
+internal class VoicePlaybackWatchdog(private var position: Int, private var lastMovementMs: Long) {
+    fun progressing(currentPosition: Int, nowMs: Long): Boolean {
+        if (currentPosition != position) {
+            position = currentPosition
+            lastMovementMs = nowMs
         }
-        player.setOnErrorListener { _, _, _ ->
-            release()
-            if (continuation.isActive) continuation.resumeWithException(IllegalStateException("Voice note could not play."))
-            true
-        }
-        player.prepareAsync()
-    } catch (error: Exception) {
-        release()
-        if (continuation.isActive) continuation.resumeWithException(error)
+        return nowMs - lastMovementMs < 15_000L
     }
 }
+
+/** Serialize voice notes with read-aloud and podcasts. Bound callback waits
+ * and release exactly once, including cancellation and stalled playback. */
+private suspend fun playPrivateVoiceNote(path: String, onPlayer: (MediaPlayer?) -> Unit) =
+    withContext(Dispatchers.Main.immediate) {
+        val player = MediaPlayer()
+        val prepared = CompletableDeferred<Unit>()
+        val completed = CompletableDeferred<Unit>()
+        try {
+            player.setDataSource(path)
+            player.setOnPreparedListener { prepared.complete(Unit) }
+            player.setOnCompletionListener { completed.complete(Unit) }
+            player.setOnErrorListener { _, _, _ ->
+                val failure = IllegalStateException("Voice note could not play.")
+                prepared.completeExceptionally(failure)
+                completed.completeExceptionally(failure)
+                true
+            }
+            player.prepareAsync()
+            check(withTimeoutOrNull(10_000L) { prepared.await(); true } == true) {
+                "Voice note preparation timed out."
+            }
+            if (!completed.isCompleted) {
+                player.start()
+                onPlayer(player)
+                val watchdog = VoicePlaybackWatchdog(player.currentPosition, android.os.SystemClock.elapsedRealtime())
+                while (!completed.isCompleted) {
+                    delay(200L)
+                    if (!completed.isCompleted) {
+                        check(watchdog.progressing(player.currentPosition, android.os.SystemClock.elapsedRealtime())) {
+                            "Voice note playback stopped progressing."
+                        }
+                    }
+                }
+            }
+            completed.await()
+        } finally {
+            runCatching { player.release() }
+            onPlayer(null)
+        }
+    }
 
 /** Private voice bubble with an actual stop control. */
 @Composable
