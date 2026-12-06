@@ -51,6 +51,21 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Derive unsigned review version from complete Git history
+        shell: bash
+        run: |
+          set -euo pipefail
+          version_code=$(git rev-list --count HEAD)
+          if [[ "$version_code" -le 2068 || "$version_code" -gt 2100000000 ]]; then
+            echo "::error::Review version must exceed the previously published website versionCode 2068 and remain within Android bounds."
+            exit 1
+          fi
+          printf 'DATACUBE_REVIEW_VERSION_CODE=%s\n' "$version_code" >> "$GITHUB_ENV"
+          printf 'DATACUBE_REVIEW_VERSION_NAME=1.0.%s\n' "$version_code" >> "$GITHUB_ENV"
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -151,25 +166,32 @@ jobs:
           printf 'Verified Android package identity: au.datacube.app / %s\n' "$actual" >> "$GITHUB_STEP_SUMMARY"
           printf 'Verified App Links APK certificate SHA-256: %s\n' "$apk_sha256" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Test release review manifest validation
+        run: python3 -m unittest discover -s scripts -p test_release_review_manifest.py
+
       - name: Run lint
         run: bash ./gradlew :app:lintDebug --no-daemon
 
       # Publish build outputs before emulator UI tests. An unavailable hosted
       # emulator must not prevent the developer from retrieving a valid APK.
       - name: Build release bundle (unsigned preflight)
-        run: bash ./gradlew :app:bundleRelease --no-daemon
+        run: >-
+          bash ./gradlew :app:bundleRelease --no-daemon
+          -PdatacubeVersionCode="$DATACUBE_REVIEW_VERSION_CODE"
+          -PdatacubeVersionName="$DATACUBE_REVIEW_VERSION_NAME"
 
       - name: Verify unsigned native release APK metadata
         shell: bash
         run: |
           set -euo pipefail
-          bash ./gradlew :app:assembleRelease --no-daemon -PdatacubeArm64Only=true
+          bash ./gradlew :app:assembleRelease --no-daemon -PdatacubeArm64Only=true \
+            -PdatacubeVersionCode="$DATACUBE_REVIEW_VERSION_CODE" -PdatacubeVersionName="$DATACUBE_REVIEW_VERSION_NAME"
           apk=app/build/outputs/apk/release/app-release-unsigned.apk
           test -s "$apk"
           aapt=$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)
           test -n "$aapt"
           badging=$("$aapt" dump badging "$apk")
-          grep -q "^package: name='au.datacube.app'" <<< "$badging"
+          grep -Fq "package: name='au.datacube.app' versionCode='$DATACUBE_REVIEW_VERSION_CODE' versionName='$DATACUBE_REVIEW_VERSION_NAME'" <<< "$badging"
           if grep -q '^application-debuggable' <<< "$badging"; then
             echo "::error::Release APK must not be debuggable"
             exit 1
@@ -226,7 +248,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          bash ./gradlew :app:assembleRelease --no-daemon -PdatacubeArm64Only=true -PdatacubeDistribution=oppo
+          bash ./gradlew :app:assembleRelease --no-daemon -PdatacubeArm64Only=true -PdatacubeDistribution=oppo \
+            -PdatacubeVersionCode="$DATACUBE_REVIEW_VERSION_CODE" -PdatacubeVersionName="$DATACUBE_REVIEW_VERSION_NAME"
           apk=app/build/outputs/apk/release/app-release-unsigned.apk
           report=app/build/oppo-review
           mkdir -p "$report"
@@ -236,7 +259,7 @@ jobs:
           "$aapt" dump badging "$apk" > "$report/apk-badging.txt"
           "$aapt" dump permissions "$apk" > "$report/merged-permissions.txt"
           "$aapt" dump xmltree "$apk" AndroidManifest.xml > "$report/merged-manifest.txt"
-          grep -q "^package: name='au.datacube.app'" "$report/apk-badging.txt"
+          grep -Fq "package: name='au.datacube.app' versionCode='$DATACUBE_REVIEW_VERSION_CODE' versionName='$DATACUBE_REVIEW_VERSION_NAME'" "$report/apk-badging.txt"
           if grep -q '^application-debuggable' "$report/apk-badging.txt"; then exit 1; fi
           if grep -q 'android.permission.REQUEST_INSTALL_PACKAGES' "$report/merged-permissions.txt"; then
             echo "::error::Store channel must not request direct APK installation"
@@ -251,6 +274,13 @@ jobs:
           test "${abis[0]}" = arm64-v8a
           git rev-parse HEAD > "$report/source-commit.txt"
           sha256sum "$report/DataCube-AU-OPPO-unsigned-review.apk" > "$report/apk-sha256.txt"
+          unzip -Z1 "$apk" | awk -F/ '$1 == "lib" && NF >= 3 {print}' > "$report/native-libraries.txt"
+          bash ./gradlew :app:dependencies --configuration releaseRuntimeClasspath --no-daemon -PdatacubeDistribution=oppo > "$report/runtime-dependencies.txt"
+          if grep -Eq 'com[.]google[.]android[.]gms:play-services-ads|com[.]startapp:inapp-sdk' "$report/runtime-dependencies.txt"; then
+            echo "::error::OPPO review package must not include unapproved ad SDKs"
+            exit 1
+          fi
+          for file in apk-badging.txt merged-permissions.txt merged-manifest.txt source-commit.txt apk-sha256.txt native-libraries.txt runtime-dependencies.txt; do test -s "$report/$file"; done
           printf '%s\n' 'OPPO channel, unsigned review only. No store submission, signing or live ads.' > "$report/README.txt"
 
       - name: Upload separate OPPO unsigned review package
@@ -258,6 +288,57 @@ jobs:
         with:
           name: datacube-au-oppo-arm64-unsigned-review
           path: apps/android/app/build/oppo-review/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Build unsigned website and Uptodown review APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset ANDROID_PERSONAL_DEBUG_KEYSTORE_PATH
+          args=(-PdatacubeArm64Only=true -PdatacubeDistribution=website -PdatacubeUnsignedWebsiteReview=true)
+          bash ./gradlew :app:assembleRelease --no-daemon "${args[@]}" \
+            -PdatacubeVersionCode="$DATACUBE_REVIEW_VERSION_CODE" -PdatacubeVersionName="$DATACUBE_REVIEW_VERSION_NAME"
+          report=app/build/website-review
+          mkdir -p "$report"
+          apk="$report/DataCube-AU-Website-unsigned-review.apk"
+          cp app/build/outputs/apk/release/app-release-unsigned.apk "$apk"
+          aapt=$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)
+          "$aapt" dump badging "$apk" > "$report/apk-badging.txt"
+          "$aapt" dump permissions "$apk" > "$report/merged-permissions.txt"
+          "$aapt" dump xmltree "$apk" AndroidManifest.xml > "$report/merged-manifest.txt"
+          git rev-parse HEAD > "$report/source-commit.txt"
+          sha256sum "$apk" > "$report/apk-sha256.txt"
+          unzip -Z1 "$apk" | awk -F/ '$1 == "lib" && NF >= 3 {print}' > "$report/native-libraries.txt"
+          bash ./gradlew :app:dependencies --configuration releaseRuntimeClasspath --no-daemon "${args[@]}" > "$report/runtime-dependencies.txt"
+          if grep -Eq ' FAILED|com[.]google[.]android[.]gms:play-services-ads|com[.]startapp:inapp-sdk' "$report/runtime-dependencies.txt"; then exit 1; fi
+          echo 'Unsigned website and Uptodown review only. Signing and independent clearance outstanding.' > "$report/README.txt"
+
+      - name: Verify paired release review evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/release_review_manifest.py \
+            --source "$(git rev-parse HEAD)" --version "$DATACUBE_REVIEW_VERSION_CODE" \
+            --website-apk app/build/website-review/DataCube-AU-Website-unsigned-review.apk \
+            --website-report app/build/website-review \
+            --oppo-apk app/build/oppo-review/DataCube-AU-OPPO-unsigned-review.apk \
+            --oppo-report app/build/oppo-review \
+            --output app/build/distribution-review.json
+
+      - name: Upload website and Uptodown unsigned review APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: datacube-au-website-arm64-unsigned-review
+          path: apps/android/app/build/website-review/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload paired release review manifest (not an updater manifest)
+        uses: actions/upload-artifact@v4
+        with:
+          name: datacube-au-distribution-review-manifest
+          path: apps/android/app/build/distribution-review.json
           if-no-files-found: error
           retention-days: 7
 
