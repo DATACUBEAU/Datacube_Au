@@ -10,11 +10,21 @@ export function deletionBillingBlocked(row: Subscription | null): boolean {
   if (row === null) return false;
   if (!row || typeof row !== 'object' || Array.isArray(row)) return true;
   const status = String(row.status || '').trim().toLowerCase();
-  if (['canceled', 'cancelled', 'expired'].includes(status)) return false;
+  if (status === 'canceled' || status === 'cancelled') return false;
+  // Billing can mark an entitlement expired at ends_at without calling the
+  // gateway. Old cancellation metadata can survive a later subscription.create.
+  if (status === 'expired') return row.paystack_subscription_code != null && row.paystack_subscription_code !== '';
   if (status !== 'non_renewing' || row.cancel_at_period_end !== true) return true;
   if (!row.paystack_subscription_code) return false;
   const metadata = row.metadata as Record<string, unknown> | null;
-  return metadata?.gateway_cancel_mode !== 'remote_cancel';
+  if (metadata?.gateway_cancel_mode !== 'remote_cancel') return true;
+  // Resuming renewals preserves the previous cancellation metadata. Only a
+  // cancellation recorded after that resume can authorize deletion again.
+  if (metadata.resumed_at == null) return false;
+  if (typeof metadata.resumed_at !== 'string' || typeof metadata.canceled_at !== 'string') return true;
+  const resumedAt = Date.parse(metadata.resumed_at);
+  const canceledAt = Date.parse(metadata.canceled_at);
+  return !(canceledAt > resumedAt);
 }
 
 export class AccountDeletionBlocked extends Error {

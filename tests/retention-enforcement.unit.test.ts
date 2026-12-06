@@ -31,6 +31,23 @@ async function main() {
     assert.equal(deletionBillingBlocked({status:'expired'}), false);
   });
 
+  await run('local expiry cannot authorize deletion of a renewing provider subscription', () => {
+    const expired = { status: 'expired', paystack_subscription_code: 'fixture', cancel_at_period_end: true };
+    assert.equal(deletionBillingBlocked(expired), true);
+    assert.equal(deletionBillingBlocked({ ...expired, metadata: { gateway_cancel_mode: 'local_schedule' } }), true);
+
+    const cancellation = { gateway_cancel_mode: 'remote_cancel', canceled_at: '2026-12-01T09:00:00Z' };
+    assert.equal(deletionBillingBlocked({ ...expired, metadata: cancellation }), true);
+    // subscription.disable is the provider's terminal canceled state.
+    assert.equal(deletionBillingBlocked({ ...expired, status: 'canceled' }), false);
+    const nonRenewing = { ...expired, status: 'non_renewing' };
+    const resumed = { ...cancellation, resumed_at: '2026-12-01T10:00:00Z' };
+    assert.equal(deletionBillingBlocked({ ...nonRenewing, metadata: resumed }), true);
+    assert.equal(deletionBillingBlocked({ ...nonRenewing, metadata: { ...resumed, canceled_at: resumed.resumed_at } }), true);
+    assert.equal(deletionBillingBlocked({ ...nonRenewing, metadata: { ...resumed, canceled_at: 'invalid' } }), true);
+    assert.equal(deletionBillingBlocked({ ...nonRenewing, metadata: { ...resumed, canceled_at: '2026-12-02T08:00:00Z' } }), false);
+  });
+
   await run('account storage enumeration traverses nested folders and pages', async () => {
     const paths = await collectAccountFiles(async (folder,offset) => {
       if (folder === 'owner' && offset === 0) return Array.from({length:100},(_,i)=>({name:'file'+i,id:String(i)}));

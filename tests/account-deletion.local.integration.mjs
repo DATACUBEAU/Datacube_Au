@@ -64,6 +64,15 @@ try {
     check(await admin.from('au_debug_logs').insert({user_id:id, source:'local-test', message:'fixture'}), 'seed legacy debug');
     check(await admin.from('au_rate_limits').insert({key:'deletion-fixture-'+id, owner_id:id, endpoint:'fixture', window_start:new Date().toISOString(), window_seconds:60, expires_at:new Date(Date.now()+60000).toISOString()}), 'seed legacy rate limit');
   }
+  console.log('Account deletion fixture: local subscription expiry must preserve the account');
+  check(await admin.from('billing_subscriptions').upsert({
+    user_id: a.id, plan_key: 'pro_monthly', status: 'expired', cancel_at_period_end: true,
+    paystack_subscription_code: 'fixture-' + a.id,
+  }, { onConflict: 'user_id' }), 'seed locally expired subscription');
+  await assert.rejects(deleteOwnAccount(admin, a.id, a.session.access_token), { code: 'billing_cancellation_required' });
+  const currentSession = check(await a.client.auth.refreshSession(), 'refresh after blocked deletion').session;
+  assert.equal(currentSession.user.id, a.id);
+  check(await admin.from('billing_subscriptions').update({ status: 'canceled' }).eq('user_id', a.id), 'record fixture cancellation');
   console.log('Account deletion fixture: failed revocation must leave data intact');
   await assert.rejects(deleteOwnAccount(admin, a.id, 'invalid-local-test-token'), /global session revocation/);
   assert.equal(check(await admin.from('au_user_profiles').select('user_id').eq('user_id', a.id), 'profile after failed revocation').length, 1);
@@ -74,7 +83,7 @@ try {
     assert.equal(check(await admin.from(table).select(column).eq(column,a.id), 'retained after failed revocation '+table).length,1);
   }
   console.log('Account deletion fixture: invoking guarded deletion');
-  await deleteOwnAccount(admin, a.id, a.session.access_token);
+  await deleteOwnAccount(admin, a.id, currentSession.access_token);
   console.log('Account deletion fixture: verifying isolation');
   const deleted = await admin.auth.admin.getUserById(a.id);
   assert.ok(deleted.error && !deleted.data?.user, 'Deleted auth fixture must no longer exist');
