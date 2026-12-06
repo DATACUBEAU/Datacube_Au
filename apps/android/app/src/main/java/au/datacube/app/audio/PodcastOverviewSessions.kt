@@ -366,7 +366,7 @@ class PodcastOverviewSession(private val documentId: String) {
                     resumeTurn = 0
                     turns.clear()
                     turns.addAll(parsed)
-                    LocalNotificationService(app).showAiReady("$documentId-podcast", "Podcast conversation is ready")
+                    LocalNotificationService(app).showAiReady("$documentId-podcast", "Podcast conversation is ready", TaskDestination.document(documentId, 4))
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

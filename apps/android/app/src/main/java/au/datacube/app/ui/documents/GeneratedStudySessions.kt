@@ -3,6 +3,7 @@ package au.datacube.app.ui.documents
 import android.content.Context
 import au.datacube.app.work.AuBackgroundWork
 import au.datacube.app.notifications.LocalNotificationService
+import au.datacube.app.notifications.TaskDestination
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
@@ -33,6 +34,13 @@ import kotlinx.coroutines.withContext
 import android.os.SystemClock
 
 enum class GeneratedStudyMode { NOTES, REVISION, PRACTICE }
+
+internal fun GeneratedStudyMode.destination(documentId: String): String =
+    TaskDestination.document(documentId, when (this) {
+        GeneratedStudyMode.NOTES -> 1
+        GeneratedStudyMode.REVISION -> 2
+        GeneratedStudyMode.PRACTICE -> 3
+    })
 
 internal data class GeneratedPracticeQuestion(
     val prompt: String, val modelAnswer: String, val reference: String,
@@ -313,7 +321,7 @@ class GeneratedStudySession {
                             GeneratedStudyMode.NOTES -> "Smart Notes are ready"
                             GeneratedStudyMode.REVISION -> "Revision forecast is ready"
                             GeneratedStudyMode.PRACTICE -> "Practice questions are ready"
-                        })
+                        }, mode.destination(documentId))
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -323,7 +331,7 @@ class GeneratedStudySession {
                     currentCoroutineContext().ensureActive()
                     publishIfActive {
                         error = failure.message ?: "AU could not generate study content."
-                        runCatching { LocalNotificationService(app).showAiReady("$documentId-${mode.name}", "Study generation needs attention. Open AU to review.") }
+                        runCatching { LocalNotificationService(app).showAiReady("$documentId-${mode.name}", "Study generation needs attention. Open AU to review.", mode.destination(documentId)) }
                     }
                 }
             }
@@ -339,7 +347,7 @@ class GeneratedStudySession {
             }
         }
         job.start()
-        AuBackgroundWork.track(app, job, "Preparing study content", au.datacube.app.notifications.TaskDestination.document(documentId, when (mode) { GeneratedStudyMode.NOTES -> 1; GeneratedStudyMode.REVISION -> 2; GeneratedStudyMode.PRACTICE -> 3 }))
+        AuBackgroundWork.track(app, job, "Preparing study content", mode.destination(documentId))
     }
 
     /** Publication and disposal are serialized on the main dispatcher. */
