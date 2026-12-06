@@ -1403,14 +1403,14 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
     }
     val ready = LocalGenerativeEngine.installed(context)
     var requested by remember(documentId) { mutableStateOf(false) }
-    var questionCount by remember(documentName) { mutableIntStateOf(5) }
-    var questionStyle by remember(documentName) { mutableStateOf("Explain") }
-    var focus by remember(documentName) { mutableStateOf("All topics") }
-    var started by remember(documentName) { mutableStateOf(false) }
-    var currentIndex by remember(documentName) { mutableIntStateOf(0) }
-    var answers by remember(documentName) { mutableStateOf<Map<Int, String>>(emptyMap()) }
-    var showReference by remember(documentName) { mutableStateOf(false) }
-    var completed by remember(documentName) { mutableStateOf(false) }
+    var questionCount by remember(documentId) { mutableIntStateOf(5) }
+    var questionStyle by remember(documentId) { mutableStateOf("Explain") }
+    var focus by remember(documentId) { mutableStateOf("All topics") }
+    var started by remember(documentId) { mutableStateOf(false) }
+    var currentIndex by remember(documentId) { mutableIntStateOf(0) }
+    var answers by remember(documentId) { mutableStateOf<Map<Int, String>>(emptyMap()) }
+    var showReference by remember(documentId) { mutableStateOf(false) }
+    var completed by remember(documentId) { mutableStateOf(false) }
     val answer = answers[currentIndex].orEmpty()
     val topics = remember(textPreview) { documentTopics(textPreview) }
     val hasReadablePassages = remember(textPreview) { sourceSnippets(textPreview).isNotEmpty() }

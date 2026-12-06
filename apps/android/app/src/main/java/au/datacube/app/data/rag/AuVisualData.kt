@@ -8,6 +8,35 @@ internal data class AuTimelineData(val title: String, val events: List<AuTimelin
 internal data class AuPlotPoint(val x: Double, val y: Double)
 internal data class AuPlotData(val title: String, val xLabel: String, val yLabel: String, val series: List<AuPlotPoint>, val scatter: Boolean)
 
+/** Keep chart tick values distinguishable even for closely spaced measurements.
+ * Rounding is presentation-only; original coordinates are never changed.
+ */
+internal fun formatAuVisualNumber(value: Double): String =
+    if (kotlin.math.abs(value) >= 10000 || (value != 0.0 && kotlin.math.abs(value) < .001))
+        String.format(java.util.Locale.ROOT, "%.2e", value)
+    else String.format(java.util.Locale.ROOT, "%.3f", value).trimEnd('0').trimEnd('.')
+        .let { if (it == "-0") "0" else it }
+
+internal fun auPlotAxisTicks(lo: Double, hi: Double): List<Pair<Double, String>> {
+    require(lo.isFinite() && hi.isFinite() && hi > lo && (hi - lo).isFinite())
+    val values = (0..4).map { index ->
+        when (index) {
+            0 -> lo
+            4 -> hi
+            else -> lo + (hi - lo) * (index / 4.0)
+        }.let { if (it == 0.0) 0.0 else it }
+    }.distinct()
+    var labels = values.map(::formatAuVisualNumber)
+    if (labels.distinct().size != values.size) {
+        for (precision in 4..17) {
+            labels = values.map { String.format(java.util.Locale.ROOT, "%.${precision}g", it) }
+            if (labels.distinct().size == values.size) break
+        }
+        if (labels.distinct().size != values.size) labels = values.map { it.toString() }
+    }
+    return values.zip(labels)
+}
+
 internal object AuVisualData {
     private fun text(s: String, limit: Int) = s.length in 1..limit && s.none { it.isISOControl() || it in "[]<>|" }
     private val identifier = Regex("[A-Za-z][A-Za-z0-9_-]{0,11}")

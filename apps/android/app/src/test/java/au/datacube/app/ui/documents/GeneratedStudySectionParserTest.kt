@@ -38,4 +38,20 @@ class GeneratedStudySectionParserTest {
         assertEquals(2, sections.size)
         assertEquals("Section 1", sections.first().topic)
     }
+
+    @Test fun fallbackConceptMapNeverPromotesProseAfterEmptyHeading() {
+        assertEquals(listOf("Actual topic"), GeneratedStudySectionParser.fallbackTopics(
+            "TOPIC:\nA paragraph is not a heading.\n## TOPIC: \t\r\nAnother paragraph.\r\nTOPIC: Actual topic"
+        ))
+        assertTrue(GeneratedStudySectionParser.fallbackTopics("TOPIC:\nExplanation only.").isEmpty())
+        assertTrue(GeneratedStudySectionParser.fallbackTopics("PRIORITY: Review\nPlain paragraph.").isEmpty())
+    }
+
+    @Test fun fallbackTopicsRetainSanitizationDeduplicationAndBounds() {
+        assertEquals(listOf("Alpha", "Beta  gamma", "X".repeat(65), "Fourth"),
+            GeneratedStudySectionParser.fallbackTopics(
+                "## TOPIC: Alpha\r\nTOPIC: Alpha\nTOPIC: Beta| gamma\nTOPIC: **\nTOPIC: " +
+                    "X".repeat(90) + "\nTOPIC: Fourth\nTOPIC: Fifth"
+            ))
+    }
 }

@@ -45,6 +45,18 @@ class AuVisualDataTest {
         assertNotNull(AuVisualData.plot("Scatter",rows+"2 | 4",true))
         assertNull(AuVisualData.plot("Bad",rows+"4 | Infinity",true))
     }
+    @Test fun plotAxisTicksKeepCloseMeasurementsDistinct() {
+        for ((lo,hi) in listOf(.00101 to .00102, 10000.0 to 10000.04, -1e-9 to 1e-9,
+            1.0 to Math.nextUp(1.0), 0.0 to Double.MIN_VALUE)) {
+            val ticks=auPlotAxisTicks(lo,hi)
+            assertEquals(lo,ticks.first().first,0.0)
+            assertEquals(hi,ticks.last().first,0.0)
+            assertEquals(ticks.size,ticks.map { it.second }.distinct().size)
+            assertTrue(ticks.zipWithNext().all { (a,b) -> a.first < b.first })
+        }
+        assertEquals(listOf("0","1","2","3","4"),auPlotAxisTicks(0.0,4.0).map { it.second })
+    }
+
     @Test fun modelsUseDeterministicMathAndBoundedInputs() {
         val q=AuQuadratic(2.0,-3.0,1.0)
         assertEquals(3.0,q.y(2.0),1e-10)

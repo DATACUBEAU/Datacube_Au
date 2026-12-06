@@ -94,5 +94,32 @@ async function main() {
   assert.equal(ledger.balance('account-A','voice',now+REWARD_WINDOW_MS+100),0);
   assert.equal(ledger.balance('account-A','podcast',now+REWARD_WINDOW_MS+100),5);
   assert.equal(ledger.balance('account-A','podcast',now+REWARD_WINDOW_MS+200),0);
+
+  // A reservation made just before expiry can settle afterwards, but a
+  // failed operation must never refund units into a replacement window.
+  const expiryIntents: RewardIntent[] = ['initial', 'replacement'].map(id => ({
+    id, accountId:'expiry-account', feature:'image', provider:'admob',
+    expiresAt:now+3*REWARD_WINDOW_MS,
+  }));
+  const expiryLedger = new SyntheticRewardLedger(expiryIntents);
+  const fixtureVerifier = {admob:{verify:async (id: string) => ({
+    provider:'admob' as const, intentId:id, transactionId:'expiry-tx-'+id,
+  })}};
+  const deadline = now+REWARD_WINDOW_MS;
+  assert.equal(await acceptReward('admob','initial',fixtureVerifier,expiryLedger,now),'granted');
+  assert.equal(expiryLedger.reserve('expiry-account','image','late-failure',deadline-1),'reserved');
+  assert.equal(expiryLedger.reserve('expiry-account','image','late-success',deadline-1),'reserved');
+  assert.equal(expiryLedger.balance('expiry-account','image',deadline-1),3);
+  assert.equal(expiryLedger.reserve('expiry-account','image','at-deadline',deadline),'rejected');
+  assert.equal(await acceptReward('admob','replacement',fixtureVerifier,expiryLedger,deadline),'granted');
+  assert.equal(expiryLedger.finish('expiry-account','image','late-failure',false,deadline),'released');
+  assert.equal(expiryLedger.finish('expiry-account','image','late-success',true,deadline),'committed');
+  assert.equal(expiryLedger.finish('expiry-account','image','late-failure',false,deadline),'released');
+  assert.equal(expiryLedger.reserve('expiry-account','image','late-failure',deadline),'released');
+  assert.equal(expiryLedger.balance('expiry-account','image',deadline),5);
+  assert.deepEqual(expiryLedger.snapshot('expiry-account','image',deadline), {
+    remaining:5,issuedAt:deadline,expiresAt:deadline+REWARD_WINDOW_MS,
+  });
+
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

@@ -18,6 +18,7 @@ import { fetchAdmin, readCachedAdminResponsePayload } from '@/lib/api/admin-fetc
 import { getSupabaseAccessToken } from '@/lib/supabase-client/client';
 
 const ConexUserManagement = dynamic(() => import('@/components/admin/conex-user-management').then(m => m.ConexUserManagement), { loading: () => <p className="p-4 text-sm text-muted-foreground">Loading users…</p> });
+const ConexDistributionPreview = dynamic(() => import('@/components/admin/conex-distribution-preview').then(m => m.ConexDistributionPreview), { loading: () => <p className="p-4 text-sm text-muted-foreground">Loading distribution preview…</p> });
 const ConexRetentionMonitor = dynamic(() => import('@/components/admin/conex-retention-monitor').then(m => m.ConexRetentionMonitor), { loading: () => <p className="p-4 text-sm text-muted-foreground">Loading retention…</p> });
 
 function readAdminPayload<T = Record<string, unknown>>(response: Response): T {
@@ -360,6 +361,7 @@ export default function ConexPage() {
   const navItems = [
     { value: 'users', label: 'Users', icon: Users },
     { value: 'billing', label: 'Billing', icon: Crown },
+    { value: 'distribution', label: 'Distribution', icon: Activity },
     { value: 'feedback', label: 'Feedback', icon: Star },
     { value: 'health', label: 'System', icon: HeartPulse },
   ];
@@ -380,11 +382,12 @@ export default function ConexPage() {
           <Button variant="outline" size="sm" onClick={() => void handleLogout()}><LogOut className="mr-2 h-4 w-4"/>Sign out</Button>
         </header>
         <Tabs value={activeTab} onValueChange={setActiveTab}>
-          <TabsList className="grid w-full grid-cols-2 sm:grid-cols-4 h-auto gap-1">
+          <TabsList className="grid w-full grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 h-auto gap-1">
             {navItems.map(item => <TabsTrigger className="gap-2 py-2" key={item.value} value={item.value}><item.icon className="h-4 w-4"/>{item.label}</TabsTrigger>)}
           </TabsList>
           <TabsContent value="users" className="min-w-0"><ConexUserManagement/></TabsContent>
           <TabsContent value="billing" className="min-w-0"><AdminBilling/></TabsContent>
+          <TabsContent value="distribution" className="min-w-0"><ConexDistributionPreview/></TabsContent>
           <TabsContent value="feedback" className="min-w-0"><AdminFeedback/></TabsContent>
           <TabsContent value="health" className="min-w-0"><AdminHealth/></TabsContent>
         </Tabs>

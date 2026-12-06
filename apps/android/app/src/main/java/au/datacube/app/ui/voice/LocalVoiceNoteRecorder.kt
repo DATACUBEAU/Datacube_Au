@@ -31,6 +31,13 @@ internal object WavePcm {
     const val MAX_SECONDS = 25
     const val MAX_AUDIO_BYTES = SAMPLE_RATE * CHANNELS * BYTES_PER_SAMPLE * MAX_SECONDS
 
+    /** Android returns negative error codes for unsupported capture formats. */
+    fun captureBufferBytes(minimum: Int): Int {
+        check(minimum in 1..256_000) { "Device cannot capture the required audio format." }
+        val bounded = maxOf(minimum, 4096)
+        return (bounded + 1) and -2
+    }
+
     fun header(dataBytes: Int): ByteArray {
         require(dataBytes in 0..MAX_AUDIO_BYTES)
         val bytes = ByteArray(44)
@@ -87,14 +94,11 @@ class LocalVoiceNoteRecorder(context: Context, ownerId: String) {
             "Microphone permission is required to record a voice note."
         }
         check(root.mkdirs() || root.isDirectory) { "Cannot create private voice-note storage." }
-        val capacity = maxOf(
-            AudioRecord.getMinBufferSize(
-                WavePcm.SAMPLE_RATE,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT
-            ), 4_096
-        )
-        check(capacity in 4096..256_000) { "Device cannot capture the required audio format." }
+        val capacity = WavePcm.captureBufferBytes(AudioRecord.getMinBufferSize(
+            WavePcm.SAMPLE_RATE,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        ))
         val recorder = try {
             AudioRecord(
                 MediaRecorder.AudioSource.MIC,
@@ -113,6 +117,9 @@ class LocalVoiceNoteRecorder(context: Context, ownerId: String) {
         val file = File(root, UUID.randomUUID().toString() + ".part")
         try {
             recorder.startRecording()
+            check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                "Microphone did not enter recording state."
+            }
         } catch (error: Exception) {
             recorder.release()
             throw error
@@ -173,7 +180,11 @@ class LocalVoiceNoteRecorder(context: Context, ownerId: String) {
         synchronized(captureLock) {
             if (!running || !paused) return
             check(!captureFailed) { "Recording capture failed." }
-            track?.startRecording()
+            val recorder = checkNotNull(track) { "Microphone is no longer available." }
+            recorder.startRecording()
+            check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                "Microphone did not resume recording."
+            }
             paused = false
         }
     }

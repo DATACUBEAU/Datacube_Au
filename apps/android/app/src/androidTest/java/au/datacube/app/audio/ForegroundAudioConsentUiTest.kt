@@ -52,6 +52,7 @@ class ForegroundAudioConsentUiTest {
             rule.runOnIdle {
                 AuAudioPlayback.stop()
                 podcast = AuAudioPlayback.launch(context,"Podcast fixture",
+                    destination = au.datacube.app.notifications.TaskDestination.document("fixture-document", 4),
                     onPodcastInterrupted = { paused.incrementAndGet(); podcast.cancel() }) {
                     podcastStarted.set(true)
                     try { awaitCancellation() }
@@ -61,6 +62,10 @@ class ForegroundAudioConsentUiTest {
                 }
             }
             rule.waitUntil(timeoutMillis = 5_000) { podcastStarted.get() }
+            rule.runOnIdle {
+                assertEquals("document/fixture-document?tab=4",
+                    au.datacube.app.work.AuBackgroundWork.labels().single { it.label == "Podcast fixture" }.destination)
+            }
             rule.onNodeWithText("Play voice fixture").performClick()
             rule.onNodeWithText("Pause podcast?").assertExists()
             rule.onNodeWithText("Keep podcast playing").performClick()
