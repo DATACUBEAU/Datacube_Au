@@ -70,9 +70,9 @@ export default function AndroidDownloadPage() {
             unoptimized priority className="dcau-auth-mark__image" />
         </div>
         <p className="mb-2 text-xs font-semibold uppercase tracking-[0.22em] text-primary">DataCube AU</p>
-        <h1 className="font-headline text-3xl font-bold tracking-tight">Get the Android app</h1>
+        <h1 className="font-headline text-3xl font-bold tracking-tight">Android test release</h1>
         <p className="mt-3 text-sm leading-6 text-muted-foreground">
-          Download AU for your Android device. Future updates are available inside the app.
+          The currently published APK is a test build. Production distribution is pending security and release review.
         </p>
         <div className="mt-6 grid grid-cols-2 gap-3 text-left">
           <div className="rounded-2xl border border-border/70 bg-background/70 p-3">
@@ -82,8 +82,8 @@ export default function AndroidDownloadPage() {
           </div>
           <div className="rounded-2xl border border-border/70 bg-background/70 p-3">
             <ShieldCheck className="mb-2 h-5 w-5 text-primary" />
-            <p className="text-xs font-semibold">Official AU app</p>
-            <p className="mt-1 text-xs text-muted-foreground">Android confirms installation</p>
+            <p className="text-xs font-semibold">Test build</p>
+            <p className="mt-1 text-xs text-muted-foreground">Not a production release</p>
           </div>
         </div>
         <div className="mt-6 rounded-2xl border border-border/70 bg-background/60 p-4 text-left" aria-live="polite">
@@ -93,7 +93,7 @@ export default function AndroidDownloadPage() {
             <>
               <div className="flex items-center gap-2 text-sm font-semibold">
                 <CheckCircle2 className="h-4 w-4 text-primary" />
-                Version {release.versionName}
+                Test version {release.versionName}
               </div>
               <p className="mt-2 text-xs text-muted-foreground">
                 {(release.sizeBytes / (1024 * 1024)).toFixed(1)} MiB · App only (AU models downloaded separately)
@@ -107,7 +107,7 @@ export default function AndroidDownloadPage() {
           <a href={release.apkUrl}
             className="mt-5 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground hover:opacity-90">
             <Download className="h-4 w-4" />
-            Download AU for Android
+            Download test APK
           </a>
         ) : (
           <button type="button" disabled={loading} onClick={() => void loadRelease()}
@@ -121,16 +121,12 @@ export default function AndroidDownloadPage() {
             <ShieldCheck className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
             Before you install
           </div>
-          <ol className="mt-3 list-decimal space-y-2 pl-5 text-xs leading-5 text-muted-foreground">
-            <li>If your browser asks you to confirm the download, tap <strong className="text-foreground">Download anyway</strong> only if you started the download from this official AU page.</li>
-            <li>Open the downloaded file. Android may ask you to allow installation from your browser.</li>
-            <li>Tap <strong className="text-foreground">Install</strong> or <strong className="text-foreground">Update</strong> to continue.</li>
-          </ol>
           <p className="mt-3 text-xs leading-5 text-muted-foreground">
+            Use only an approved test build on authorized test hardware. Do not bypass browser or Android security warnings.
             If Play Protect flags the app as harmful, don’t install it.
           </p>
           <p className="mt-3 border-t border-primary/15 pt-3 text-xs leading-5 text-muted-foreground">
-            <strong className="text-foreground">Already using AU?</strong> Update without uninstalling to keep your existing app data.
+            <strong className="text-foreground">Already using AU?</strong> A compatible, approved update must retain the same package and signing identity. Keep your existing app data; do not uninstall to work around an update failure.
           </p>
         </div>
         <Link href="/" className="mt-5 inline-block text-xs text-primary hover:underline">

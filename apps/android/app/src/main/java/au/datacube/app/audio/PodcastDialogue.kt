@@ -41,13 +41,26 @@ object PodcastDialogue {
         }
         val useful = result.dropWhile { it.speaker != PodcastSpeaker.HOST }
             .dropLastWhile { it.speaker != PodcastSpeaker.GUIDE }
-        require(useful.size >= 4 && useful.size % 2 == 0 &&
-            useful.all { it.text.length in 8..2_000 } &&
-            useful.zipWithNext().all { (a, b) -> a.speaker != b.speaker } &&
-            useful.any { it.speaker == PodcastSpeaker.HOST && '?' in it.text }) {
+        require(isValid(useful)) {
             "The AI did not produce a clear two-speaker discussion. Try generating again."
         }
         return useful
+    }
+
+    /** Apply the same dialogue contract to generated and persisted transcripts. */
+    internal fun isValid(turns: List<PodcastTurn>): Boolean =
+        turns.size in 4..MAX_TURNS && turns.size % 2 == 0 &&
+            turns.withIndex().all { (index, turn) ->
+                turn.speaker == if (index % 2 == 0) PodcastSpeaker.HOST else PodcastSpeaker.GUIDE
+            } &&
+            turns.all { it.text.length in 8..2_000 && it.text.isNotBlank() } &&
+            turns.any { it.speaker == PodcastSpeaker.HOST && '?' in it.text }
+
+    /** Invalid stored rows must reject the whole transcript, not splice speakers. */
+    internal fun restore(turns: List<PodcastTurn?>): List<PodcastTurn> {
+        if (turns.size !in 4..MAX_TURNS || turns.any { it == null }) return emptyList()
+        val normalized = turns.filterNotNull().map { it.copy(text = sanitize(it.text)) }
+        return if (isValid(normalized)) normalized else emptyList()
     }
 
     fun sanitize(text: String): String =

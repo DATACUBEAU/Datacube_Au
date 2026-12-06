@@ -23,6 +23,42 @@ class PodcastDialogueTest {
         assertEquals("am_adam", PodcastDialogue.voiceFor(parsed[1].speaker))
     }
 
+    @Test fun restoresValidDialoguesWithoutSilentlyDroppingTurns() {
+        val valid = PodcastDialogue.parse("""
+            HOST: What is storage?
+            GUIDE: It holds data.
+            HOST: Why is it useful?
+            GUIDE: It preserves information across restarts.
+        """.trimIndent())
+        assertEquals(valid, PodcastDialogue.restore(valid))
+        assertTrue(PodcastDialogue.restore(listOf(valid[0], null, valid[2], valid[3])).isEmpty())
+        assertTrue(PodcastDialogue.restore(valid.drop(1)).isEmpty())
+        assertTrue(PodcastDialogue.restore(listOf(valid[0], valid[2], valid[1], valid[3])).isEmpty())
+        assertTrue(PodcastDialogue.restore(valid.map { it.copy(text = "Not a question.") }).isEmpty())
+        assertTrue(PodcastDialogue.restore(valid.map { it.copy(text = "x".repeat(2001)) }).isEmpty())
+        assertTrue(PodcastDialogue.restore(List(4) { valid }.flatten()).isEmpty())
+    }
+
+    @Test fun invalidatedPodcastCannotRestoreOrWriteAnOldTranscript() {
+        val lifetime = PodcastTranscriptLifetime()
+        val original = requireNotNull(lifetime.ticket())
+        var cached = false
+        assertTrue(lifetime.runIfCurrent(original) { cached = true })
+        lifetime.invalidate { cached = false }
+        assertTrue(!lifetime.runIfCurrent(original) { cached = true })
+        assertTrue(!cached)
+        val current = requireNotNull(lifetime.ticket())
+        assertTrue(lifetime.runIfCurrent(current) { cached = true })
+        lifetime.invalidate(retire = true) { cached = false }
+        assertEquals(null, lifetime.ticket())
+        assertTrue(!lifetime.runIfCurrent(current) { cached = true })
+        assertTrue(!cached)
+        val replacement = PodcastTranscriptLifetime()
+        assertTrue(replacement.runIfCurrent(requireNotNull(replacement.ticket())) { cached = true })
+        assertTrue(!lifetime.runIfCurrent(current) { cached = false })
+        assertTrue(cached)
+    }
+
     @Test fun preservesLongTurnAndKeepsTypicalPodcastSentenceTogether() {
         val passage = ("A continuous explanation connects the ideas without dropping words. ").repeat(12).trim()
         assertEquals(passage, PodcastDialogue.sanitize(passage))

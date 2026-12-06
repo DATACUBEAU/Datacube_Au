@@ -1,0 +1,7 @@
+# Local-first retention execution safety
+
+The November 15 local-first retirement migration drops the legacy document cleanup lease RPCs and retention tables, revokes access to the empty compatibility shell, and preserves account/billing infrastructure. The older server cleanup runtime must not interpret a missing or malformed distributed lease as permission to delete across instances.
+
+This change replaces the process-local fallback with a strict scalar boolean decision and a sanitized 503 from the existing authorized cron/admin execution endpoints when the lease cannot be confirmed. It preserves historical cron scheduling and the separate account-erasure route: failures remain visible rather than silently claiming cleanup or abandoning unknown historical obligations. It neither re-creates obsolete tables/RPCs nor runs deletions or migrations. On the retired schema, automatic legacy execution is unavailable by design. Preview/overview may separately fail on retired schema; not represented as a successful preview.
+
+The historical lease TTL remains 900 seconds; it does not provide fencing for long-running or manual deletion. Full reconciliation requires an inventory of any residual cloud data and retention obligations, a durable account deletion state, write fencing including unexpired JWTs and signed URLs, and reviewed financial/audit retention. PR #159 remains draft; do not merge it over this change without reconciling the overlapping lease/test edits. No live data deletion or production schema changes.

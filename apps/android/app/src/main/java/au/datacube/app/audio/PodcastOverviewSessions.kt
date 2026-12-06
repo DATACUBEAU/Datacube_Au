@@ -6,6 +6,7 @@ import au.datacube.app.ui.documents.PersistentStudyNotes
 import android.content.Context
 import au.datacube.app.work.AuBackgroundWork
 import au.datacube.app.notifications.LocalNotificationService
+import au.datacube.app.notifications.TaskDestination
 import android.os.SystemClock
 import android.util.AtomicFile
 import androidx.compose.runtime.getValue
@@ -29,10 +30,32 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.ensureActive
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 import org.json.JSONArray
 import org.json.JSONObject
+
+/** Serialize small transcript commits with invalidation/deletion. A retired
+ * session can never write or publish again, even after a replacement opens. */
+internal class PodcastTranscriptLifetime {
+    private var revision = 0L
+    private var retired = false
+
+    @Synchronized fun ticket(): Long? = if (retired) null else revision
+
+    @Synchronized fun runIfCurrent(ticket: Long, action: () -> Unit): Boolean {
+        if (retired || ticket != revision) return false
+        action()
+        return true
+    }
+
+    @Synchronized fun invalidate(retire: Boolean = false, cleanup: () -> Unit = {}) {
+        revision++
+        retired = retired || retire
+        cleanup()
+    }
+}
 
 /**
  * A document-owned, on-device podcast draft. The generation job survives
@@ -49,6 +72,7 @@ class PodcastOverviewSession(private val documentId: String) {
         private set
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val transcriptLifetime = PodcastTranscriptLifetime()
     private var job: Job? = null
     private var playbackJob: Job? = null
     var paused by mutableStateOf(false)
@@ -101,7 +125,7 @@ class PodcastOverviewSession(private val documentId: String) {
         waveform = emptyList()
         activeSpeakerIndex = -1
         playbackStage = if (startTurn == 0) "Preparing the voices" else "Resuming part ${startTurn + 1}"
-        playbackJob = AuAudioPlayback.launch(app, "Preparing or playing podcast", onPodcastInterrupted = ::pauseForForegroundVoice, onFinished = {
+        playbackJob = AuAudioPlayback.launch(app, "Preparing or playing podcast", destination = TaskDestination.document(documentId, 4), onPodcastInterrupted = ::pauseForForegroundVoice, onFinished = {
             if (token == playbackRevision) {
                 listening = false
                 activeSpeakerIndex = -1
@@ -234,17 +258,21 @@ class PodcastOverviewSession(private val documentId: String) {
 
     fun load(context: Context) {
         if (loaded) return
+        val ticket = transcriptLifetime.ticket() ?: return
         loaded = true
         scope.launch {
             val saved = withContext(Dispatchers.IO) {
                 runCatching { loadFile(context.filesDir) }.getOrDefault(emptyList())
             }
-            if (!generating && turns.isEmpty()) turns.addAll(saved)
+            transcriptLifetime.runIfCurrent(ticket) {
+                if (!generating && turns.isEmpty()) turns.addAll(saved)
+            }
         }
     }
 
     fun generate(context: Context, documentName: String, extractedText: String) {
         if (generating || listening) return
+        val ticket = transcriptLifetime.ticket() ?: return
         require(extractedText.isNotBlank()) { "Extract text before creating a podcast." }
         error = null
         stage = "Preparing your document"
@@ -325,14 +353,21 @@ class PodcastOverviewSession(private val documentId: String) {
                 val text = ModelOutputCleaner.visible(raw.toString(), evidence.size)
                 val parsed = PodcastDialogue.parse(text)
                 stage = "Saving podcast for offline playback"
-                withContext(Dispatchers.IO) {
-                    saveFile(app.filesDir, parsed)
-                    File(app.filesDir, "podcast-audio/$documentId").deleteRecursively()
+                val saved = withContext(Dispatchers.IO) {
+                    currentCoroutineContext().ensureActive()
+                    val committed = transcriptLifetime.runIfCurrent(ticket) {
+                        saveFile(app.filesDir, parsed)
+                    }
+                    if (committed) File(app.filesDir, "podcast-audio/$documentId").deleteRecursively()
+                    committed
                 }
-                resumeTurn = 0
-                turns.clear()
-                turns.addAll(parsed)
-                LocalNotificationService(app).showAiReady("$documentId-podcast", "Podcast conversation is ready")
+                currentCoroutineContext().ensureActive()
+                if (saved) transcriptLifetime.runIfCurrent(ticket) {
+                    resumeTurn = 0
+                    turns.clear()
+                    turns.addAll(parsed)
+                    LocalNotificationService(app).showAiReady("$documentId-podcast", "Podcast conversation is ready", TaskDestination.document(documentId, 4))
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -343,7 +378,7 @@ class PodcastOverviewSession(private val documentId: String) {
                 job = null
             }
         }
-        job?.let { AuBackgroundWork.track(app, it, "Preparing podcast conversation") }
+        job?.let { AuBackgroundWork.track(app, it, "Preparing podcast conversation", TaskDestination.document(documentId, 4)) }
     }
 
     fun stop() {
@@ -364,16 +399,14 @@ class PodcastOverviewSession(private val documentId: String) {
         val json = JSONObject(AtomicFile(file).openRead().bufferedReader().use { it.readText() })
         if (json.optInt("version") != 1) return emptyList()
         val array = json.optJSONArray("turns") ?: return emptyList()
-        val content = (0 until minOf(array.length(), PodcastDialogue.MAX_TURNS)).mapNotNull { i ->
-            val entry = array.optJSONObject(i) ?: return@mapNotNull null
-            val role = runCatching {
-                PodcastSpeaker.valueOf(entry.optString("speaker"))
-            }.getOrNull() ?: return@mapNotNull null
-            val words = PodcastDialogue.sanitize(entry.optString("text"))
-            if (words.length < 12) return@mapNotNull null
+        if (array.length() !in 4..PodcastDialogue.MAX_TURNS) return emptyList()
+        return PodcastDialogue.restore((0 until array.length()).map { i ->
+            val entry = array.optJSONObject(i) ?: return@map null
+            val speaker = entry.opt("speaker") as? String ?: return@map null
+            val words = entry.opt("text") as? String ?: return@map null
+            val role = runCatching { PodcastSpeaker.valueOf(speaker) }.getOrNull() ?: return@map null
             PodcastTurn(role, words)
-        }
-        return if (content.size >= 4) content else emptyList()
+        })
     }
 
     private fun saveFile(dir: File, script: List<PodcastTurn>) {
@@ -403,7 +436,9 @@ class PodcastOverviewSession(private val documentId: String) {
         File(context.filesDir, "podcast-audio/$documentId").deleteRecursively()
         resumeTurn = 0
         turns.clear()
-        AtomicFile(fileFor(context.filesDir)).delete()
+        transcriptLifetime.invalidate {
+            AtomicFile(fileFor(context.filesDir)).delete()
+        }
     }
 
     companion object {
@@ -417,14 +452,21 @@ class PodcastOverviewSession(private val documentId: String) {
         }
 
         fun delete(documentId: String, filesDir: File) {
-            sessions.remove(documentId)?.stop()
-            AtomicFile(File(filesDir, "podcast-dialogues/$documentId.json")).delete()
             require(documentId.matches(Regex("[A-Za-z0-9_-]{1,80}")))
+            val session = sessions.remove(documentId)
+            val removeTranscript = { AtomicFile(File(filesDir, "podcast-dialogues/$documentId.json")).delete() }
+            if (session != null) {
+                session.transcriptLifetime.invalidate(retire = true, cleanup = removeTranscript)
+                session.stop()
+            } else removeTranscript()
             File(filesDir, "podcast-audio/$documentId").deleteRecursively()
         }
 
         fun stopAll() {
-            sessions.values.forEach { it.stop() }
+            sessions.values.forEach {
+                it.transcriptLifetime.invalidate(retire = true)
+                it.stop()
+            }
             sessions.clear()
         }
     }

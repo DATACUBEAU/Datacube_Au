@@ -247,6 +247,29 @@ class AppResponsiveUiTest {
     }
 
     @Test
+    fun practiceSettingsDoNotLeakBetweenDocumentsWithTheSameName() {
+        val id = androidx.compose.runtime.mutableStateOf("practice-first")
+        composeRule.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(700.dp, 900.dp))) {
+                DataCubeTheme {
+                    PracticeWorkspace(
+                        documentName = "Lecture notes.pdf",
+                        documentId = id.value,
+                        textPreview = "Newton's first law describes inertia and the motion of objects. Newton's second law states that net force equals mass multiplied by acceleration.",
+                        previewLoading = false
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithText("5 questions").performScrollTo().performClick()
+        composeRule.onNodeWithText("10 questions").performClick()
+        composeRule.onNodeWithText("10 questions").assertIsDisplayed()
+        composeRule.runOnIdle { id.value = "practice-second" }
+        composeRule.onNodeWithText("5 questions").assertIsDisplayed()
+        composeRule.onNodeWithText("10 questions").assertDoesNotExist()
+    }
+
+    @Test
     fun practiceExplainsWhenExtractedTextHasNoReadablePassages() {
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(320.dp, 740.dp))) {

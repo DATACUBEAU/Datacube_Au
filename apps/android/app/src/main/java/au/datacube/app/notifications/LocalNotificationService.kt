@@ -261,6 +261,11 @@ class LocalNotificationService(private val context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         manager.cancel(tag(documentId), COMPLETE_ID)
         manager.cancel(tag(documentId), PROGRESS_ID)
+        // Study completion alerts use the AI-ready namespace, not the
+        // document progress tag. Cancel only this document's exact keys.
+        TaskDestination.documentCompletionKeys(documentId).forEach { key ->
+            manager.cancel("au-ready-$key", 1)
+        }
         // Previous app versions used integer job hashes for completion alerts.
         legacyJobIds.forEach { id -> manager.cancel(id.hashCode() and Int.MAX_VALUE) }
     }
