@@ -213,8 +213,6 @@ jobs:
           test -n "$aapt"
           git rev-parse HEAD > "$report/source-commit.txt"
           sha256sum "$apk" > "$report/apk-sha256.txt"
-          # Preserve the exact development APK before the OPPO assembly overwrites it.
-          cp "$apk" "$RUNNER_TEMP/datacube-development-unsigned-review.apk"
           "$aapt" dump badging "$apk" > "$report/apk-badging.txt"
           "$aapt" dump permissions "$apk" > "$report/merged-permissions.txt"
           "$aapt" dump xmltree "$apk" AndroidManifest.xml > "$report/merged-manifest.txt"
@@ -293,18 +291,48 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Build unsigned website and Uptodown review APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset ANDROID_PERSONAL_DEBUG_KEYSTORE_PATH
+          args=(-PdatacubeArm64Only=true -PdatacubeDistribution=website -PdatacubeUnsignedWebsiteReview=true)
+          bash ./gradlew :app:assembleRelease --no-daemon "${args[@]}" \
+            -PdatacubeVersionCode="$DATACUBE_REVIEW_VERSION_CODE" -PdatacubeVersionName="$DATACUBE_REVIEW_VERSION_NAME"
+          report=app/build/website-review
+          mkdir -p "$report"
+          apk="$report/DataCube-AU-Website-unsigned-review.apk"
+          cp app/build/outputs/apk/release/app-release-unsigned.apk "$apk"
+          aapt=$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)
+          "$aapt" dump badging "$apk" > "$report/apk-badging.txt"
+          "$aapt" dump permissions "$apk" > "$report/merged-permissions.txt"
+          "$aapt" dump xmltree "$apk" AndroidManifest.xml > "$report/merged-manifest.txt"
+          git rev-parse HEAD > "$report/source-commit.txt"
+          sha256sum "$apk" > "$report/apk-sha256.txt"
+          unzip -Z1 "$apk" | awk -F/ '$1 == "lib" && NF >= 3 {print}' > "$report/native-libraries.txt"
+          bash ./gradlew :app:dependencies --configuration releaseRuntimeClasspath --no-daemon "${args[@]}" > "$report/runtime-dependencies.txt"
+          if grep -Eq ' FAILED|com[.]google[.]android[.]gms:play-services-ads|com[.]startapp:inapp-sdk' "$report/runtime-dependencies.txt"; then exit 1; fi
+          echo 'Unsigned website and Uptodown review only. Signing and independent clearance outstanding.' > "$report/README.txt"
+
       - name: Verify paired release review evidence
         shell: bash
         run: |
           set -euo pipefail
           python3 scripts/release_review_manifest.py \
             --source "$(git rev-parse HEAD)" --version "$DATACUBE_REVIEW_VERSION_CODE" \
-            --development-apk "$RUNNER_TEMP/datacube-development-unsigned-review.apk" \
-            --development-report app/build/release-review \
+            --website-apk app/build/website-review/DataCube-AU-Website-unsigned-review.apk \
+            --website-report app/build/website-review \
             --oppo-apk app/build/oppo-review/DataCube-AU-OPPO-unsigned-review.apk \
             --oppo-report app/build/oppo-review \
             --output app/build/distribution-review.json
-          rm -f "$RUNNER_TEMP/datacube-development-unsigned-review.apk"
+
+      - name: Upload website and Uptodown unsigned review APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: datacube-au-website-arm64-unsigned-review
+          path: apps/android/app/build/website-review/
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Upload paired release review manifest (not an updater manifest)
         uses: actions/upload-artifact@v4

@@ -42,7 +42,13 @@ val authWebsiteUrl = configuredValue("AUTH_WEBSITE_URL") ?: "https://datacube.fa
 // Unconfigured builds are ad-free. The channel alone does not enable an SDK.
 val distributionChannel = providers.gradleProperty("datacubeDistribution").orNull ?: "development"
 val providerContractTests = providers.gradleProperty("datacubeProviderContracts").orNull == "true"
-if (distributionChannel == "website") {
+val unsignedWebsiteReview = providers.gradleProperty("datacubeUnsignedWebsiteReview").orNull == "true"
+if (unsignedWebsiteReview) {
+    require(distributionChannel == "website") { "Unsigned website review requires the website channel." }
+    require(providers.environmentVariable("ANDROID_PERSONAL_DEBUG_KEYSTORE_PATH").orNull.isNullOrBlank()) {
+        "Unsigned review must run without the registered signing key."
+    }
+} else if (distributionChannel == "website") {
     require(!providers.environmentVariable("ANDROID_PERSONAL_DEBUG_KEYSTORE_PATH").orNull.isNullOrBlank()) {
         "Website APK requires the original registered Android signing key. Refusing a temporary debug signer."
     }
@@ -106,6 +112,15 @@ android {
      targetCompatibility = JavaVersion.VERSION_17
  }
 
+}
+
+// Review the exact website release inputs without creating an installable debug variant.
+androidComponents {
+    if (unsignedWebsiteReview) {
+        beforeVariants { variant ->
+            variant.enable = variant.buildType == "release"
+        }
+    }
 }
 
 ksp {

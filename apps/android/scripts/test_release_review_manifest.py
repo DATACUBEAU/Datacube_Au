@@ -14,7 +14,7 @@ class ReleaseReviewManifestTest(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.source = "a" * 40
         self.version = 2070
-        self.dev = self.fixture("development")
+        self.website = self.fixture("website")
         self.oppo = self.fixture("oppo")
 
     def fixture(self, name):
@@ -25,21 +25,27 @@ class ReleaseReviewManifestTest(unittest.TestCase):
             archive.writestr("lib/arm64-v8a/libfixture.so", name)
         (report / "source-commit.txt").write_text(self.source)
         (report / "apk-badging.txt").write_text(
-            "package: name='au.datacube.app' versionCode='2070' versionName='1.0.2070'\n")
-        (report / "merged-permissions.txt").write_text("uses-permission: name='android.permission.INTERNET'\n")
+            "package: name='au.datacube.app' versionCode='2070' versionName='1.0.2070'\nsdkVersion:'26'\ntargetSdkVersion:'35'\n")
+        permissions = ["uses-permission: name='android.permission.INTERNET'"]
+        if name == "website":
+            permissions.append("uses-permission: name='android.permission.REQUEST_INSTALL_PACKAGES'")
+        (report / "merged-permissions.txt").write_text("\n".join(permissions))
+        (report / "merged-manifest.txt").write_text(
+            'A: android:authorities="au.datacube.app.updates"' if name == "website" else "")
+
         (report / "apk-sha256.txt").write_text(hashlib.sha256(apk.read_bytes()).hexdigest() + "  fixture.apk\n")
         return apk, report
 
     def build(self):
-        return manifest(self.source, self.version, *self.dev, *self.oppo)
+        return manifest(self.source, self.version, *self.website, *self.oppo)
 
     def test_shared_version_and_nonpublishing_status(self):
         result = self.build()
         self.assertFalse(result["publishAllowed"])
         self.assertEqual(result["versionCode"], 2070)
         self.assertEqual(result["distribution"]["oppo"], "unsigned_review_only")
-        self.assertIn("not_prepared", result["distribution"]["website"])
-        self.assertNotEqual(result["reviewArtifacts"]["development"]["sha256"],
+        self.assertEqual(result["distribution"]["uptodown"], "same_website_review_apk")
+        self.assertNotEqual(result["reviewArtifacts"]["website"]["sha256"],
                             result["reviewArtifacts"]["oppo"]["sha256"])
 
     def test_source_mismatch(self):
@@ -58,8 +64,18 @@ class ReleaseReviewManifestTest(unittest.TestCase):
             self.build()
 
     def test_direct_permission_rejected(self):
-        (self.oppo[1] / "merged-permissions.txt").write_text("android.permission.REQUEST_INSTALL_PACKAGES")
+        (self.oppo[1] / "merged-permissions.txt").write_text("uses-permission: name='android.permission.REQUEST_INSTALL_PACKAGES'")
         with self.assertRaisesRegex(ValueError, "installer"):
+            self.build()
+
+    def test_website_cannot_use_development_or_store_overlay(self):
+        (self.website[1] / "merged-manifest.txt").write_text("")
+        with self.assertRaisesRegex(ValueError, "updater"):
+            self.build()
+
+    def test_store_cannot_expose_updater(self):
+        (self.oppo[1] / "merged-manifest.txt").write_text('A: android:authorities="au.datacube.app.updates"')
+        with self.assertRaisesRegex(ValueError, "updater"):
             self.build()
 
     def test_historical_version_floor(self):
