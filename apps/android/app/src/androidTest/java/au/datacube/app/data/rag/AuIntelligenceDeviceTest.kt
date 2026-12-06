@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.collect
 import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -88,6 +89,20 @@ class AuIntelligenceDeviceTest {
             assertTrue(sample("warm").any { it == "Reused loaded chat model" })
             LocalComputeGate.trimIdleModels()
             assertTrue(sample("evicted").any { it == "Reused verified model file" })
+            // The foreground UI can be cancelled while publishing this stage,
+            // after the conversation exists but before the first inference.
+            val interrupted = "Cancel at conversation setup"
+            try {
+                LocalGenerativeEngine.generate(context,
+                    groundedPrompt = "What is photosynthesis? Answer in two short sentences.",
+                    generalOnly = true, effort = AuEffort.FAST, question = "What is photosynthesis?",
+                    onStage = { if (it.startsWith("Conversation setup ·")) throw CancellationException(interrupted) }
+                ) { fail("Inference started after cancellation") }
+                fail("Expected conversation setup cancellation")
+            } catch (cancelled: CancellationException) {
+                assertEquals(interrupted, cancelled.message)
+            }
+            assertTrue(sample("after cancellation").contains("Reused loaded chat model"))
         } finally {
             LocalGenerativeEngine.release()
         }
