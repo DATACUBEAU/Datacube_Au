@@ -322,13 +322,13 @@ object LocalGenerativeEngine {
                 )
             )
             val startedAt = android.os.SystemClock.elapsedRealtime()
-            if (!studyTask && !reviewTask) onStage("Conversation setup · ${startedAt - conversationStarted} ms")
             var firstChunkAt: Long? = null
             var chunks = 0
             var outputChars = 0L
             var success = false
             val templateAnswer = if (generalOnly && !textOnly && (autoTemplate != null || simulation != null)) StringBuilder() else null
             try {
+                if (!studyTask && !reviewTask) onStage("Conversation setup · ${startedAt - conversationStarted} ms")
                 val contents = if (image == null) Contents.of(groundedPrompt)
                     else Contents.of(Content.ImageBytes(image), Content.Text(groundedPrompt))
                 onStage("Processing prompt · waiting for first output")
