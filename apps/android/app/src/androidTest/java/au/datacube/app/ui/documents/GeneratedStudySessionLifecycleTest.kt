@@ -46,6 +46,26 @@ class GeneratedStudySessionLifecycleTest {
         }
     }
 
+    @Test fun disposedSessionCannotPublishStudyNotifications() = runBlocking {
+        val id = UUID.randomUUID().toString()
+        withContext(Dispatchers.Main) {
+            try {
+                val session = GeneratedStudySessions.get(id, GeneratedStudyMode.NOTES)
+                var published = 0
+                session.publishIfActive { published++ }
+                assertEquals(1, published)
+                GeneratedStudySessions.clear(id)
+                session.publishIfActive { published++ }
+                assertEquals(1, published)
+                val replacement = GeneratedStudySessions.get(id, GeneratedStudyMode.NOTES)
+                replacement.publishIfActive { published++ }
+                assertEquals(2, published)
+                session.publishIfActive { published++ }
+                assertEquals(2, published)
+            } finally { GeneratedStudySessions.clear(id) }
+        }
+    }
+
     @Test fun releasingAllSessionsDoesNotReuseDisposedState() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val id = UUID.randomUUID().toString()

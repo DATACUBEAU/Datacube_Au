@@ -1,0 +1,5 @@
+# Conex distribution reporting preview
+
+Reuse the existing synthetic distribution reducer and owner-console UI. A new Distribution tab shows unavailable live impressions, rewarded completions, provider revenue and store downloads; never substitute zero or an estimate for missing provider data. Registered account totals remain in Users. The expandable fixed synthetic sample distinguishes build channel from reported installer and event counts from unique users/downloads; duplicate and consent-excluded samples are explicit.
+
+No production telemetry, account identifiers, provider connection, network request, ad impression collection, revenue computation, credential, storage or schema changes. The sample is intentionally public-safe even if the client bundle is inspected; the existing Conex unlock controls navigation, not secrecy of static code. Production reporting is not enabled. Any future authorized provider report must be independently reviewed and use actual aggregate provider records, never synthetic reward counts as cash. This does not change authentication, signing or release holds.

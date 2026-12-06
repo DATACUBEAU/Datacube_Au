@@ -25,6 +25,40 @@ class WavePcmTest {
         assertEquals(samples, data.getInt(40))
     }
 
+    @Test fun voiceSessionRejectsOtherAccountsThreadsAndDisposedRecorders() {
+        val guard = VoiceNoteSessionGuard("owner-a", "thread-a")
+        assertEquals(true, guard.matches("owner-a", "thread-a"))
+        assertEquals(false, guard.matches("owner-b", "thread-a"))
+        assertEquals(false, guard.matches("owner-a", "thread-b"))
+        guard.invalidate()
+        assertEquals(false, guard.matches("owner-a", "thread-a"))
+        val replacement = VoiceNoteSessionGuard("owner-a", "thread-a")
+        assertEquals(true, replacement.matches("owner-a", "thread-a"))
+        assertEquals(false, guard.matches("owner-a", "thread-a"))
+    }
+
+    @Test fun captureBufferRejectsUnsupportedFormatsAndAlignsPcmFrames() {
+        listOf(-3, -2, -1, 0, 256_001, Int.MAX_VALUE).forEach { minimum ->
+            assertThrows(IllegalStateException::class.java) { WavePcm.captureBufferBytes(minimum) }
+        }
+        assertEquals(4096, WavePcm.captureBufferBytes(1))
+        assertEquals(4096, WavePcm.captureBufferBytes(4096))
+        assertEquals(4098, WavePcm.captureBufferBytes(4097))
+        assertEquals(256_000, WavePcm.captureBufferBytes(255_999))
+        assertEquals(256_000, WavePcm.captureBufferBytes(256_000))
+    }
+
+    @Test fun playbackWatchdogRejectsStallsAndResetsOnPositionChanges() {
+        val watchdog = VoicePlaybackWatchdog(0, 1000L)
+        assertEquals(true, watchdog.progressing(0, 15_999L))
+        assertEquals(false, watchdog.progressing(0, 16_000L))
+        assertEquals(true, watchdog.progressing(1200, 16_001L))
+        assertEquals(true, watchdog.progressing(1200, 31_000L))
+        assertEquals(false, watchdog.progressing(1200, 31_001L))
+        assertEquals(true, watchdog.progressing(500, 31_002L))
+        assertEquals(false, watchdog.progressing(500, 46_002L))
+    }
+
     @Test fun rejectsAudioLargerThanConsentBound() {
         assertThrows(IllegalArgumentException::class.java) {
             WavePcm.header(WavePcm.MAX_AUDIO_BYTES + 1)

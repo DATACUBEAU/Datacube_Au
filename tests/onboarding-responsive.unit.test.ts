@@ -120,7 +120,10 @@ run('core dashboard and Conex layouts avoid fixed mobile two-column overflow', (
 
   assert.match(dashboardLayout, /overflow-x-hidden/);
   assert.match(dashboardLayout, /min-w-0 flex-1/);
-  assert.match(conex, /grid w-full grid-cols-2 sm:grid-cols-4/);
+  // Five tabs now use two mobile, three tablet and five desktop columns.
+  assert.match(conex, /grid w-full grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 h-auto/);
+  assert.match(conex, /value: 'distribution', label: 'Distribution'/);
+  assert.match(conex, /<TabsContent value="distribution" className="min-w-0">/);
   assert.match(conex, /className="min-w-0"/);
   assert.match(conex, /flex flex-wrap items-center justify-between gap-3/);
 });
