@@ -17,16 +17,16 @@ internal const val QUICK_REVIEW_TAB = 5
 
 @Composable
 internal fun QuickReviewWorkspace(document: LocalDocument, accountId: String?, text: String?,
-    loading: Boolean, onOpenModels: () -> Unit) {
+    loading: Boolean, onOpenModels: () -> Unit, extractionError: String? = null) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        QuickReviewPanel(document, accountId, text, loading, onOpenModels)
+        QuickReviewPanel(document, accountId, text, loading, onOpenModels, extractionError)
     }
 }
 
 /** Quick recall is independent of model installation, generation and indexing. */
 @Composable
 internal fun QuickReviewPanel(document: LocalDocument, accountId: String?, text: String?,
-    loading: Boolean, onOpenModels: () -> Unit) {
+    loading: Boolean, onOpenModels: () -> Unit, extractionError: String? = null) {
     val root = LocalContext.current.applicationContext.filesDir
     val scope = rememberCoroutineScope()
     var session by remember(document.id, accountId) { mutableStateOf<QuickReviewSession?>(null) }
@@ -34,6 +34,7 @@ internal fun QuickReviewPanel(document: LocalDocument, accountId: String?, text:
     var saving by remember(document.id, accountId) { mutableStateOf(false) }
     var message by remember(document.id, accountId) { mutableStateOf<String?>(null) }
     var revealed by remember(document.id, accountId, session?.index) { mutableStateOf(false) }
+    var searching by remember(document.id, accountId) { mutableStateOf(false) }
 
     LaunchedEffect(document.id, accountId, text, saving) {
         if (saving || session?.cards?.size == 5) return@LaunchedEffect
@@ -82,8 +83,9 @@ internal fun QuickReviewPanel(document: LocalDocument, accountId: String?, text:
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text("Waiting for readable study text…")
             } else {
-                Text("No complete recall question found yet. Read or search the available excerpts instead.")
-                if (!text.isNullOrBlank()) EarlyDocumentExcerpts(text, partial = false)
+                Text(extractionError?.takeIf { it.isNotBlank() }
+                    ?: if (text.isNullOrBlank()) "No readable text is available. Image-only scans may need OCR before review."
+                    else "No complete recall question found yet. Read or search the available excerpts instead.")
                 OutlinedButton(onClick = onOpenModels) { Text("Set up a model for AI practice") }
             }
         } else {
@@ -129,6 +131,14 @@ internal fun QuickReviewPanel(document: LocalDocument, accountId: String?, text:
             }
             Text("For AI explanations or generated answers, open the document chat or set up a model.",
                 style = MaterialTheme.typography.bodySmall)
+        }
+        if (!text.isNullOrBlank()) {
+            TextButton(onClick = { searching = !searching }) {
+                Text(if (searching) "Hide searchable excerpts" else "Search document excerpts")
+            }
+            if (searching || (current == null && !opening)) {
+                EarlyDocumentExcerpts(text, partial = loading)
+            }
         }
     }
 }
