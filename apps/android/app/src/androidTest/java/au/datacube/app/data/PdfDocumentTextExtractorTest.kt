@@ -58,6 +58,37 @@ class PdfDocumentTextExtractorTest {
     }
 
     @Test
+    fun firstReadablePagesArePublishedBeforeFullExtractionAndRemainPageLinked() {
+        val source = createPdf(*Array(50) { index ->
+            if (index == 0) "" else "Lecture page ${index + 1}. Newton describes the motion of objects."
+        })
+        val destination = File(temporaryFolder.root, "output.txt")
+        val early = ExtractedTextStore.earlyFileFor(destination)
+        val started = android.os.SystemClock.elapsedRealtime()
+        var firstReadableMs: Long? = null
+        runBlocking {
+            extractor.extract(source, destination) {
+                if (early.isFile && firstReadableMs == null) {
+                    firstReadableMs = android.os.SystemClock.elapsedRealtime() - started
+                    assertFalse(destination.exists())
+                    val preview = early.readText()
+                    assertTrue(preview.contains("----- Page 2 -----"))
+                    assertTrue(preview.contains("Lecture page 2."))
+                    assertFalse(preview.contains("Lecture page 3."))
+                    assertFalse(preview.contains("----- Page 1 -----"))
+                }
+            }
+        }
+        val fullExtractionMs = android.os.SystemClock.elapsedRealtime() - started
+        assertTrue(firstReadableMs != null)
+        assertTrue(firstReadableMs!! <= fullExtractionMs)
+        assertTrue(destination.readText().contains("----- Page 50 -----"))
+        assertFalse(early.exists())
+        android.util.Log.i("AuEarlyReviewBenchmark",
+            "50-page fixture: extraction to first preview=${firstReadableMs}ms; extraction to full text=${fullExtractionMs}ms")
+    }
+
+    @Test
     fun rejectsPdfWithNoSelectableTextWithoutReplacingExistingOutput() {
         val source = createPdf("")
         val destination = File(temporaryFolder.root, "output.txt")
@@ -71,6 +102,7 @@ class PdfDocumentTextExtractorTest {
         assertTrue(error.message!!.contains("OCR is not yet available"))
         assertEquals("previous result", destination.readText())
         assertFalse(File(destination.parentFile, destination.name + ".tmp").exists())
+        assertFalse(ExtractedTextStore.earlyFileFor(destination).exists())
     }
 
     @Test
@@ -129,6 +161,7 @@ class PdfDocumentTextExtractorTest {
 
         assertEquals("previous result", destination.readText())
         assertFalse(File(destination.parentFile, destination.name + ".tmp").exists())
+        assertFalse(ExtractedTextStore.earlyFileFor(destination).exists())
     }
 
     private fun createPdf(
