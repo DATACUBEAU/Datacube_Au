@@ -45,10 +45,13 @@ internal object QuickReviewStore {
             lock.withLock {
                 val key = sourceKey(document) ?: return@withLock null
                 val target = file(root, account, document.id)
-                read(target, key)?.let { return@withLock it }
-                val cards = QuickReviewBuilder.build(text)
+                val previous = read(target, key)
+                if (previous?.cards?.size == 5 || text.isNullOrBlank()) return@withLock previous
+                val cards = (previous?.cards.orEmpty() + QuickReviewBuilder.build(text))
+                    .distinctBy { it.source.lowercase(java.util.Locale.ROOT) }.take(5)
                 if (cards.isEmpty()) return@withLock null
-                val session = QuickReviewSession(key, cards)
+                if (previous?.cards == cards) return@withLock previous
+                val session = previous?.copy(cards = cards) ?: QuickReviewSession(key, cards)
                 write(target, session)
                 session
             }
@@ -58,7 +61,13 @@ internal object QuickReviewStore {
         withContext(Dispatchers.IO) {
             lock.withLock {
                 check(sourceKey(document) == session.sourceKey) { "The document is no longer available." }
-                write(file(root, account, document.id), session)
+                val target = file(root, account, document.id)
+                val stored = read(target, session.sourceKey)
+                // An in-flight progress save must not discard newly appended cards.
+                val cards = stored?.cards?.takeIf { it.take(session.cards.size) == session.cards } ?: session.cards
+                val next = session.copy(cards = cards)
+                write(target, next)
+                next
             }
         }
 
