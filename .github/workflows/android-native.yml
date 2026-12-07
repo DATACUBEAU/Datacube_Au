@@ -35,12 +35,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-native-${{ github.head_ref || github.ref_name }}${{ ((github.event_name == 'workflow_dispatch' && inputs.personal_test_signer) || (github.event_name == 'push' && github.repository == 'DATACUBEAU/Datacube_Au' && github.ref == 'refs/heads/fix/android-hybrid-auth' && startsWith(github.event.head_commit.message, 'release-android-personal-signed-browser-only-apk'))) && '-personal-signing' || github.event_name == 'workflow_dispatch' && inputs.startup_benchmark && '-startup' || '' }}
+  group: android-native-${{ github.head_ref || github.ref_name }}${{ ((github.event_name == 'workflow_dispatch' && inputs.personal_test_signer) || (github.event_name == 'push' && github.repository == 'DATACUBEAU/Datacube_Au' && github.ref == 'refs/heads/fix/android-hybrid-auth' && startsWith(github.event.head_commit.message, 'release-android-personal-signed-browser-only-apk'))) && '-personal-signing' || github.event_name == 'workflow_dispatch' && inputs.startup_benchmark && '-startup' || github.event_name == 'workflow_dispatch' && inputs.provider_contracts && '-providers' || '' }}
   cancel-in-progress: true
 
 jobs:
   build:
-    if: github.event_name != 'workflow_dispatch' || !inputs.startup_benchmark || inputs.personal_test_signer
+    if: github.event_name != 'workflow_dispatch' || (!inputs.startup_benchmark && !inputs.provider_contracts) || inputs.personal_test_signer
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
