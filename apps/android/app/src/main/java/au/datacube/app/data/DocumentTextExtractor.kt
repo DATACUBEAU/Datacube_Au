@@ -167,7 +167,7 @@ class PlainTextDocumentExtractor : DocumentTextExtractor {
     }
 }
 
-class PdfDocumentTextExtractor : DocumentTextExtractor {
+class PdfDocumentTextExtractor(private val resumeIncomplete: Boolean = false) : DocumentTextExtractor {
     override suspend fun extract(
         source: File,
         destination: File,
@@ -191,6 +191,8 @@ class PdfDocumentTextExtractor : DocumentTextExtractor {
         val earlyPreview = ExtractedTextStore.earlyFileFor(destination)
         ExtractedTextStore.clearEarlyPreview(destination)
         val descriptor = ParcelFileDescriptor.open(source, ParcelFileDescriptor.MODE_READ_ONLY)
+        var checkpointSaved = false
+        var keepForRetry = false
 
         try {
             descriptor.use { fileDescriptor ->
@@ -201,14 +203,25 @@ class PdfDocumentTextExtractor : DocumentTextExtractor {
                         throw TextExtractionRejectedException("The PDF contains no pages.")
                     }
 
-                    var charactersWritten = 0L
-                    var hasSelectableText = false
-                    val earlyText = StringBuilder()
-                    var earlyPages = 0
-                    BufferedWriter(
-                        OutputStreamWriter(FileOutputStream(temporary), StandardCharsets.UTF_8)
-                    ).use { writer ->
-                        for (pageIndex in 0 until pageCount) {
+                    val checkpoint = if (resumeIncomplete) PdfExtractionCheckpoint(source, destination, pageCount) else null
+                    val restored = checkpoint?.restore()
+                    checkpointSaved = restored != null
+                    if (checkpoint != null && restored == null) PdfExtractionCheckpoint.clear(destination)
+                    var charactersWritten = restored?.characters ?: 0L
+                    var hasSelectableText = restored?.readable ?: false
+                    val earlyText = StringBuilder(restored?.preview.orEmpty())
+                    var earlyPages = restored?.previewPages ?: 0
+                    if (earlyText.isNotEmpty()) {
+                        try { ExtractedTextStore.publishEarlyPreview(earlyPreview, earlyText.toString()) }
+                        catch (_: IOException) { /* Full extraction remains available. */ }
+                    }
+                    val startPage = restored?.nextPage ?: 0
+                    if (startPage > 0) {
+                        onProgress((startPage.toDouble() / pageCount).coerceIn(0.0, 0.95))
+                    }
+                    FileOutputStream(temporary, restored != null).use { output ->
+                    BufferedWriter(OutputStreamWriter(output, StandardCharsets.UTF_8)).use { writer ->
+                        for (pageIndex in startPage until pageCount) {
                             currentCoroutineContext().ensureActive()
                             val pageHeader = "----- Page ${pageIndex + 1} -----\n"
                             val pageText = pdf.openPage(pageIndex).use { page ->
@@ -265,11 +278,25 @@ class PdfDocumentTextExtractor : DocumentTextExtractor {
                                     earlyPages++
                                 }
                             }
+                            val nextPage = pageIndex + 1
+                            // Batch durable checkpoints to avoid syncing the disk on every page.
+                            if (checkpoint != null && (nextPage % PdfExtractionCheckpoint.PAGE_INTERVAL == 0 || nextPage == pageCount)) {
+                                currentCoroutineContext().ensureActive()
+                                writer.flush()
+                                if (temporary.length() > MAX_EXTRACTED_BYTES) {
+                                    throw TextExtractionRejectedException("Extracted PDF text exceeds the 100 MiB search limit.")
+                                }
+                                output.fd.sync()
+                                checkpoint.save(PdfExtractionCheckpoint.State(nextPage, temporary.length(),
+                                    charactersWritten, hasSelectableText, earlyText.toString(), earlyPages))
+                                checkpointSaved = true
+                            }
                             onProgress(
-                                ((pageIndex + 1).toDouble() / pageCount).coerceIn(0.0, 0.95)
+                                (nextPage.toDouble() / pageCount).coerceIn(0.0, 0.95)
                             )
                         }
                         writer.flush()
+                    }
                     }
 
                     if (temporary.length() > MAX_EXTRACTED_BYTES) {
@@ -281,6 +308,9 @@ class PdfDocumentTextExtractor : DocumentTextExtractor {
                         )
                     }
                     currentCoroutineContext().ensureActive()
+                    if (checkpoint != null && !checkpoint.sourceCurrent()) {
+                        throw TextExtractionRejectedException("The private PDF changed during extraction.")
+                    }
 
                     try {
                         Files.move(
@@ -303,8 +333,16 @@ class PdfDocumentTextExtractor : DocumentTextExtractor {
                     )
                 }
             }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            keepForRetry = resumeIncomplete && checkpointSaved
+            throw cancelled
+        } catch (error: IOException) {
+            keepForRetry = resumeIncomplete && checkpointSaved
+            throw error
         } finally {
-            temporary.delete()
+            if (!keepForRetry) {
+                if (resumeIncomplete) PdfExtractionCheckpoint.clear(destination) else temporary.delete()
+            }
             ExtractedTextStore.clearEarlyPreview(destination)
         }
     }
