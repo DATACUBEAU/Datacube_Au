@@ -791,7 +791,8 @@ private fun AuthenticatedWorkspace(
                         documentName = selectedDocument.name,
                         extractionStatus = selectedProcessing?.extractionStatus,
                         extractionProgress = selectedProcessing?.extractionProgress,
-                        onBack = { navController.popBackStack() }
+                        onBack = { navController.popBackStack() },
+                        documentId = selectedDocument.id
                     )
                 } else if (selectedDocument != null) {
                     DocumentWorkspaceScreen(
