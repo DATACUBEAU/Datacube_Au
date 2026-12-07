@@ -302,7 +302,7 @@ fun DocumentWorkspaceScreen(
             2 -> PredictionWorkspace(document.name, textPreview, previewLoading, document.id, onOpenModels)
             3 -> PracticeWorkspace(document.name, textPreview, previewLoading, document.id, onOpenModels)
             4 -> PodcastWorkspace(document.id, document.name, textPreview, previewLoading)
-            QUICK_REVIEW_TAB -> QuickReviewWorkspace(document, accountId, textPreview, previewLoading, onOpenModels)
+            QUICK_REVIEW_TAB -> QuickReviewWorkspace(document, accountId, textPreview, previewLoading, onOpenModels, extractionError)
         }
     }
     if(guideTools) {
