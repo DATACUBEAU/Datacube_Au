@@ -40,7 +40,7 @@ export class SyntheticRewardLedger implements RewardStore {
     if (!this.time(now)) return 'rejected';
     const intent = this.intents.get(grant.intentId);
     if (!intent || intent.accountId !== grant.accountId || intent.feature !== grant.feature ||
-        intent.provider !== grant.provider || intent.expiresAt <= now ||
+        intent.provider !== grant.provider || !Number.isSafeInteger(intent.expiresAt) || intent.expiresAt <= now ||
         !grant.transactionId || grant.policyVersion !== 2 || grant.units !== REWARD_UNITS[grant.feature] ||
         grant.issuedAt !== now || grant.expiresAt !== now + REWARD_WINDOW_MS ||
         !Number.isSafeInteger(grant.expiresAt)) return 'rejected';
