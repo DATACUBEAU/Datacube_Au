@@ -39,14 +39,14 @@ The Native Android emulator test captures three screens. It renders the actual H
 
 ## Release artifacts
 
-Both review APKs were built by the same job from GitHub's PR merge checkout `466385c416fdb2ac20a69b4c575fe9e22e992f16`, for PR #163 head `3a9822c6bf9dd21416f55f1008dccdb0be4a1c92`. They carry version 1.0.2191 (2191). The table gives the SHA-256 of the APK inside each CI archive. [Paired review manifest](https://github.com/DATACUBEAU/Datacube_Au/actions/runs/47669739649/artifacts/15996631745)
+Both review APKs were built by the same job from GitHub's PR merge checkout `bdcd52de025023055ab0761c3914fb07b2754746`, for PR #163 head `7036ec9ca53928b536af0d09fdbf47a5a30d0746`. They carry version 1.0.2192 (2192). The table gives the SHA-256 of the APK inside each CI archive. [Paired review manifest](https://github.com/DATACUBEAU/Datacube_Au/actions/runs/47796822077/artifacts/16050198002)
 
 | Destination | Build and update path | APK bytes | Unsigned review APK SHA-256 |
 | --- | --- | ---: | --- |
-| OPPO App Market | Store build, updates through the market | 86,983,983 | `2cbad803fcfe1e12ba30cf2dabab7226047420ac46865ac748ae58febf82b5a5` |
-| Uptodown and official website | One identical direct build with user-initiated Android updates | 86,984,139 | `33cd97e701a3ca64a7bc67b8723bcab8e0a04a4cce86ca1ebb1a2acd6fa98408` |
+| OPPO App Market | Store build, updates through the market | 87,295,018 | `0b5ea159650bb24c9067484399703c33aa9bb6bd2478e88ce5305b3ae03b7080` |
+| Uptodown and official website | One identical direct build with user-initiated Android updates | 87,295,178 | `b7632905c9f4cfd30f9982d80075f4ddd1d6b23c13a960f80640b435ffe94cb3` |
 
-Signing changes the file hash. Before any upload, record the final signed APK hash, package version, original certificate SHA-256, security-warning disposition and same-signer device upgrade result for each edition. Use the same approved direct file on Uptodown and the website. [OPPO review archive](https://github.com/DATACUBEAU/Datacube_Au/actions/runs/47669739649/artifacts/15996457815) · [Direct review archive](https://github.com/DATACUBEAU/Datacube_Au/actions/runs/47669739649/artifacts/15996826450)
+Signing changes the file hash. Before any upload, record the final signed APK hash, package version, original certificate SHA-256, security-warning disposition and same-signer device upgrade result for each edition. Use the same approved direct file on Uptodown and the website. [OPPO review archive](https://github.com/DATACUBEAU/Datacube_Au/actions/runs/47796822077/artifacts/16048389605) · [Direct review archive](https://github.com/DATACUBEAU/Datacube_Au/actions/runs/47796822077/artifacts/16048549398)
 
 ## Permission and advertising disclosures
 
