@@ -362,8 +362,12 @@ jobs:
       - name: Write non-secret compile fixtures
         run: |
           printf 'sdk.dir=%s\nSUPABASE_URL=https://ci-build.invalid\nSUPABASE_ANON_KEY=ci-compile-fixture\n' "$ANDROID_HOME" > local.properties
-      - name: Compile provider API contracts without initializing providers
-        run: bash ./gradlew :app:compileDebugUnitTestKotlin -PdatacubeProviderContracts=true --no-daemon
+      - name: Compile provider SDK adapters and test the rewarded callback lifecycle
+        run: >-
+          bash ./gradlew :app:testDebugUnitTest
+          --tests 'au.datacube.app.monetization.TestRewardVideoEventsTest'
+          --tests 'au.datacube.app.monetization.ProviderSdkContractTest'
+          -PdatacubeProviderContracts=true --no-daemon
 
   startup-benchmark:
     if: github.event_name == 'workflow_dispatch' && inputs.startup_benchmark
