@@ -1,4 +1,6 @@
 import java.util.Properties
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.result.UnresolvedDependencyResult
 
 plugins {
  alias(libs.plugins.android.application)
@@ -128,6 +130,14 @@ ksp {
 }
 
 dependencies {
+ constraints {
+     implementation("com.google.guava:guava:33.7.2-android") {
+         because("MediaPipe requests the older Guava Android release affected by GHSA-xxph-c9ww-hj94")
+     }
+     implementation("com.google.protobuf:protobuf-javalite:4.27.5") {
+         because("MediaPipe tasks-core requests protobuf-javalite affected by GHSA-735f-pc8j-v9w8")
+     }
+ }
  implementation(platform(libs.compose.bom))
  implementation(libs.activity.compose)
  implementation(libs.compose.ui)
@@ -177,5 +187,23 @@ dependencies {
 kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
+
+// Record selected module versions, including transitives, after Gradle conflict resolution.
+tasks.register("writeReleaseRuntimeInventory") {
+    doLast {
+        require(distributionChannel in setOf("oppo", "website"))
+        val graph = configurations.getByName("releaseRuntimeClasspath").incoming.resolutionResult
+        check(graph.allDependencies.none { it is UnresolvedDependencyResult }) {
+            "Cannot audit an incomplete release dependency graph"
+        }
+        val modules = graph.allComponents.mapNotNull { it.id as? ModuleComponentIdentifier }
+            .map { "${it.group}:${it.module}:${it.version}" }.distinct().sorted()
+        check(modules.isNotEmpty())
+        val inventory = layout.buildDirectory.file("$distributionChannel-review/runtime-modules.txt").get().asFile
+        inventory.parentFile.mkdirs()
+        inventory.writeText(modules.joinToString("\n", postfix = "\n"))
     }
 }
