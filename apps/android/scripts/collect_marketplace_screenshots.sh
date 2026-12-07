@@ -7,10 +7,7 @@ for screen in home documents workspace; do
     source="$RUNNER_TEMP/datacube-listing-$screen.png"
     image="$output/$screen.jpg"
     adb pull "/data/local/tmp/datacube-listing-$screen.png" "$source"
-    test "$(identify -format '%wx%h' "$source")" = "1080x1920"
-    convert "$source" -strip -quality 92 "$image"
-    test "$(identify -format '%m:%wx%h' "$image")" = "JPEG:1080x1920"
-    test "$(stat -c%s "$image")" -lt 1000000
+    java -Djava.awt.headless=true scripts/MarketplaceScreenshot.java "$source" "$image"
 done
 git rev-parse HEAD > "$output/source-commit.txt"
 (
