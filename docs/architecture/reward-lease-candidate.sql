@@ -1,3 +1,4 @@
+-- Historical V1 design. For the isolated five-unit, two-hour V2 window see reward-window-v2-candidate.sql.
 -- REVIEW ONLY; requires reward-ledger-candidate.sql in an isolated database first.
 -- No production migration. Device registration and proof-of-possession are mandatory
 -- before the authenticated server calls these service-only functions.
