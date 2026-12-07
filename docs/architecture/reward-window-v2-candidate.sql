@@ -1,4 +1,5 @@
 -- Disposable PostgreSQL acceptance candidate. No live endpoint calls these functions.
+-- The companion reward-window-offline-v2-candidate.sql transfers this same budget to a device.
 -- V1 reward amounts and signed leases remain independent of this five-operation policy.
 begin;
 
@@ -80,7 +81,7 @@ begin
   issued := clock_timestamp();
   if issued < intent.created_at or issued >= intent.expires_at then return 'rejected'; end if;
   insert into reward_v2_candidate.windows as w(account_id, feature, intent_id, issued_at, remaining)
-    values (intent.account_id, intent.feature, intent.id, issued, 5)
+    values (intent.account_id, intent.feature, intent.id, date_trunc('milliseconds', issued), 5)
     on conflict(account_id, feature) do update
       set intent_id = excluded.intent_id, issued_at = excluded.issued_at, remaining = excluded.remaining
       where excluded.issued_at >= w.issued_at + interval '2 hours';

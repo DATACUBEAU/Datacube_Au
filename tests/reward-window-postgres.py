@@ -1,5 +1,6 @@
 """Exercise the V2 review candidate on a temporary, Unix-socket-only PostgreSQL cluster."""
 import concurrent.futures
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -28,6 +29,7 @@ class RewardWindowTest(unittest.TestCase):
         cls.sql("create role anon; create role authenticated; create role service_role bypassrls;"
                 "create schema auth; create table auth.users(id uuid primary key);")
         cls.sql(CANDIDATE.read_text())
+        cls.sql(CANDIDATE.with_name("reward-window-offline-v2-candidate.sql").read_text())
         print(cls.sql("select version()"), flush=True)
 
     @classmethod
@@ -72,6 +74,69 @@ class RewardWindowTest(unittest.TestCase):
 
     def balance(self, feature="image", account=None):
         return int(self.call(f"balance('{account or self.account}','{feature}')"))
+
+    def claim(self, intent, device, feature="image", account=None):
+        raw = self.call(f"claim_lease('{account or self.account}','{device}','{feature}','{intent}')")
+        return json.loads(raw) if raw else None
+
+    def test_offline_device_claim_is_unique_and_recoverable(self):
+        original = self.intent()
+        self.assertEqual(self.grant(original, original), "granted")
+        device_a, device_b = uuid.uuid4().hex, uuid.uuid4().hex
+        self.assertIsNone(self.claim(original, device_a, account=str(uuid.uuid4())))
+        self.assertIsNone(self.claim(original, device_a, feature="voice"))
+        self.assertIsNone(self.claim(uuid.uuid4().hex, device_a))
+        with self.assertRaisesRegex(RuntimeError, "permission denied"):
+            self.sql(f"set role authenticated; select {SCHEMA}.claim_lease("
+                     f"'{self.account}','{device_a}','image','{original}')")
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+            leases = list(pool.map(lambda device: self.claim(original, device), [device_a, device_b] * 4))
+        successful = [lease for lease in leases if lease]
+        self.assertEqual(len(successful), 4)
+        self.assertEqual(successful, [successful[0]] * 4)
+        lease = successful[0]
+        issued_ms = int(self.sql(f"select (extract(epoch from issued_at)*1000)::bigint "
+                                 f"from {SCHEMA}.windows where intent_id='{original}'"))
+        self.assertIn(lease["deviceId"], [device_a, device_b])
+        self.assertGreater(lease["sequence"], 0)
+        self.assertEqual(lease, {"id": original, "accountId": self.account, "feature": "image",
+                                "deviceId": lease["deviceId"], "sequence": lease["sequence"], "units": 5,
+                                "issuedAt": issued_ms, "expiresAt": issued_ms + 7_200_000})
+        self.assertEqual(self.balance(), 0)
+        self.assertEqual(self.reserve(uuid.uuid4().hex), "rejected")
+        self.stop()
+        self.start()
+        self.assertEqual(self.claim(original, lease["deviceId"]), lease)
+
+    def test_offline_and_online_share_one_budget_and_deadline(self):
+        original = self.intent()
+        self.assertEqual(self.grant(original, original), "granted")
+        device = uuid.uuid4().hex
+        late_op = uuid.uuid4().hex
+        self.assertEqual(self.reserve(late_op), "reserved")
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            pending = [pool.submit(self.reserve, uuid.uuid4().hex) for _ in range(3)]
+            handoff = pool.submit(self.claim, original, device)
+            accepted = sum(job.result() == "reserved" for job in pending)
+            lease = handoff.result()
+        self.assertEqual(lease["units"] + accepted + 1, 5)
+        self.assertEqual(self.balance(), 0)
+        self.assertEqual(self.claim(original, device), lease)
+
+        self.sql(f"update {SCHEMA}.windows set issued_at = clock_timestamp() - interval '2 hours' "
+                 f"where intent_id='{original}'")
+        self.assertIsNone(self.claim(original, device))
+        replacement = self.intent()
+        self.assertEqual(self.grant(replacement, replacement), "granted")
+        self.assertIsNone(self.claim(original, device))
+        self.assertEqual(self.finish(late_op, False), "released")
+        self.assertEqual(self.balance(), 5)
+        next_lease = self.claim(replacement, device)
+        self.assertGreater(next_lease["sequence"], lease["sequence"])
+        self.assertEqual(next_lease["units"], 5)
+        self.assertEqual(self.finish(late_op, False), "released")
+        self.assertEqual(self.balance(), 0)
 
     def test_role_and_account_isolation(self):
         for role in ("anon", "authenticated"):
