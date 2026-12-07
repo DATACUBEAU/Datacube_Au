@@ -11,6 +11,7 @@ import au.datacube.app.data.ExtractedTextStore
 import au.datacube.app.data.LocalJobKind
 import au.datacube.app.data.LocalJobStatus
 import au.datacube.app.data.PdfDocumentTextExtractor
+import au.datacube.app.data.PdfExtractionCheckpoint
 import au.datacube.app.data.PlainTextDocumentExtractor
 import au.datacube.app.data.TextExtractionRejectedException
 import au.datacube.app.notifications.LocalNotificationService
@@ -56,13 +57,13 @@ class DocumentTextExtractionWorker(
         val outcome = try {
             val documentId = JSONObject(job.payloadJson)
                 .optString("documentId")
-                .takeIf { it.isNotBlank() }
+                .takeIf { it.matches(Regex("[A-Za-z0-9_-]{1,80}")) }
                 ?: throw TextExtractionRejectedException("The document reference is missing.")
             trackedDocumentId = documentId
             val document = database.documents().find(documentId)
                 ?: throw TextExtractionRejectedException("The imported document no longer exists.")
             val extractor: DocumentTextExtractor = when (document.extension.lowercase()) {
-                "pdf" -> PdfDocumentTextExtractor()
+                "pdf" -> PdfDocumentTextExtractor(resumeIncomplete = true)
                 "txt", "md" -> PlainTextDocumentExtractor()
                 else -> null
             } ?: run {
@@ -154,6 +155,7 @@ class DocumentTextExtractionWorker(
         }
         // Use the persisted task outcome, not WorkManager's restricted Result implementation.
         if (database.jobs().find(jobId)?.status == LocalJobStatus.FAILED) trackedDocumentId?.let { id ->
+            PdfExtractionCheckpoint.clear(ExtractedTextStore.fileFor(applicationContext.filesDir, id))
             if (database.documents().find(id) != null) notifications.showDocumentFailed(id)
         }
         return outcome
