@@ -74,7 +74,7 @@ def report(baseline, final, note):
         '',
         'Median milliseconds across five launches per scenario on the same Android 35 x86_64 emulator.',
         'First frame uses Android `am start -W` TotalTime. Screen readiness is first observed accessibility state.',
-        'Home starts with an encrypted, unexpired local test session and no live authentication service.',
+        'Home starts with a returning account and completed onboarding. Both routes require a visible, enabled action.',
         '',
         '| Measurement | Baseline | Final | Change |',
         '|---|---:|---:|---:|',
