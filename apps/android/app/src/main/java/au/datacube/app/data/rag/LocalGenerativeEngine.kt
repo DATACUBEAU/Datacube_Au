@@ -40,21 +40,25 @@ object LocalGenerativeEngine {
     private val dispatcher = executor.asCoroutineDispatcher()
     private val mutex = LocalComputeGate.mutex
     private var engine: Engine? = null
-    private var loadedPath: String? = null
-    private var loadedBytes = -1L
-    private var loadedModified = -1L
+    private var loadedKey: VerifiedChatEngineKey? = null
 
-    private fun matchesLoadedFile(file: File): Boolean = loadedPath == file.absolutePath &&
-        loadedBytes == file.length() && loadedModified == file.lastModified()
-
-    private fun rememberLoadedFile(file: File) {
-        loadedPath = file.absolutePath
-        loadedBytes = file.length()
-        loadedModified = file.lastModified()
+    /** Detach before closing so a failed native close cannot leave a reusable handle. */
+    private fun closeLoadedEngine() {
+        val previous = engine
+        engine = null
+        loadedKey = null
+        previous?.close()
     }
-    private var loadedContextWindow: Int? = null
-    private var loadedWithAudio = false
-    private var loadedWithVision = false
+
+    private fun installInitializedEngine(candidate: Engine, key: VerifiedChatEngineKey,
+        file: File, expected: String) {
+        if (key.identity != null && key.identity != VerifiedModelActivation.identity(file, expected)) {
+            runCatching { candidate.close() }
+            error("Model file changed during initialization. Restore the model and retry.")
+        }
+        engine = candidate
+        loadedKey = key
+    }
 
     fun installed(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
@@ -95,19 +99,15 @@ object LocalGenerativeEngine {
                 val source = File(context.filesDir,
                     "models/installed/$selectedId/${artifact.fileName}")
                 check(source.isFile) { "Restore the selected Gemma 4 model in Models." }
-                LocalComputeGate.prepare(context, LocalComputeGate.Engine.CHAT,
-                    engine != null && matchesLoadedFile(source) && loadedWithAudio, source.length())
+                val identity = VerifiedModelActivation.identity(source, artifact.sha256)
+                val resident = engine != null && loadedKey?.canServe(identity, null, needsAudio = true) == true
+                LocalComputeGate.prepare(context, LocalComputeGate.Engine.CHAT, resident, source.length())
                 val memory = ActivityManager.MemoryInfo().also {
                     (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.getMemoryInfo(it)
                 }
                 check(!memory.lowMemory) { "Device memory is critically low. Retry when memory is available." }
-                if (engine == null || !matchesLoadedFile(source) || !loadedWithAudio) {
-                    engine?.close()
-                    engine = null
-                    loadedPath = null
-                    loadedContextWindow = null
-                    loadedWithAudio = false
-                    loadedWithVision = false
+                if (!resident) {
+                    closeLoadedEngine()
                     VerifiedModelActivation.verify(source, artifact.sha256,
                         "Selected Gemma 4 model failed publisher verification.")
                     val candidate = Engine(EngineConfig(
@@ -117,11 +117,15 @@ object LocalGenerativeEngine {
                         cacheDir = context.cacheDir.absolutePath
                     ))
                     candidate.initialize()
-                    engine = candidate
-                    rememberLoadedFile(source)
-                    loadedWithAudio = true
+                    installInitializedEngine(candidate, VerifiedChatEngineKey(identity, null, audio = true, vision = false),
+                        source, artifact.sha256)
                 }
                 currentCoroutineContext().ensureActive()
+                (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.getMemoryInfo(memory)
+                if (memory.lowMemory) {
+                    closeLoadedEngine()
+                    throw DeviceComputePressure("Not enough memory remains after loading the model. Select a smaller model.")
+                }
                 val conversation = checkNotNull(engine).createConversation(
                     ConversationConfig(
                         systemInstruction = Contents.of(
@@ -203,15 +207,13 @@ object LocalGenerativeEngine {
                 (memory.availMem in 1L..(1024L * 1024 * 1024))
             val runtime = AuRuntimePreferences(context).read()
             val requestedWindow = runtime.explicitContextWindow(groundedPrompt, effort, image != null, studyTask || reviewTask || runtime.nativeTools || visualRequested || AuVisualPlan.select(question).template != null || AuVisualPlan.select(question).simulation != null)
-            val coldLoad = loadedContextWindow != requestedWindow || !matchesLoadedFile(file) || engine == null || (image != null && !loadedWithVision)
+            val identity = VerifiedModelActivation.identity(file, artifact.sha256)
+            val coldLoad = engine == null ||
+                loadedKey?.canServe(identity, requestedWindow, needsVision = image != null) != true
             LocalComputeGate.prepare(context, LocalComputeGate.Engine.CHAT, !coldLoad, file.length())
             if (coldLoad) {
                 onStage("Verifying installed model integrity")
-                engine?.close()
-                engine = null
-                loadedPath = null
-                loadedWithAudio = false
-                loadedWithVision = false
+                closeLoadedEngine()
                 val verificationStarted = android.os.SystemClock.elapsedRealtime()
                 val reusedVerification = VerifiedModelActivation.verify(file, artifact.sha256,
                     "The local chat model failed publisher integrity verification. Re-download it.")
@@ -227,11 +229,8 @@ object LocalGenerativeEngine {
                 ))
                 // initialize may throw; do not close a failed/uninitialized engine.
                 candidate.initialize()
-                engine = candidate
-                rememberLoadedFile(file)
-                loadedContextWindow = requestedWindow
-                loadedWithAudio = false
-                loadedWithVision = image != null
+                installInitializedEngine(candidate, VerifiedChatEngineKey(identity, requestedWindow,
+                    audio = false, vision = image != null), file, artifact.sha256)
             }
             val loadedAt = android.os.SystemClock.elapsedRealtime()
             if (!studyTask && !reviewTask) onStage(if (coldLoad) "Model ready · ${(loadedAt - acquiredAt)} ms" else "Reused loaded chat model")
@@ -323,13 +322,13 @@ object LocalGenerativeEngine {
                 )
             )
             val startedAt = android.os.SystemClock.elapsedRealtime()
-            if (!studyTask && !reviewTask) onStage("Conversation setup · ${startedAt - conversationStarted} ms")
             var firstChunkAt: Long? = null
             var chunks = 0
             var outputChars = 0L
             var success = false
             val templateAnswer = if (generalOnly && !textOnly && (autoTemplate != null || simulation != null)) StringBuilder() else null
             try {
+                if (!studyTask && !reviewTask) onStage("Conversation setup · ${startedAt - conversationStarted} ms")
                 val contents = if (image == null) Contents.of(groundedPrompt)
                     else Contents.of(Content.ImageBytes(image), Content.Text(groundedPrompt))
                 onStage("Processing prompt · waiting for first output")
@@ -392,13 +391,6 @@ object LocalGenerativeEngine {
     }
 
     internal suspend fun releaseAdmitted() = withContext(dispatcher) {
-        engine?.close()
-        engine = null
-        loadedPath = null
-        loadedBytes = -1L
-        loadedModified = -1L
-        loadedContextWindow = null
-        loadedWithAudio = false
-        loadedWithVision = false
+        closeLoadedEngine()
     }
 }
