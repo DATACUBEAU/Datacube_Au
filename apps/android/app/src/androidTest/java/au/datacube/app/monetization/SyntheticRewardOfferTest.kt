@@ -15,7 +15,15 @@ import java.security.spec.ECGenParameterSpec
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import au.datacube.app.ui.documents.ChatMessage
+import au.datacube.app.ui.documents.DocumentChatSession
+import au.datacube.app.ui.voice.RecordedVoiceNote
+import java.io.File
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
@@ -78,7 +86,7 @@ class SyntheticRewardOfferTest {
                     }, { resumed ->
                         assertEquals(request, resumed)
                         featureRuns.incrementAndGet()
-                        true
+                        CompletableDeferred(true)
                     }, { outcome ->
                         rows.value = ledger.snapshotAll(now)
                         result.set(outcome)
@@ -109,6 +117,39 @@ class SyntheticRewardOfferTest {
         assertEquals(1, calls.get())
         assertEquals(1, featureRuns.get())
         assertEquals(4, ledger.snapshot(image, now).remaining)
+    }
+
+    @Test fun optionalVoiceAllowanceFollowsTheActualChatHandoff() = runBlocking {
+        val voice = RewardFeature.VOICE
+        val id = UUID.randomUUID().toString()
+        val lease = signed(id, voice)
+        assertTrue(ledger.installOffer(lease.payload, lease.signature, keys.public, now, id, voice))
+        val session = DocumentChatSession("voice-test-" + id) { _, _ -> "fixture words" }
+        val note = File.createTempFile("fixture-note", ".wav", context.cacheDir)
+        suspend fun submit(op: OptionalRewardRequest, accepted: Boolean) = withContext(Dispatchers.Main) {
+            resumeRequestedOperation(ledger, op, { now }) {
+                session.submitVoiceNote(context, RecordedVoiceNote(note, 1)) { words, _, _ ->
+                    session.messages.add(ChatMessage(words, emptyList(), false,
+                        answer = if (accepted) "fixture answer" else "",
+                        generationError = if (accepted) null else "No model"))
+                }
+            }
+        }
+        try {
+            rule.runOnIdle { session.initialize(context) }
+            rule.waitUntil(10_000) { session.historyReady }
+            assertEquals(FixtureRequestResult.OPERATION_FAILED,
+                submit(OptionalRewardRequest(voice, UUID.randomUUID().toString()), false))
+            assertEquals(5, ledger.snapshot(voice, now).remaining)
+            val request = OptionalRewardRequest(voice, UUID.randomUUID().toString())
+            assertEquals(FixtureRequestResult.COMPLETED, submit(request, true))
+            assertEquals(FixtureRequestResult.ALREADY_HANDLED, submit(request, true))
+            assertEquals(4, ledger.snapshot(voice, now).remaining)
+        } finally {
+            session.scope.cancel()
+            note.delete()
+        }
+        Unit
     }
 
     @Test fun oppoCannotStartARewardedOfferAndInvalidResponsesCannotMintBalances() {
