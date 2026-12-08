@@ -137,6 +137,7 @@ jobs:
           # Reproduce the production-only legacy ownership schema on the disposable DB.
           # The clean migration replay and lint above remain untouched.
           psql -X -v ON_ERROR_STOP=1 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' -f supabase/tests/account_deletion_legacy_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' -f supabase/tests/account_deletion_late_writes.sql
           node tests/account-deletion.local.integration.mjs
 
       - name: Stop local Supabase resources
