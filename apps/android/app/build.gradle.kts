@@ -121,8 +121,10 @@ android {
 
 }
 
-androidComponents.beforeVariants(selector().withBuildType("release")) {
-    if (googleNativeDemo) it.enable = false
+androidComponents {
+    beforeVariants(selector().withBuildType("release")) {
+        if (googleNativeDemo) it.enable = false
+    }
 }
 
 ksp {
