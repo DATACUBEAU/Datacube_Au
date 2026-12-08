@@ -85,6 +85,7 @@ class AndroidUpdateCheckWorker(
         private const val NOTIFICATION_ID = 76001
         private const val WORK_NAME = "datacube-android-update-check"
 
+        @Synchronized
         fun schedule(context: Context) {
             val work = WorkManager.getInstance(context.applicationContext)
             if (!DistributionAdChannel.current().usesDirectUpdater) {
