@@ -42,6 +42,13 @@ val authWebsiteUrl = configuredValue("AUTH_WEBSITE_URL") ?: "https://datacube.fa
 // Unconfigured builds are ad-free. The channel alone does not enable an SDK.
 val distributionChannel = providers.gradleProperty("datacubeDistribution").orNull ?: "development"
 val providerContractTests = providers.gradleProperty("datacubeProviderContracts").orNull == "true"
+val googleNativeDemo = providers.gradleProperty("datacubeGoogleNativeDemo").orNull == "true"
+if (googleNativeDemo) {
+    require(distributionChannel == "development" && supabaseUrl == "https://ci-build.invalid" &&
+        providers.environmentVariable("ANDROID_PERSONAL_DEBUG_KEYSTORE_PATH").orNull.isNullOrBlank()) {
+        "The native ad demo requires the isolated development fixture and a temporary debug signer."
+    }
+}
 if (distributionChannel == "website") {
     require(!providers.environmentVariable("ANDROID_PERSONAL_DEBUG_KEYSTORE_PATH").orNull.isNullOrBlank()) {
         "Website APK requires the original registered Android signing key. Refusing a temporary debug signer."
@@ -96,6 +103,12 @@ android {
  }
  if (providerContractTests) {
      sourceSets.getByName("test").java.srcDir("src/providerContractTest/java")
+     sourceSets.getByName("test").java.srcDir("src/googleNativeDemo/java")
+ }
+ if (googleNativeDemo) {
+     buildTypes.getByName("debug").applicationIdSuffix = ".admobdemo"
+     sourceSets.getByName("debug").manifest.srcFile("src/googleNativeDemo/AndroidManifest.xml")
+     sourceSets.getByName("androidTest").java.srcDirs("src/googleNativeDemo/java", "src/googleNativeDemoAndroidTest/java")
  }
  buildFeatures {
      compose = true
@@ -106,6 +119,10 @@ android {
      targetCompatibility = JavaVersion.VERSION_17
  }
 
+}
+
+androidComponents.beforeVariants(selector().withBuildType("release")) {
+    if (googleNativeDemo) it.enable = false
 }
 
 ksp {
@@ -145,6 +162,9 @@ dependencies {
  if (providerContractTests) {
      testImplementation("com.google.android.gms:play-services-ads:25.5.0")
      testImplementation("com.startapp:inapp-sdk:5.3.1")
+ }
+ if (googleNativeDemo) {
+     debugImplementation("com.google.android.gms:play-services-ads:25.5.0")
  }
  androidTestImplementation(libs.androidx.test.core)
  androidTestImplementation(libs.androidx.test.runner)
