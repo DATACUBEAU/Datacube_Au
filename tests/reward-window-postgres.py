@@ -138,6 +138,13 @@ class RewardWindowTest(unittest.TestCase):
         self.assertEqual(self.finish(late_op, False), "released")
         self.assertEqual(self.balance(), 0)
 
+    def test_signed_callback_through_postgres_store(self):
+        script = Path(__file__).with_name("reward-window-signed-callback.mjs")
+        subprocess.run(["node", "--experimental-strip-types", script, self.binaries / "psql",
+                        self.root, self.intent()], check=True, timeout=30)
+        self.assertEqual(self.balance(), 5)
+        self.assertEqual(self.call(f"balance('{self.account}','voice')"), "0")
+
     def test_role_and_account_isolation(self):
         for role in ("anon", "authenticated"):
             with self.assertRaisesRegex(RuntimeError, "permission denied"):

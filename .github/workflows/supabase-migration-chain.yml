@@ -31,9 +31,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Verify optional reward windows on disposable PostgreSQL
-        run: python3 tests/reward-window-postgres.py
-
       - name: Setup Supabase CLI
         uses: supabase/setup-cli@v1
         with:
@@ -50,6 +47,9 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+
+      - name: Verify optional reward windows on disposable PostgreSQL
+        run: python3 tests/reward-window-postgres.py
 
       - name: Start minimal local Supabase stack
         shell: bash
