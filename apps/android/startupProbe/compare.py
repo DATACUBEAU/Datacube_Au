@@ -47,13 +47,29 @@ def measure(screen, launch):
     return sample
 
 
+def warm_up_login():
+    try:
+        measure('login', 'COLD')
+    except RuntimeError:
+        # The API 35 image can put its own launcher ANR dialog over a resumed app.
+        # Recover once, before collecting samples, and only for this focused dialog.
+        activity = adb('shell', 'dumpsys', 'activity', 'activities')
+        if not re.search(r'^\s*mCurrentFocus=Window\{[^}\n]*Application Not Responding: '
+                         r'com\.google\.android\.apps\.nexuslauncher\}$', activity, re.MULTILINE):
+            raise
+        print('Restarting the unresponsive emulator launcher before the login warm-up.', flush=True)
+        adb('shell', 'am', 'force-stop', 'com.google.android.apps.nexuslauncher')
+        adb('shell', 'am', 'start', '-W', '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.HOME')
+        measure('login', 'COLD')
+
+
 def measure_build(apk, test_apk):
     uninstall(f'{PACKAGE}.test')
     uninstall(PACKAGE)
     adb('install', apk)
     adb('install', '-t', test_apk)
 
-    measure('login', 'COLD')
+    warm_up_login()
     cold = [measure('login', 'COLD') for _ in range(SAMPLES)]
     warm = [measure('login', 'WARM') for _ in range(SAMPLES)]
 
@@ -74,7 +90,7 @@ def report(baseline, final, note):
         '',
         'Median milliseconds across five launches per scenario on the same Android 35 x86_64 emulator.',
         'First frame uses Android `am start -W` TotalTime. Screen readiness is first observed accessibility state.',
-        'Home starts with an encrypted, unexpired local test session and no live authentication service.',
+        'Home starts with a returning account and completed onboarding. Both routes require a visible, enabled action.',
         '',
         '| Measurement | Baseline | Final | Change |',
         '|---|---:|---:|---:|',

@@ -31,6 +31,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import au.datacube.app.data.LocalDocumentProcessing
+import au.datacube.app.monetization.NativeAdCard
+import au.datacube.app.monetization.NativeAdPlacement
+import au.datacube.app.monetization.rememberNativeAd
 import au.datacube.app.data.LocalJobStatus
 import au.datacube.app.ui.theme.DataCubeColors
 import au.datacube.app.ui.theme.dataCubeBackdrop
@@ -70,6 +73,11 @@ fun HomeScreen(
             selectedDocumentId = recentDocuments.firstOrNull()?.document?.id
         }
     }
+
+    var adDismissed by androidx.compose.runtime.saveable.rememberSaveable(user?.id) {
+        androidx.compose.runtime.mutableStateOf(false)
+    }
+    val nativeAd = if (adDismissed) null else rememberNativeAd(NativeAdPlacement.HOME, user?.id)
 
     Box(modifier.fillMaxSize()) {
     LazyColumn(
@@ -120,6 +128,11 @@ fun HomeScreen(
                         }
                     }
                 }
+            }
+        }
+        if (nativeAd != null) {
+            item(key = NativeAdPlacement.HOME) {
+                NativeAdCard(nativeAd, onDismiss = { adDismissed = true })
             }
         }
         if (onOpenModels != null) {
