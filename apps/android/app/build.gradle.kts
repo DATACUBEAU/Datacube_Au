@@ -163,7 +163,11 @@ dependencies {
  // Only opt-in compatibility jobs resolve external SDKs; ordinary CI stays independent.
  if (providerContractTests) {
      testImplementation("com.google.android.gms:play-services-ads:25.5.0")
-     testImplementation("com.startapp:inapp-sdk:5.3.1")
+     testImplementation("com.startapp:inapp-sdk:5.3.1") {
+         // The SDK declares [1.0.2,2). Use its tested release for repeatable contract builds.
+         exclude(group = "com.startapp", module = "json")
+     }
+     testImplementation("com.startapp:json:1.0.2")
  }
  if (googleNativeDemo) {
      debugImplementation("com.google.android.gms:play-services-ads:25.5.0")
