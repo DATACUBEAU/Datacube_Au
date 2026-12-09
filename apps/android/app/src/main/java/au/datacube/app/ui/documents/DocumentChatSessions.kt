@@ -15,11 +15,14 @@ import au.datacube.app.data.rag.SavedDocumentTurn
 import au.datacube.app.data.rag.SavedSource
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.withContext
@@ -34,7 +37,10 @@ import kotlinx.coroutines.launch
  * Android process death may interrupt native inference; committed turns are
  * restored from atomic private storage on the next app launch.
  */
-internal class DocumentChatSession(private val historyKey: String) {
+internal class DocumentChatSession(
+    private val historyKey: String,
+    private val transcribe: suspend (Context, File) -> String = LocalGenerativeEngine::understandVoiceNote
+) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val messages = mutableStateListOf<ChatMessage>()
     // Observed application actions live for this chat while generation is active.
@@ -91,10 +97,11 @@ internal class DocumentChatSession(private val historyKey: String) {
 
     /** Audio transcription hands off to the same scoped chat request. Keep the
      * original start time and the audio bubble; never leak an unfinished job. */
-    fun submitVoiceNote(context: Context, note: RecordedVoiceNote, onTranscribed: (String, String, String) -> Unit) {
+    fun submitVoiceNote(context: Context, note: RecordedVoiceNote,
+        onTranscribed: (String, String, String) -> Unit): Deferred<Boolean> {
         if (!historyReady || searching) {
             note.file.delete()
-            return
+            return CompletableDeferred(false)
         }
         val label = "Voice note · " + note.durationSeconds + "s"
         messages.add(ChatMessage(label, emptyList(), true, audioPath = note.file.absolutePath))
@@ -103,18 +110,18 @@ internal class DocumentChatSession(private val historyKey: String) {
         searching = true
         searchingStage = "AU is listening"
         activitySteps.clear()
-        val job = scope.launch(start = CoroutineStart.LAZY) {
+        val job = scope.async(start = CoroutineStart.LAZY) {
             var handedOff = false
             try {
                 val words = LocalComputeGate.interactiveRequest {
-                    LocalGenerativeEngine.understandVoiceNote(context.applicationContext, note.file)
+                    transcribe(context.applicationContext, note.file)
                 }
                 searching = false
                 searchingStage = ""
                 activeRequest = null
                 onTranscribed(words, label, note.file.absolutePath)
-                handedOff = searching || messages.size > firstIndex
-                if (!handedOff) {
+                handedOff = searching || messages.drop(firstIndex).any { !it.isUser && it.generationError == null }
+                if (!handedOff && messages.size == firstIndex) {
                     messages.add(ChatMessage(label, emptyList(), false,
                         generationError = "Chat could not start the voice reply. Try again."))
                 }
@@ -127,9 +134,11 @@ internal class DocumentChatSession(private val historyKey: String) {
             } finally {
                 if (!handedOff) finishRequest(firstIndex, startedAt, false) {}
             }
+            handedOff
         }
         activeRequest = job
         job.start()
+        return job
     }
 
     /** Only the latest ordinary text exchange can be regenerated without

@@ -48,6 +48,9 @@ jobs:
           node-version: 22
           cache: pnpm
 
+      - name: Install web dependencies for the database integration tests
+        run: pnpm install --frozen-lockfile
+
       - name: Verify optional reward windows on disposable PostgreSQL
         run: python3 tests/reward-window-postgres.py
 
@@ -104,9 +107,6 @@ jobs:
 
       - name: Lint migrated public schema
         run: supabase db lint --local --schema public --level error --fail-on error
-
-      - name: Install web dependencies for the mobile auth integration test
-        run: pnpm install --frozen-lockfile
 
       - name: Test mobile authorization with isolated Supabase Auth and Postgres
         shell: bash

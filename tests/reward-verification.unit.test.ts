@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
+import { createAdMobKeyResolver } from '../src/lib/server/rewards/admob-keys';
 import { createAdMobVerifier } from '../src/lib/server/rewards/admob-verifier';
 import { acceptReward, REWARD_WINDOW_MS, type RewardStore, type RewardGrant, type RewardIntent, type RewardFeature } from '../src/lib/server/rewards/reward-engine';
 import { SyntheticRewardLedger } from '../src/lib/server/rewards/synthetic-window';
@@ -22,6 +23,36 @@ async function main() {
   assert.equal(await verifier.verify(signed(payload + '&custom_data=duplicate')), null);
   assert.equal(await verifier.verify(callback + '&extra=1'), null);
 
+  // Only the provider's public key endpoint can be consulted. Concurrent requests
+  // coalesce, unknown IDs cannot force repeated downloads, and expired keys fail closed.
+  let clock = 0;
+  let requests = 0;
+  let available = true;
+  let rotated = false;
+  const lookup = createAdMobKeyResolver(async (url, options) => {
+    requests++;
+    assert.equal(url, 'https://www.gstatic.com/admob/reward/verifier-keys.json');
+    assert.equal(options?.redirect, 'error');
+    if (!available) return new Response(null, { status: 503 });
+    return Response.json({ keys: [{ keyId: rotated ? 456 : 123, pem }] });
+  }, () => clock);
+  assert.deepEqual(await Promise.all([lookup('123'), lookup('123')]), [pem, pem]);
+  assert.equal(await lookup('999'), null);
+  assert.equal(requests, 1);
+  clock += 60_000;
+  rotated = true;
+  assert.equal(await lookup('456'), pem);
+  assert.equal(await lookup('123'), null);
+  assert.equal(requests, 2);
+  clock += 3_600_000;
+  available = false;
+  await assert.rejects(lookup('456'), /unavailable/);
+  await assert.rejects(lookup('456'), /unavailable/);
+  assert.equal(requests, 3);
+  available = true;
+  clock += 60_000;
+  assert.equal(await lookup('456'), pem);
+
   const grants: RewardGrant[] = [];
   const store: RewardStore = {
     async findIntent(id) {
@@ -43,6 +74,15 @@ async function main() {
   assert.equal(grants[0].expiresAt,now+REWARD_WINDOW_MS);
   assert.equal(grants[0].accountId,'test-account');
   assert.equal(await acceptReward('admob',callback,{admob:verifier},store,now+60001),'rejected');
+
+  const malformedIntent = { id: intentId, accountId: 'test-account', provider: 'admob' as const,
+    feature: 'image' as const, expiresAt: Number.NaN };
+  const malformedStore: RewardStore = {
+    findIntent: async () => malformedIntent,
+    grantOnce: async () => assert.fail('Malformed intent must not reach persistence'),
+  };
+  assert.equal(await acceptReward('admob', callback, { admob: verifier }, malformedStore, now), 'rejected');
+  assert.equal(await new SyntheticRewardLedger([malformedIntent]).grantOnce(grants[0], now), 'rejected');
 
   // No real provider traffic: deterministic fixtures go through the existing
   // verified-receipt service and the isolated in-memory window adapter.

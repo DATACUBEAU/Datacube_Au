@@ -19,6 +19,15 @@ class RewardWindowTest(unittest.TestCase):
         bindir = os.getenv("PG_BINDIR") or subprocess.check_output(["pg_config", "--bindir"], text=True).strip()
         cls.binaries = Path(bindir)
         cls.root = Path(cls.enterClassContext(tempfile.TemporaryDirectory(prefix="au-reward-v2-")))
+        cls.compiled = cls.root / "compiled"
+        repo = CANDIDATE.parents[2]
+        rewards = repo / "src/lib/server/rewards"
+        subprocess.run(["node", repo / "node_modules/typescript/bin/tsc",
+                        "--skipLibCheck", "--module", "commonjs", "--target", "es2020",
+                        "--moduleResolution", "node", "--types", "node", "--outDir", cls.compiled,
+                        rewards / "admob-verifier.ts", rewards / "reward-engine.ts",
+                        rewards / "postgres-reward-store.ts"], cwd=repo, check=True)
+        (cls.compiled / "package.json").write_text('{"type":"commonjs"}')
         cls.data = cls.root / "data"
         subprocess.run([cls.binaries / "initdb", "-D", cls.data, "-U", "postgres", "-A", "trust", "--no-locale"],
                        stdout=subprocess.DEVNULL, check=True)
@@ -140,8 +149,11 @@ class RewardWindowTest(unittest.TestCase):
 
     def test_signed_callback_through_postgres_store(self):
         script = Path(__file__).with_name("reward-window-signed-callback.mjs")
-        subprocess.run(["node", "--experimental-strip-types", script, self.binaries / "psql",
-                        self.root, self.intent()], check=True, timeout=30)
+        intent = self.intent()
+        self.sql(f"update {SCHEMA}.intents set expires_at = date_trunc('seconds', expires_at) "
+                 f"+ interval '123456 microseconds' where id = '{intent}'")
+        subprocess.run(["node", script, self.compiled, self.binaries / "psql",
+                        self.root, intent], check=True, timeout=30)
         self.assertEqual(self.balance(), 5)
         self.assertEqual(self.call(f"balance('{self.account}','voice')"), "0")
 

@@ -1,3 +1,4 @@
+import { readDistributionAccountCounts } from '@/lib/server/distribution-account-counts';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient, type User } from '@supabase/supabase-js';
 import { z } from 'zod';
@@ -1019,6 +1020,11 @@ async function handleUserActivity(
 
 export async function GET(req: NextRequest) {
   try {
+    if (req.nextUrl.searchParams.get('summary') === 'distribution') {
+      const { supabase } = await requireAdmin(req);
+      const counts = await readDistributionAccountCounts(supabase);
+      return NextResponse.json(counts, { headers: { 'Cache-Control': 'no-store, private' } });
+    }
     const deviceReportFor = req.nextUrl.searchParams.get('deviceReportFor');
     if (deviceReportFor !== null) {
       await requireConexAdmin(req);
