@@ -51,7 +51,8 @@ fun HomeScreen(
     onOpenDocument: (String) -> Unit,
     onNavigateSettings: () -> Unit,
     onSendPromptToDocument: (String, String) -> Unit = { _, _ -> },
-    onOpenModels: (() -> Unit)? = null
+    onOpenModels: (() -> Unit)? = null,
+    onOpenQuickReview: ((String) -> Unit)? = null
 ) {
     var quickPrompt by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
     val chatPress = androidx.compose.runtime.remember { MutableInteractionSource() }
@@ -130,9 +131,19 @@ fun HomeScreen(
                 }
             }
         }
-        if (nativeAd != null) {
-            item(key = NativeAdPlacement.HOME) {
-                NativeAdCard(nativeAd, onDismiss = { adDismissed = true })
+        if (onOpenQuickReview != null && selectedDocument != null) {
+            item {
+                Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Study now · no model needed", fontWeight = FontWeight.SemiBold)
+                        Text(selectedDocument.document.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodySmall)
+                        Button(onClick = { onOpenQuickReview(selectedDocument.document.id) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Start a 5-minute review")
+                        }
+                    }
+                }
             }
         }
         if (onOpenModels != null) {
@@ -148,6 +159,11 @@ fun HomeScreen(
                         }
                     }
                 }
+            }
+        }
+        if (nativeAd != null) {
+            item(key = NativeAdPlacement.HOME) {
+                NativeAdCard(nativeAd, onDismiss = { adDismissed = true })
             }
         }
         item {
