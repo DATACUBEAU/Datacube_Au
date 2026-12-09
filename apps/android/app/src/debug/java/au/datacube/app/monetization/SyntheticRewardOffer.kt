@@ -17,6 +17,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -32,30 +33,39 @@ internal data class SignedFixtureLease(val payload: String, val signature: Strin
 internal enum class FixtureRequestResult { COMPLETED, DECLINED, UNAVAILABLE, ALREADY_HANDLED, OPERATION_FAILED }
 
 /** Only the unique SQLite reservation winner may run the optional operation. */
-private suspend fun resumeRequestedOperation(
+internal suspend fun resumeRequestedOperation(
     ledger: SyntheticOfflineRewardLedger,
     request: OptionalRewardRequest,
     serverNow: () -> Long,
-    perform: suspend (OptionalRewardRequest) -> Boolean
-): FixtureRequestResult? = withContext(Dispatchers.IO) {
-    when (ledger.reserve(request.feature, request.operationId, serverNow())) {
-        Outcome.RESERVED -> {
-            var success = false
-            val settled: Outcome
-            try {
-                currentCoroutineContext().ensureActive()
-                success = perform(request)
-            } finally {
-                settled = ledger.finish(request.feature, request.operationId, success, serverNow())
+    perform: (OptionalRewardRequest) -> Deferred<Boolean>
+): FixtureRequestResult? {
+    val caller = currentCoroutineContext()
+    // After the feature accepts ownership, navigation can remove the offer while
+    // the chat or podcast continues. Settle from the feature's actual outcome.
+    return withContext(NonCancellable) {
+        caller.ensureActive()
+        when (withContext(Dispatchers.IO) { ledger.reserve(request.feature, request.operationId, serverNow()) }) {
+            Outcome.RESERVED -> {
+                var success = false
+                val settled: Outcome
+                try {
+                    caller.ensureActive()
+                    val operation = perform(request)
+                    success = try { operation.await() } catch (_: CancellationException) { false }
+                } finally {
+                    settled = withContext(Dispatchers.IO) {
+                        ledger.finish(request.feature, request.operationId, success, serverNow())
+                    }
+                }
+                when (settled) {
+                    Outcome.COMMITTED -> FixtureRequestResult.COMPLETED
+                    Outcome.RELEASED -> FixtureRequestResult.OPERATION_FAILED
+                    else -> FixtureRequestResult.UNAVAILABLE
+                }
             }
-            when (settled) {
-                Outcome.COMMITTED -> FixtureRequestResult.COMPLETED
-                Outcome.RELEASED -> FixtureRequestResult.OPERATION_FAILED
-                else -> FixtureRequestResult.UNAVAILABLE
-            }
+            Outcome.REJECTED -> null
+            else -> FixtureRequestResult.ALREADY_HANDLED
         }
-        Outcome.REJECTED -> null
-        else -> FixtureRequestResult.ALREADY_HANDLED
     }
 }
 
@@ -74,7 +84,7 @@ internal fun SyntheticRewardOffer(
     serverNow: () -> Long,
     presentAndAwaitLease: suspend (String, RewardFeature) -> SignedFixtureLease?,
     onGrant: (RewardFeature) -> Unit,
-    perform: suspend (OptionalRewardRequest) -> Boolean,
+    perform: (OptionalRewardRequest) -> Deferred<Boolean>,
     onFinished: (FixtureRequestResult) -> Unit
 ) {
     if (request == null) return
@@ -128,6 +138,7 @@ internal fun SyntheticRewardOffer(
                 presentation = null
                 offering = false
             }
+            currentCoroutineContext().ensureActive()
             onFinished(result)
         }
 
