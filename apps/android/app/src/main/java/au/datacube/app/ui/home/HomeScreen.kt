@@ -130,11 +130,6 @@ fun HomeScreen(
                 }
             }
         }
-        if (nativeAd != null) {
-            item(key = NativeAdPlacement.HOME) {
-                NativeAdCard(nativeAd, onDismiss = { adDismissed = true })
-            }
-        }
         if (onOpenModels != null) {
             item {
                 val setup = au.datacube.app.ui.models.ModelSetupGuide.readiness(androidx.compose.ui.platform.LocalContext.current)
@@ -148,6 +143,11 @@ fun HomeScreen(
                         }
                     }
                 }
+            }
+        }
+        if (nativeAd != null) {
+            item(key = NativeAdPlacement.HOME) {
+                NativeAdCard(nativeAd, onDismiss = { adDismissed = true })
             }
         }
         item {
