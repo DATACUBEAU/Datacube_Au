@@ -90,6 +90,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        volumeControlStream = android.media.AudioManager.STREAM_MUSIC
         val updateJustCompleted = AndroidUpdateManager.consumeUpdatedOnLaunch(applicationContext)
         receiveMobileSignInIntent(intent, "cold")
         notificationRoute = if (savedInstanceState == null) au.datacube.app.notifications.TaskDestination.fromIntent(intent)
