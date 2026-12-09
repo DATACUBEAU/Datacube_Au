@@ -188,6 +188,8 @@ class PdfDocumentTextExtractor : DocumentTextExtractor {
             throw IOException("Could not create the private extraction directory.")
         }
         val temporary = File(parent, destination.name + ".tmp")
+        val earlyPreview = ExtractedTextStore.earlyFileFor(destination)
+        ExtractedTextStore.clearEarlyPreview(destination)
         val descriptor = ParcelFileDescriptor.open(source, ParcelFileDescriptor.MODE_READ_ONLY)
 
         try {
@@ -201,6 +203,8 @@ class PdfDocumentTextExtractor : DocumentTextExtractor {
 
                     var charactersWritten = 0L
                     var hasSelectableText = false
+                    val earlyText = StringBuilder()
+                    var earlyPages = 0
                     BufferedWriter(
                         OutputStreamWriter(FileOutputStream(temporary), StandardCharsets.UTF_8)
                     ).use { writer ->
@@ -245,6 +249,22 @@ class PdfDocumentTextExtractor : DocumentTextExtractor {
                             charactersWritten += pageCharacters
                             hasSelectableText = hasSelectableText ||
                                 pageText.any { !it.isWhitespace() }
+                            // Publish bounded excerpts of completed readable pages immediately.
+                            // The full source stays private and atomic; only the preparation UI
+                            // reads this preview, never the lexical or semantic index.
+                            if (earlyPages < 5 && pageText.any { !it.isWhitespace() }) {
+                                val excerpt = pageText.take(8_000).trim()
+                                if (excerpt.isNotBlank()) {
+                                    earlyText.append(pageHeader).append(excerpt).append("\n\n")
+                                    currentCoroutineContext().ensureActive()
+                                    try {
+                                        ExtractedTextStore.publishEarlyPreview(earlyPreview, earlyText.toString())
+                                    } catch (_: IOException) {
+                                        // Optional preview failure must not discard the full extraction.
+                                    }
+                                    earlyPages++
+                                }
+                            }
                             onProgress(
                                 ((pageIndex + 1).toDouble() / pageCount).coerceIn(0.0, 0.95)
                             )
@@ -285,6 +305,7 @@ class PdfDocumentTextExtractor : DocumentTextExtractor {
             }
         } finally {
             temporary.delete()
+            ExtractedTextStore.clearEarlyPreview(destination)
         }
     }
 
@@ -315,4 +336,25 @@ class TextExtractionRejectedException(message: String, cause: Throwable? = null)
 object ExtractedTextStore {
     fun fileFor(filesDir: File, documentId: String): File =
         File(File(filesDir, "extracted"), "$documentId.txt")
+
+    internal fun earlyFileFor(destination: File): File =
+        File(destination.parentFile, destination.name + ".early")
+
+    internal fun clearEarlyPreview(destination: File) {
+        val preview = earlyFileFor(destination)
+        preview.delete()
+        File(preview.parentFile, preview.name + ".tmp").delete()
+    }
+
+    internal fun publishEarlyPreview(preview: File, text: String) {
+        val temporary = File(preview.parentFile, preview.name + ".tmp")
+        try {
+            temporary.writeText(text, Charsets.UTF_8)
+            // An unsupported atomic move leaves the previous snapshot intact.
+            Files.move(temporary.toPath(), preview.toPath(),
+                StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            temporary.delete()
+        }
+    }
 }

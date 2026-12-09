@@ -107,7 +107,7 @@ internal data class ChatMessage(
     val firstVisibleMs: Long? = null
 )
 
-private fun sourceSnippets(raw: String?): List<SourceSnippet> {
+internal fun sourceSnippets(raw: String?): List<SourceSnippet> {
     val content = raw?.take(48_000)?.trim().orEmpty()
     if (content.isBlank()) return emptyList()
     val marker = Regex("(?m)^----- Page (\\d+) -----\\s*")
@@ -186,7 +186,7 @@ private fun suggestedStudyQuestions(raw: String?, count: Int = 5): List<StudyQue
     return (topicQuestions + fallbacks).distinctBy { it.prompt }.take(count.coerceIn(1, 20))
 }
 
-private fun findRelevantSnippets(query: String, raw: String?): List<SourceSnippet> {
+internal fun findRelevantSnippets(query: String, raw: String?): List<SourceSnippet> {
     val text = raw?.take(48_000).orEmpty()
     if (query.isBlank() || text.isBlank()) return emptyList()
     val chunks = RagTextChunker().chunk("document-preview", text)

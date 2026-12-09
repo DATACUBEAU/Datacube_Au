@@ -133,7 +133,9 @@ class LocalDocumentRepository(
         database.documents().find(id)?.let { document ->
             database.documents().delete(id)
             File(document.privatePath).delete()
-            ExtractedTextStore.fileFor(filesDir, id).delete()
+            val extracted = ExtractedTextStore.fileFor(filesDir, id)
+            extracted.delete()
+            ExtractedTextStore.clearEarlyPreview(extracted)
         }
         // Erase persisted chat turns and citations even after an interrupted prior deletion.
         val threads = LocalConversationThreads(filesDir)
