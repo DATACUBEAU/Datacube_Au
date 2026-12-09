@@ -133,11 +133,14 @@ class LocalDocumentRepository(
         database.documents().find(id)?.let { document ->
             database.documents().delete(id)
             File(document.privatePath).delete()
-            ExtractedTextStore.fileFor(filesDir, id).delete()
+            val extracted = ExtractedTextStore.fileFor(filesDir, id)
+            extracted.delete()
+            ExtractedTextStore.clearEarlyPreview(extracted)
         }
         // Erase persisted chat turns and citations even after an interrupted prior deletion.
         val threads = LocalConversationThreads(filesDir)
         au.datacube.app.ui.documents.PersistentStudyNotes.delete(filesDir,id)
+        au.datacube.app.ui.documents.QuickReviewStore.delete(filesDir,id)
         threads.clear(id)
         threads.clearCollectionDocumentChats(id)
         au.datacube.app.audio.PodcastOverviewSession.delete(id, filesDir)
