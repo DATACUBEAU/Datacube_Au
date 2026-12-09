@@ -2,6 +2,7 @@ package au.datacube.app.data.rag
 
 import android.content.Context
 import android.os.Build
+import au.datacube.app.auth.AuthSessionStore
 import au.datacube.app.models.VerifiedModelDownloads
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.EmbeddingEngine
@@ -49,11 +50,15 @@ object LocalEmbeddingRuntime {
             val model = File(context.filesDir, "models/installed/$MODEL_ID/${artifact.fileName}")
             check(model.isFile) { "Download the EmbeddingGemma 2 search model first." }
             val identity = VerifiedModelActivation.identity(model, artifact.sha256)
-            queryCache.select(identity)
-            if (cacheQuery && !background) queryCache.get(text)?.let { cached ->
-                if (identity == VerifiedModelActivation.identity(model, artifact.sha256)) return@admit cached
-                queryCache.clear()
-                error("Search model changed during retrieval. Restore it and retry.")
+            val useQueryCache = cacheQuery && !background
+            if (useQueryCache) {
+                val owner = AuthSessionStore(context.applicationContext).localUser()?.id
+                queryCache.select(identity, owner)
+                queryCache.get(text)?.let { cached ->
+                    if (identity == VerifiedModelActivation.identity(model, artifact.sha256)) return@admit cached
+                    queryCache.clear()
+                    error("Search model changed during retrieval. Restore it and retry.")
+                }
             }
             val resident = identity != null && activeIdentity == identity && active != null
             LocalComputeGate.prepare(context, LocalComputeGate.Engine.EMBEDDING, resident, model.length())
@@ -103,7 +108,7 @@ object LocalEmbeddingRuntime {
                 closeAdmitted()
                 error("Search model changed during retrieval. Restore it and retry.")
             }
-            if (cacheQuery && !background) queryCache.put(text, vector)
+            if (useQueryCache) queryCache.put(text, vector)
             vector
         }
     }
