@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.media.MediaPlayer
 import au.datacube.app.audio.AuAudioPlayback
+import au.datacube.app.audio.NativeSpeechFocus
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -267,6 +268,7 @@ internal fun VoiceNoteComposer(
                                     position = 0
                                     val version = ++previewVersion
                                     previewJob = AuAudioPlayback.launch(context, "Preview voice note",
+                                        onSystemInterrupted = { if (previewVersion == version) error = "Audio interrupted by Android. Tap Play to retry." },
                                         onFinished = { if (previewVersion == version) { playing = false; player = null; position = 0 } }) {
                                         try { playPrivateVoiceNote(path) { if (previewVersion == version) player = it } }
                                         catch (cancelled: CancellationException) { throw cancelled }
@@ -355,6 +357,7 @@ private suspend fun playPrivateVoiceNote(path: String, onPlayer: (MediaPlayer?) 
         val prepared = CompletableDeferred<Unit>()
         val completed = CompletableDeferred<Unit>()
         try {
+            player.setAudioAttributes(NativeSpeechFocus.speechAttributes())
             player.setDataSource(path)
             player.setOnPreparedListener { prepared.complete(Unit) }
             player.setOnCompletionListener { completed.complete(Unit) }
@@ -424,6 +427,7 @@ fun VoiceNotePlayback(audioPath: String, label: String) {
                 failed = false
                 playing = true
                 state.value = AuAudioPlayback.launch(context, "Playing voice note",
+                    onSystemInterrupted = { failed = true },
                     onFinished = { playing = false; state.value = null; player = null; dragging = false }) {
                     try { playPrivateVoiceNote(audioPath) { current -> player = current } }
                     catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
