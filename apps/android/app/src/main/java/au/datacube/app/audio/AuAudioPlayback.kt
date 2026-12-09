@@ -18,7 +18,8 @@ object AuAudioPlayback {
     internal fun owns(job: Job?): Boolean = job != null && current === job && job.isActive
 
     fun launch(context: Context, label: String, onFinished: () -> Unit = {},
-        onPodcastInterrupted: (() -> Unit)? = null, destination: String? = null, block: suspend () -> Unit): Job {
+        onPodcastInterrupted: (() -> Unit)? = null, destination: String? = null,
+        onSystemInterrupted: (() -> Unit)? = null, block: suspend () -> Unit): Job {
         // UI confirmation is not the only defense. Automatic fallbacks and
         // stale seek callbacks must not silently replace a podcast.
         if (onPodcastInterrupted == null && !podcastGate.canStartForeground()) {
@@ -30,8 +31,28 @@ object AuAudioPlayback {
         stop()
         val app = context.applicationContext
         val job = scope.launch(start = CoroutineStart.LAZY) {
+            // Let the caller publish its job handle before any immediate focus denial.
+            yield()
             playbackMutex.lock()
-            try { block() } finally { playbackMutex.unlock() }
+            try {
+                val owner = currentCoroutineContext().job
+                fun interrupted() {
+                    if (!owns(owner)) return
+                    try { onSystemInterrupted?.invoke() }
+                    finally { owner.cancel(CancellationException("Android audio focus interrupted")) }
+                }
+                val focus = NativeSpeechFocus(app, ::interrupted)
+                try {
+                    if (!focus.acquire()) {
+                        interrupted()
+                        return@launch
+                    }
+                    currentCoroutineContext().ensureActive()
+                    block()
+                } finally {
+                    focus.close()
+                }
+            } finally { playbackMutex.unlock() }
         }
         current = job
         if (onPodcastInterrupted != null) podcastGate.install(job, onPodcastInterrupted)

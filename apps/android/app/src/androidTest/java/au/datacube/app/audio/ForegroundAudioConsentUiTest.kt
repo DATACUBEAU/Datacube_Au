@@ -1,6 +1,8 @@
 package au.datacube.app.audio
 
 import android.content.Context
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.mutableStateOf
@@ -90,6 +92,48 @@ class ForegroundAudioConsentUiTest {
                 assertTrue(podcast.isCancelled)
             }
         } finally { rule.runOnIdle { AuAudioPlayback.stop() } }
+    }
+
+    @Test fun anotherAndroidFocusOwnerInterruptsSpeechWithoutAutomaticRestart() {
+        val started = AtomicBoolean(false)
+        val interruptions = AtomicInteger(0)
+        val starts = AtomicInteger(0)
+        val manager = requireNotNull(context.getSystemService(AudioManager::class.java))
+        val competitor = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            .setAudioAttributes(NativeSpeechFocus.speechAttributes())
+            .setOnAudioFocusChangeListener { }
+            .build()
+        lateinit var speech: Job
+        try {
+            rule.setContent { DataCubeTheme { Text("Audio focus fixture") } }
+            rule.runOnIdle {
+                AuAudioPlayback.stop()
+                speech = AuAudioPlayback.launch(context, "System speech fixture",
+                    onSystemInterrupted = { interruptions.incrementAndGet() }) {
+                    starts.incrementAndGet()
+                    started.set(true)
+                    awaitCancellation()
+                }
+            }
+            rule.waitUntil(5_000) { started.get() }
+            rule.runOnIdle {
+                assertEquals(AudioManager.AUDIOFOCUS_REQUEST_GRANTED, manager.requestAudioFocus(competitor))
+            }
+            rule.waitUntil(5_000) { speech.isCompleted && interruptions.get() == 1 }
+            rule.runOnIdle {
+                manager.abandonAudioFocusRequest(competitor)
+                assertTrue(speech.isCancelled)
+                assertFalse(AuAudioPlayback.owns(speech))
+                assertEquals(1, starts.get())
+            }
+            rule.waitForIdle()
+            assertEquals(1, starts.get())
+        } finally {
+            rule.runOnIdle {
+                manager.abandonAudioFocusRequest(competitor)
+                AuAudioPlayback.stop()
+            }
+        }
     }
 
     @Test fun changingThreadDiscardsPendingConsentAndStaleDialogCannotPauseNewPodcast() {
