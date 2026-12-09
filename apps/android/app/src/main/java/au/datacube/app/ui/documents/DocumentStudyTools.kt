@@ -107,7 +107,7 @@ internal data class ChatMessage(
     val firstVisibleMs: Long? = null
 )
 
-internal fun sourceSnippets(raw: String?): List<SourceSnippet> {
+internal fun sourceSnippets(raw: String?, minChars: Int = 24): List<SourceSnippet> {
     val content = raw?.take(48_000)?.trim().orEmpty()
     if (content.isBlank()) return emptyList()
     val marker = Regex("(?m)^----- Page (\\d+) -----\\s*")
@@ -124,7 +124,7 @@ internal fun sourceSnippets(raw: String?): List<SourceSnippet> {
         block.text.replace('\u0000', ' ')
             .split(Regex("(?<=[.!?])\\s+|\\n+"))
             .map(String::trim)
-            .filter { it.length >= 24 && it.any(Char::isLetter) }
+            .filter { it.length >= minChars && it.any(Char::isLetter) }
             .map { SourceSnippet(it, block.page) }
     }.distinctBy { it.text.lowercase() }.take(120)
 }

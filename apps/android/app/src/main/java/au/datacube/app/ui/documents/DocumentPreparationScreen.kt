@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import au.datacube.app.data.LocalJobStatus
+import au.datacube.app.data.LocalDocument
 import au.datacube.app.data.ExtractedTextStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -41,7 +42,12 @@ fun DocumentPreparationScreen(
     extractionStatus: String?,
     extractionProgress: Double?,
     onBack: () -> Unit,
-    documentId: String? = null
+    documentId: String? = null,
+    document: LocalDocument? = null,
+    accountId: String? = null,
+    quickReviewRequested: Boolean = false,
+    onStartQuickReview: (() -> Unit)? = null,
+    onOpenModels: () -> Unit = {}
 ) {
     val fraction = (extractionProgress ?: 0.0).toFloat().coerceIn(0f, 1f)
     val animated by animateFloatAsState(fraction, label = "document extraction progress")
@@ -75,7 +81,12 @@ fun DocumentPreparationScreen(
             Text("Preparing document", style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold)
         }
-        if (!earlyText.isNullOrBlank()) {
+        if (quickReviewRequested && document != null) {
+            QuickReviewPanel(document, accountId, earlyText, loading = true, onOpenModels = onOpenModels)
+        } else if (!earlyText.isNullOrBlank()) {
+            onStartQuickReview?.let { start ->
+                Button(onClick = start, modifier = Modifier.fillMaxWidth()) { Text("Start a 5-minute review") }
+            }
             EarlyDocumentExcerpts(earlyText.orEmpty())
         }
         Spacer(Modifier.height(8.dp))
@@ -140,7 +151,7 @@ fun DocumentPreparationScreen(
 
 /** Search only the bounded, already extracted sample. No model or second index. */
 @Composable
-internal fun EarlyDocumentExcerpts(text: String) {
+internal fun EarlyDocumentExcerpts(text: String, partial: Boolean = true) {
     var query by remember { mutableStateOf("") }
     val results by produceState<List<SourceSnippet>>(emptyList(), text, query) {
         value = withContext(Dispatchers.Default) {
@@ -150,8 +161,9 @@ internal fun EarlyDocumentExcerpts(text: String) {
     }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Study while we prepare the rest", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text("Selected readable excerpts · the rest of the PDF is still processing. No AI model required.",
+            Text(if (partial) "Study while we prepare the rest" else "Search your excerpts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(if (partial) "Selected readable excerpts · the rest of the PDF is still processing. No AI model required."
+                else "Selected readable excerpts · no AI model required.",
                 style = MaterialTheme.typography.bodySmall)
             OutlinedTextField(value = query, onValueChange = { query = it.take(120) },
                 label = { Text("Search available excerpts") }, singleLine = true, modifier = Modifier.fillMaxWidth())
