@@ -23,7 +23,7 @@ on:
         type: boolean
         default: false
       provider_contracts:
-        description: Compile isolated advertising SDK contracts (no live ads)
+        description: Test isolated SDK contracts and request one Google demo native ad on an emulator
         type: boolean
         default: false
       startup_benchmark:
@@ -368,6 +368,45 @@ jobs:
           --tests 'au.datacube.app.monetization.TestRewardVideoEventsTest'
           --tests 'au.datacube.app.monetization.ProviderSdkContractTest'
           -PdatacubeProviderContracts=true --no-daemon
+
+  google-native-demo:
+    if: github.event_name == 'workflow_dispatch' && inputs.provider_contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare the isolated demo build and emulator
+        working-directory: apps/android
+        run: |
+          printf 'sdk.dir=%s\nSUPABASE_URL=https://ci-build.invalid\nSUPABASE_ANON_KEY=ci-compile-fixture\n' "$ANDROID_HOME" > local.properties
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          bash ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -PdatacubeGoogleNativeDemo=true
+      - name: Request one public Google native demo creative on Android 15
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          working-directory: apps/android
+          profile: pixel_2
+          disable-animations: true
+          script: bash ./gradlew :app:connectedDebugAndroidTest -PdatacubeGoogleNativeDemo=true -Pandroid.testInstrumentationRunnerArguments.class=au.datacube.app.monetization.GoogleNativeDemoTest
+      - name: Archive Google demo instrumentation results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: google-native-demo-instrumentation
+          path: apps/android/app/build/outputs/androidTest-results/connected/**
+          if-no-files-found: ignore
+          retention-days: 14
 
   startup-benchmark:
     if: github.event_name == 'workflow_dispatch' && inputs.startup_benchmark
