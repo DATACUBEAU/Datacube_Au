@@ -13,6 +13,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -90,8 +91,6 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         volumeControlStream = android.media.AudioManager.STREAM_MUSIC
-        // Metadata-only periodic checks; no APK/model is downloaded until user consent.
-        AndroidUpdateCheckWorker.schedule(applicationContext)
         val updateJustCompleted = AndroidUpdateManager.consumeUpdatedOnLaunch(applicationContext)
         receiveMobileSignInIntent(intent, "cold")
         notificationRoute = if (savedInstanceState == null) au.datacube.app.notifications.TaskDestination.fromIntent(intent)
@@ -121,6 +120,11 @@ class MainActivity : ComponentActivity() {
                         displayMode = selected
                     }
                 )
+            }
+        }
+        window.decorView.afterNextDraw {
+            lifecycleScope.launch(Dispatchers.IO) {
+                AndroidUpdateCheckWorker.schedule(applicationContext)
             }
         }
     }
@@ -189,6 +193,9 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+internal fun View.afterNextDraw(action: () -> Unit) =
+    doOnPreDraw { post { action() } }
+
 // ── Navigation destinations ───────────────────────────────────────────────────
 
 private sealed class Screen(val route: String) {
@@ -244,7 +251,7 @@ internal fun DataCubeRoot(
         )
         val view = LocalView.current
         DisposableEffect(view) {
-            val listener = view.doOnPreDraw { view.post { onWorkspaceDrawn() } }
+            val listener = view.afterNextDraw(onWorkspaceDrawn)
             onDispose { listener.removeListener() }
         }
     }
