@@ -7,8 +7,10 @@ cd "$(git rev-parse --show-toplevel)/apps/android"
 source_commit=$(git rev-parse HEAD)
 version=$(git rev-list --count HEAD)
 sdk_tools="${ANDROID_HOME:?}/build-tools/35.0.0"
-output=app/build/distribution-review
-mkdir -p "$output"
+# CircleCI may collect artifacts from failed jobs. Expose only a verified pair.
+mkdir -p app/build
+output=$(mktemp -d app/build/review-staging.XXXXXXXX)
+trap 'rm -rf -- "$output"' EXIT
 [[ -z "${ANDROID_PERSONAL_DEBUG_KEYSTORE_PATH:-}" ]]
 
 for edition in oppo website; do
@@ -43,3 +45,5 @@ python3 scripts/release_review_manifest.py --source "$source_commit" --version "
     --oppo-apk "$output/oppo/DataCube-AU-oppo-unsigned-review.apk" --oppo-report "$output/oppo" \
     --website-apk "$output/website/DataCube-AU-website-unsigned-review.apk" --website-report "$output/website" \
     --output "$output/distribution-review.json"
+
+mv -T "$output" app/build/distribution-review
