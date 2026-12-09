@@ -1,5 +1,6 @@
 package au.datacube.app.data.rag
 
+import android.os.Build
 import android.system.Os
 import java.io.File
 import java.security.MessageDigest
@@ -19,7 +20,8 @@ internal object VerifiedModelActivation {
         val bytes: Long,
         val modifiedMs: Long,
         val changedSeconds: Long,
-        val publisherSha256: String
+        val publisherSha256: String,
+        val changedNanos: Long = 0
     )
 
     internal class Receipts {
@@ -37,11 +39,13 @@ internal object VerifiedModelActivation {
     private val receipts = Receipts()
 
     internal fun identity(file: File, expected: String): Identity? = runCatching {
+        // API 26 exposes only whole-second ctime. Hash on each activation there.
+        if (Build.VERSION.SDK_INT < 27) return null
         val canonical = file.canonicalFile
         val stat = Os.stat(canonical.path)
         require(stat.st_size > 0 && file.isFile)
         Identity(canonical.path, stat.st_dev, stat.st_ino, stat.st_size,
-            canonical.lastModified(), stat.st_ctime, expected)
+            canonical.lastModified(), stat.st_ctim.tv_sec, expected, stat.st_ctim.tv_nsec)
     }.getOrNull()
 
     /** Returns true when a prior successful checksum receipt was reused. */
