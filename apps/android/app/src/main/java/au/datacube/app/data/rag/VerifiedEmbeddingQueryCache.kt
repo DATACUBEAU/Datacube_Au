@@ -1,14 +1,18 @@
 package au.datacube.app.data.rag
 
-/** Small process-local cache; only a known, matching publisher/file identity
+/** Small process-local cache; only a known, matching account and publisher/file identity
  * can retain vectors. The gate serializes all use. Return defensive copies. */
 internal class VerifiedEmbeddingQueryCache {
     private var identity: VerifiedModelActivation.Identity? = null
+    private var owner: String? = null
     private val entries = LinkedHashMap<String, FloatArray>(16, .75f, true)
 
-    fun select(current: VerifiedModelActivation.Identity?) {
-        if (current == null || identity != current) {
+    fun select(current: VerifiedModelActivation.Identity?, accountId: String?) {
+        if (current == null || accountId.isNullOrBlank()) {
+            clear()
+        } else if (identity != current || owner != accountId) {
             entries.clear()
+            owner = accountId
             identity = current
         }
     }
@@ -24,6 +28,7 @@ internal class VerifiedEmbeddingQueryCache {
 
     fun clear() {
         identity = null
+        owner = null
         entries.clear()
     }
 }
