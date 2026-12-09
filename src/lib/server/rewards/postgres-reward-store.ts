@@ -7,9 +7,11 @@ type Query = <T>(sql: string, params: string[]) => Promise<{ rows: T[] }>;
 export function createPostgresRewardStore(query: Query): RewardStore {
   return {
     async findIntent(id) {
+      // The first expired JavaScript clock tick rounds up. PostgreSQL still
+      // checks the original microsecond deadline when it commits a grant.
       const result = await query<RewardIntent>(
         'select id, account_id as "accountId", feature, provider, ' +
-        '(extract(epoch from expires_at) * 1000)::double precision as "expiresAt" ' +
+        'ceil(extract(epoch from expires_at) * 1000)::double precision as "expiresAt" ' +
         'from reward_v2_candidate.intents where id = $1',
         [id],
       );

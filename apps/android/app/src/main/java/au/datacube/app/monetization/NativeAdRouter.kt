@@ -7,7 +7,18 @@ internal interface NativeAdAdapter {
     suspend fun request(placement: NativeAdPlacement): NativeAdRequestResult
 }
 
-internal enum class NativeAdRequestResult { DISABLED, NOT_ELIGIBLE, UNAVAILABLE, LOADED }
+internal sealed interface NativeAdRequestResult {
+    data object DISABLED : NativeAdRequestResult
+    data object NOT_ELIGIBLE : NativeAdRequestResult
+    data object UNAVAILABLE : NativeAdRequestResult
+    data class Loaded(val creative: NativeAdCreative) : NativeAdRequestResult
+}
+
+/** The provider owns view binding and impression tracking. The screen owns
+ * this single load until it leaves composition or eligibility is withdrawn. */
+internal interface NativeAdCreative : AutoCloseable {
+    @androidx.compose.runtime.Composable fun Content()
+}
 
 internal class NativeAdRouter(adapters: List<NativeAdAdapter> = emptyList()) {
     private val byProvider = adapters.associateBy { it.provider }

@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { createAdMobVerifier } from '../src/lib/server/rewards/admob-verifier.ts';
-import { acceptReward } from '../src/lib/server/rewards/reward-engine.ts';
-import { createPostgresRewardStore } from '../src/lib/server/rewards/postgres-reward-store.ts';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
 
-const [psql, socket, intent] = process.argv.slice(2);
+const [compiled, psql, socket, intent] = process.argv.slice(2);
+const require = createRequire(import.meta.url);
+const { createAdMobVerifier } = require(join(compiled, 'admob-verifier.js'));
+const { acceptReward } = require(join(compiled, 'reward-engine.js'));
+const { createPostgresRewardStore } = require(join(compiled, 'postgres-reward-store.js'));
 // Exercise the production adapter's parameterized queries on the private fixture socket.
 // psql quotes values as SQL literals. Every call uses a separate connection.
 const query = (sql, params) => new Promise((resolve, reject) => {
@@ -24,6 +27,8 @@ const query = (sql, params) => new Promise((resolve, reject) => {
   child.stdin.end("set role service_role; select coalesce(json_agg(r), '[]') from (" + bound + ') r;');
 });
 const store = createPostgresRewardStore(query);
+const storedIntent = await store.findIntent(intent);
+assert.equal(storedIntent.expiresAt % 1000, 124);
 const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
 const pem = publicKey.export({ format: 'pem', type: 'spki' });
 const verifier = createAdMobVerifier(async id => id === '1' ? pem : null, new Set(['fixture-unit']));

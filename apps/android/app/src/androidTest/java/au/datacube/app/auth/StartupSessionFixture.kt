@@ -1,5 +1,6 @@
 package au.datacube.app.auth
 
+import android.content.Context
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import au.datacube.app.BuildConfig
@@ -7,6 +8,7 @@ import io.github.jan.supabase.auth.user.UserInfo
 import io.github.jan.supabase.auth.user.UserSession
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,6 +29,13 @@ class StartupSessionFixture {
             tokenType = "bearer",
             user = account,
         )
+        // The authenticated-home benchmark measures a returning account. Persist
+        // completed onboarding before the probe force-stops the fixture process.
+        val setup = context.getSharedPreferences("datacube_model_setup", Context.MODE_PRIVATE)
+        assertTrue(setup.edit().putBoolean("offered_${account.id}", true).commit())
+        val notifications = context.getSharedPreferences("au_notification_onboarding_v1", Context.MODE_PRIVATE)
+        assertTrue(notifications.edit().putBoolean("offered", true).commit())
+
         val sessions = EncryptedSupabaseSessionManager(context)
         sessions.saveSession(session)
         assertEquals(account, sessions.loadSession()?.user)

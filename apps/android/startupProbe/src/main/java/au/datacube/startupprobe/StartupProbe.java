@@ -36,7 +36,7 @@ public final class StartupProbe extends Instrumentation {
         Bundle result = new Bundle();
         try {
             boolean login = "login".equals(arguments.getString("screen"));
-            String marker = login ? "Continue with Google" : "Active Documents";
+            String marker = login ? "Continue with Google" : "AU Chat";
             UiAutomation automation = getUiAutomation();
             AccessibilityServiceInfo info = automation.getServiceInfo();
             info.flags |= AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
@@ -50,7 +50,7 @@ public final class StartupProbe extends Instrumentation {
                 result.putString("launch_state", capture(launch, LAUNCH_STATE));
                 result.putString("first_frame_ms", capture(launch, TOTAL_TIME));
             }
-            long ready = awaitScreen(automation, marker, login, start);
+            long ready = awaitScreen(automation, marker, start);
             result.putString("screen_ready_ms", Long.toString(ready - start));
             finish(Activity.RESULT_OK, result);
         } catch (IOException | IllegalStateException error) {
@@ -59,9 +59,9 @@ public final class StartupProbe extends Instrumentation {
         }
     }
 
-    private static long awaitScreen(UiAutomation automation, String marker, boolean action, long start) {
+    private static long awaitScreen(UiAutomation automation, String marker, long start) {
         while (SystemClock.uptimeMillis() - start < OBSERVATION_TIMEOUT_MS) {
-            if (containsMarker(automation.getRootInActiveWindow(), marker, action)) {
+            if (containsMarker(automation.getRootInActiveWindow(), marker)) {
                 return SystemClock.uptimeMillis();
             }
             SystemClock.sleep(OBSERVATION_INTERVAL_MS);
@@ -69,7 +69,7 @@ public final class StartupProbe extends Instrumentation {
         throw new IllegalStateException("Timed out waiting for " + marker);
     }
 
-    private static boolean containsMarker(AccessibilityNodeInfo root, String marker, boolean action) {
+    private static boolean containsMarker(AccessibilityNodeInfo root, String marker) {
         if (root == null || !TARGET_PACKAGE.equals(String.valueOf(root.getPackageName()))) {
             return false;
         }
@@ -80,7 +80,7 @@ public final class StartupProbe extends Instrumentation {
             if (node.isVisibleToUser()
                     && (marker.equals(String.valueOf(node.getText()))
                         || marker.equals(String.valueOf(node.getContentDescription())))
-                    && (!action || hasEnabledAction(node))) {
+                    && hasEnabledAction(node)) {
                 return true;
             }
             for (int index = 0; index < node.getChildCount(); index++) {
