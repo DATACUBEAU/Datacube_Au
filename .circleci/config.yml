@@ -1,0 +1,47 @@
+version: 2.1
+
+jobs:
+  android-review:
+    docker:
+      - image: cimg/android:2026.11.4
+    resource_class: medium
+    working_directory: ~/project
+    steps:
+      - checkout:
+          method: full
+      - run:
+          name: Prepare Android build and dependency cache key
+          command: |
+            cd apps/android
+            printf 'sdk.dir=%s\nSUPABASE_URL=https://ci-build.invalid\nSUPABASE_ANON_KEY=ci-compile-fixture\n' "$ANDROID_HOME" > local.properties
+            sha256sum build.gradle.kts settings.gradle.kts gradle.properties app/build.gradle.kts startupProbe/build.gradle.kts gradle/libs.versions.toml gradle/wrapper/gradle-wrapper.properties > /tmp/android-dependency-inputs
+      - restore_cache:
+          keys:
+            - gradle-android-v1-{{ arch }}-{{ checksum "/tmp/android-dependency-inputs" }}
+      - run:
+          name: Run JVM tests, lint and compile instrumentation tests
+          command: |
+            cd apps/android
+            python3 -m unittest discover -s scripts
+            bash gradlew --max-workers=2 -Dorg.gradle.jvmargs=-Xmx1800m -Pkotlin.compiler.execution.strategy=in-process :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin :app:lintDebug
+      - store_test_results:
+          path: apps/android/app/build/test-results/testDebugUnitTest
+      - run:
+          name: Build and verify both unsigned ARM64 editions
+          command: bash .circleci/android-review.sh
+      - save_cache:
+          key: gradle-android-v1-{{ arch }}-{{ checksum "/tmp/android-dependency-inputs" }}
+          paths:
+            - ~/.gradle/wrapper/dists
+            - ~/.gradle/caches/modules-2
+      - store_artifacts:
+          path: apps/android/app/build/distribution-review
+          destination: unsigned-review
+
+workflows:
+  review-apks:
+    jobs:
+      - android-review:
+          filters:
+            branches:
+              only: circleci-project-setup
