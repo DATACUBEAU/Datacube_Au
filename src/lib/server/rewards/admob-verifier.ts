@@ -1,4 +1,5 @@
 import { createPublicKey, verify } from 'node:crypto';
+import { createAdMobKeyResolver } from './admob-keys';
 import type { RewardVerifier, VerifiedReceipt } from './reward-engine';
 
 /** Verify the original signed callback before trusting any fields.
@@ -7,9 +8,10 @@ import type { RewardVerifier, VerifiedReceipt } from './reward-engine';
  * This adapter is not registered with a live endpoint yet.
  */
 export function createAdMobVerifier(
-  resolveKey: (keyId: string) => Promise<string | null>,
+  resolveKey: ((keyId: string) => Promise<string | null>) | undefined,
   allowedAdUnits: ReadonlySet<string>,
 ): RewardVerifier {
+  const lookupKey = resolveKey ?? createAdMobKeyResolver();
   return {
     async verify(rawCallback: string): Promise<VerifiedReceipt | null> {
       if (rawCallback.length > 8192 || !allowedAdUnits.size) return null;
@@ -31,7 +33,7 @@ export function createAdMobVerifier(
           !intentId || !/^[A-Za-z0-9_-]{16,128}$/.test(intentId) ||
           !transactionId || !/^[A-Fa-f0-9]{1,128}$/.test(transactionId) ||
           !timestamp || !/^[0-9]{10,17}$/.test(timestamp)) return null;
-      const pem = await resolveKey(keyId);
+      const pem = await lookupKey(keyId);
       if (!pem) return null;
       try {
         const key = createPublicKey(pem);

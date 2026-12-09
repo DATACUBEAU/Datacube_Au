@@ -31,6 +31,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import au.datacube.app.data.LocalDocumentProcessing
+import au.datacube.app.monetization.NativeAdCard
+import au.datacube.app.monetization.NativeAdPlacement
+import au.datacube.app.monetization.rememberNativeAd
 import au.datacube.app.data.LocalJobStatus
 import au.datacube.app.ui.theme.DataCubeColors
 import au.datacube.app.ui.theme.dataCubeBackdrop
@@ -48,7 +51,8 @@ fun HomeScreen(
     onOpenDocument: (String) -> Unit,
     onNavigateSettings: () -> Unit,
     onSendPromptToDocument: (String, String) -> Unit = { _, _ -> },
-    onOpenModels: (() -> Unit)? = null
+    onOpenModels: (() -> Unit)? = null,
+    onOpenQuickReview: ((String) -> Unit)? = null
 ) {
     var quickPrompt by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
     val chatPress = androidx.compose.runtime.remember { MutableInteractionSource() }
@@ -70,6 +74,11 @@ fun HomeScreen(
             selectedDocumentId = recentDocuments.firstOrNull()?.document?.id
         }
     }
+
+    var adDismissed by androidx.compose.runtime.saveable.rememberSaveable(user?.id) {
+        androidx.compose.runtime.mutableStateOf(false)
+    }
+    val nativeAd = if (adDismissed) null else rememberNativeAd(NativeAdPlacement.HOME, user?.id)
 
     Box(modifier.fillMaxSize()) {
     LazyColumn(
@@ -122,6 +131,21 @@ fun HomeScreen(
                 }
             }
         }
+        if (onOpenQuickReview != null && selectedDocument != null) {
+            item {
+                Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Study now · no model needed", fontWeight = FontWeight.SemiBold)
+                        Text(selectedDocument.document.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodySmall)
+                        Button(onClick = { onOpenQuickReview(selectedDocument.document.id) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Start a 5-minute review")
+                        }
+                    }
+                }
+            }
+        }
         if (onOpenModels != null) {
             item {
                 val setup = au.datacube.app.ui.models.ModelSetupGuide.readiness(androidx.compose.ui.platform.LocalContext.current)
@@ -135,6 +159,11 @@ fun HomeScreen(
                         }
                     }
                 }
+            }
+        }
+        if (nativeAd != null) {
+            item(key = NativeAdPlacement.HOME) {
+                NativeAdCard(nativeAd, onDismiss = { adDismissed = true })
             }
         }
         item {

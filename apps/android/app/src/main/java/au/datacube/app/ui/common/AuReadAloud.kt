@@ -182,7 +182,7 @@ internal class AuReadAloudState(private val context: Context, private val scope:
                 .map { au.datacube.app.audio.PodcastTurn(au.datacube.app.audio.PodcastSpeaker.GUIDE, it) }
             // Android synthesizes at the selected rate; cached playback must not apply it twice.
             playbackSpeed = 1f
-            job = AuAudioPlayback.launch(context, "Reading response aloud", onFinished = { finish(token) }) {
+            job = AuAudioPlayback.launch(context, "Reading response aloud", onSystemInterrupted = { reportSystemInterruption(token) }, onFinished = { finish(token) }) {
                 try {
                     val ready = ProgressiveAndroidSpeech.play(context, turns, preference.speed, target,
                         isPaused = { streamPaused },
@@ -214,7 +214,7 @@ internal class AuReadAloudState(private val context: Context, private val scope:
         preparing = true
         stage = "Preparing audio"
         val token = ++revision
-        job = AuAudioPlayback.launch(context, "Preparing or playing response audio", onFinished = {
+        job = AuAudioPlayback.launch(context, "Preparing or playing response audio", onSystemInterrupted = { reportSystemInterruption(token) }, onFinished = {
             finish(token)
         }) {
             try {
@@ -289,7 +289,7 @@ internal class AuReadAloudState(private val context: Context, private val scope:
         error = null
         playing = true
         stage = "Playing"
-        job = AuAudioPlayback.launch(context, "Reading response aloud", onFinished = {
+        job = AuAudioPlayback.launch(context, "Reading response aloud", onSystemInterrupted = { reportSystemInterruption(token) }, onFinished = {
             if (token == revision) {
                 playing = false
                 stage = if (error != null) "Audio unavailable" else if (directIndex >= directTurns.size) "Completed" else "Paused"
@@ -304,6 +304,10 @@ internal class AuReadAloudState(private val context: Context, private val scope:
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { if (token == revision) error = "Android offline voice unavailable. Check Voice settings." }
         }
+    }
+
+    private fun reportSystemInterruption(token: Int) {
+        if (token == revision) error = "Android audio interrupted or unavailable. Tap Play to retry."
     }
 
     private fun finish(token: Int) {
@@ -407,7 +411,7 @@ internal class AuReadAloudState(private val context: Context, private val scope:
         val token = ++revision
         error = null
         stage = "Opening audio"
-        job = AuAudioPlayback.launch(context, "Playing response audio", onFinished = { finish(token) }) {
+        job = AuAudioPlayback.launch(context, "Playing response audio", onSystemInterrupted = { reportSystemInterruption(token) }, onFinished = { finish(token) }) {
             try { playCached(token) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { if (token == revision) error = "Could not replay saved audio." }

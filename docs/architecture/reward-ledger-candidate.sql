@@ -1,3 +1,4 @@
+-- Historical V1 design. For the isolated five-unit, two-hour V2 window see reward-window-v2-candidate.sql.
 -- REVIEW CANDIDATE ONLY. Not a production migration.
 -- Test in isolated Supabase/Postgres with concurrent grants and role checks.
 -- Apply through the normal migration process after review.

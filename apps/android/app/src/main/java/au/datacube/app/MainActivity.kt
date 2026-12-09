@@ -13,6 +13,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -56,6 +57,7 @@ import au.datacube.app.ui.chat.DiscsScreen
 import au.datacube.app.data.LocalDocument
 import au.datacube.app.data.LocalJobStatus
 import au.datacube.app.ui.documents.DocumentPreparationScreen
+import au.datacube.app.ui.documents.QUICK_REVIEW_TAB
 import au.datacube.app.models.ModelBackupManager
 import au.datacube.app.models.ModelBackupPreview
 import au.datacube.app.models.ModelVaultStore
@@ -88,8 +90,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
-        // Metadata-only periodic checks; no APK/model is downloaded until user consent.
-        AndroidUpdateCheckWorker.schedule(applicationContext)
+        volumeControlStream = android.media.AudioManager.STREAM_MUSIC
         val updateJustCompleted = AndroidUpdateManager.consumeUpdatedOnLaunch(applicationContext)
         receiveMobileSignInIntent(intent, "cold")
         notificationRoute = if (savedInstanceState == null) au.datacube.app.notifications.TaskDestination.fromIntent(intent)
@@ -119,6 +120,11 @@ class MainActivity : ComponentActivity() {
                         displayMode = selected
                     }
                 )
+            }
+        }
+        window.decorView.afterNextDraw {
+            lifecycleScope.launch(Dispatchers.IO) {
+                AndroidUpdateCheckWorker.schedule(applicationContext)
             }
         }
     }
@@ -187,6 +193,9 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+internal fun View.afterNextDraw(action: () -> Unit) =
+    doOnPreDraw { post { action() } }
+
 // ── Navigation destinations ───────────────────────────────────────────────────
 
 private sealed class Screen(val route: String) {
@@ -242,7 +251,7 @@ internal fun DataCubeRoot(
         )
         val view = LocalView.current
         DisposableEffect(view) {
-            val listener = view.doOnPreDraw { view.post { onWorkspaceDrawn() } }
+            val listener = view.afterNextDraw(onWorkspaceDrawn)
             onDispose { listener.removeListener() }
         }
     }
@@ -649,6 +658,7 @@ private fun AuthenticatedWorkspace(
                     onNavigateToGist = { navController.navigate("discs") },
                     onNavigateToChat = { navController.navigate(Screen.Documents.route) },
                     onOpenDocument = { id -> navController.navigate("document/$id") },
+                    onOpenQuickReview = { id -> navController.navigate("document/$id?tab=$QUICK_REVIEW_TAB") },
                     onSendPromptToDocument = { id, prompt ->
                         navController.navigate("document/$id?prompt=" + Uri.encode(prompt) + "&tab=0")
                     },
@@ -750,6 +760,7 @@ private fun AuthenticatedWorkspace(
                 val documentId = entry.arguments?.getString("id").orEmpty()
                 val initialPrompt = entry.arguments?.getString("prompt")
                 val initialTab = entry.arguments?.getInt("tab") ?: 0
+                var requestedTab by rememberSaveable(documentId, initialTab) { mutableIntStateOf(initialTab) }
                 val initialThread = entry.arguments?.getString("thread").orEmpty()
                 val sourceCollection = entry.arguments?.getString("collection").orEmpty()
                 val relatedFlow = remember(sourceCollection) { documentsViewModel.observeCollectionDocuments(sourceCollection) }
@@ -791,14 +802,20 @@ private fun AuthenticatedWorkspace(
                         documentName = selectedDocument.name,
                         extractionStatus = selectedProcessing?.extractionStatus,
                         extractionProgress = selectedProcessing?.extractionProgress,
-                        onBack = { navController.popBackStack() }
+                        onBack = { navController.popBackStack() },
+                        documentId = selectedDocument.id,
+                        document = selectedDocument,
+                        accountId = requireNotNull(authState.user).id,
+                        quickReviewRequested = requestedTab == QUICK_REVIEW_TAB,
+                        onStartQuickReview = { requestedTab = QUICK_REVIEW_TAB },
+                        onOpenModels = { navController.navigate(Screen.Models.route) }
                     )
                 } else if (selectedDocument != null) {
                     DocumentWorkspaceScreen(
                         document = selectedDocument,
                         accountId = requireNotNull(authState.user).id,
                         initialPrompt = initialPrompt,
-                        initialTab = initialTab,
+                        initialTab = requestedTab,
                         initialThreadId = initialThread,
                         collectionId = collectionScope,
                         collectionDocuments = relatedDocuments,
