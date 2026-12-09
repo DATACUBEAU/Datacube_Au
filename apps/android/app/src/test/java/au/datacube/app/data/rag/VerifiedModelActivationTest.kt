@@ -24,6 +24,7 @@ class VerifiedModelActivationTest {
         assertFalse(key.canServe(original, 4096))
         assertFalse(key.canServe(original.copy(inode = 43L), null))
         assertFalse(key.canServe(original.copy(changedSeconds = 101L), null))
+        assertFalse(key.canServe(original.copy(changedNanos = 1L), null))
         assertFalse(key.canServe(original.copy(publisherSha256 = "b".repeat(64)), null))
         assertFalse(key.canServe(null, null))
         assertFalse(VerifiedChatEngineKey(null, null, false, false).canServe(null, null))
@@ -34,7 +35,7 @@ class VerifiedModelActivationTest {
         cache.remember(original)
         for (changed in listOf(original.copy(inode = 43L), original.copy(device = 2L),
             original.copy(bytes = 2048L), original.copy(modifiedMs = 123457L),
-            original.copy(changedSeconds = 101L), original.copy(publisherSha256 = "b".repeat(64)))) {
+            original.copy(changedSeconds = 101L), original.copy(changedNanos = 1L), original.copy(publisherSha256 = "b".repeat(64)))) {
             assertFalse(cache.contains(changed))
         }
         cache.clear()
