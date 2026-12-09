@@ -19,6 +19,13 @@ class NativeAdConfigurationTest {
         }
     }
 
+    @Test fun isolatedConfigurationIsRejectedByReleaseVariants() {
+        val config = NativeAdConfiguration(DistributionAdChannel.OPPO, "admob", AdServingMode.ISOLATED_TEST)
+        val expected = if (au.datacube.app.BuildConfig.DEBUG) NativeAdAvailability.AVAILABLE
+            else NativeAdAvailability.DISABLED
+        assertEquals(expected, NativeAdGate.availability(config, NativeAdPlacement.HOME, eligible))
+    }
+
     @Test fun testFixtureExercisesPolicyWithoutAnSdkOrNetwork() {
         // Pure simulation; these observations never issue or consume rewards.
         val states = listOf(eligible, eligible.copy(ageEligible = false),

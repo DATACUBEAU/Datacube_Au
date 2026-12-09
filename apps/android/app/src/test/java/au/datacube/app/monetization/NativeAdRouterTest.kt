@@ -9,7 +9,7 @@ class NativeAdRouterTest {
         var requests = 0
         override suspend fun request(placement: NativeAdPlacement): NativeAdRequestResult {
             requests++
-            return NativeAdRequestResult.LOADED
+            return NativeAdRequestResult.UNAVAILABLE
         }
     }
     private val eligible = NativeAdEligibility(true, true, true, true, true, false, false)

@@ -1,30 +1,81 @@
 'use client';
 
+import { useEffect, useState } from 'react';
+import { fetchAdmin, readCachedAdminResponsePayload } from '@/lib/api/admin-fetch';
+import { buildProviderReport } from '@/lib/conex/provider-report';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { buildDistributionPreview } from '@/lib/conex/distribution-preview';
 
+function displayMoney(value: { currency: string; revenueMicros: number } | null) {
+  return value ? new Intl.NumberFormat(undefined, {
+    style: 'currency', currency: value.currency, maximumFractionDigits: 6,
+  }).format(value.revenueMicros / 1_000_000) : 'Unavailable';
+}
+
+type AccountCounts = { registeredAccounts: number | null; activeLast24h: number | null };
+
 export function ConexDistributionPreview() {
   const { report } = buildDistributionPreview();
+  const [counts, setCounts] = useState<AccountCounts | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    const unavailable = { registeredAccounts: null, activeLast24h: null };
+    async function readCounts() {
+      try {
+        const response = await fetchAdmin('/api/admin/users?summary=distribution', { signal: controller.signal, cache: 'no-store' });
+        if (!controller.signal.aborted) setCounts(response.ok ? readCachedAdminResponsePayload<AccountCounts>(response) : unavailable);
+      } catch {
+        if (!controller.signal.aborted) setCounts(unavailable);
+      }
+    }
+    void readCounts();
+    return () => controller.abort();
+  }, []);
+  const day = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  const live = buildProviderReport(day, [], []);
+  const count = (value?: number | null) => counts === null ? 'Loading…' : value?.toLocaleString() ?? 'Unavailable';
   return (
     <section className="space-y-4 min-w-0" aria-labelledby="distribution-title">
       <div>
         <h2 id="distribution-title" className="text-xl font-semibold">Distribution &amp; advertising</h2>
         <p className="text-sm text-muted-foreground">Live advertising is disabled. No provider reporting is connected.</p>
       </div>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {['Ad impressions', 'Rewarded ad completions', 'Provider revenue', 'Store downloads'].map(label => (
-          <Card key={label}>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-medium">{label}</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p className="text-lg font-semibold">Unavailable</p>
-              <p className="text-xs text-muted-foreground">No live data source</p>
-            </CardContent>
-          </Card>
-        ))}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Card><CardHeader><CardTitle className="text-sm">Registered users</CardTitle></CardHeader>
+          <CardContent>{count(counts?.registeredAccounts)}</CardContent></Card>
+        <Card><CardHeader><CardTitle className="text-sm">Accounts with recorded activity in the last 24 hours</CardTitle></CardHeader>
+          <CardContent>{count(counts?.activeLast24h)}</CardContent></Card>
       </div>
-      <p className="text-sm text-muted-foreground">Registered account totals remain in the Users tab. Account counts, first launches, downloads and ad impressions are different measurements.</p>
+      <div className="overflow-x-auto rounded-lg border">
+        <table className="w-full min-w-[660px] text-left text-sm">
+          <caption className="p-3 text-left font-medium">Provider reports through {live.day} UTC</caption>
+          <thead className="bg-muted/40"><tr>
+            {['Provider', 'Native impressions', 'Rewarded completions', 'Request fill rate', 'Daily revenue', 'Week to date', 'Month to date'].map(label =>
+              <th key={label} scope="col" className="p-3">{label}</th>)}
+          </tr></thead>
+          <tbody>{live.providers.map(row => <tr key={row.source} className="border-t">
+            <th scope="row" className="p-3">{row.source}</th>
+            <td className="p-3">{row.nativeImpressions ?? 'Unavailable'}</td>
+            <td className="p-3">{row.rewardedCompletions ?? 'Unavailable'}</td>
+            <td className="p-3">{row.fillRate === null ? 'Unavailable' : (row.fillRate * 100).toFixed(1) + '%'}</td>
+            <td className="p-3">{displayMoney(row.dayRevenue)}</td>
+            <td className="p-3">{displayMoney(row.weekRevenue)}</td>
+            <td className="p-3">{displayMoney(row.monthRevenue)}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+      <Card>
+        <CardHeader><CardTitle className="text-base">Distribution and rewards</CardTitle></CardHeader>
+        <CardContent className="space-y-2 text-sm">
+          {live.marketplaces.map(row => <p key={row.source}>{row.source} downloads · {row.downloads ?? 'Unavailable'}</p>)}
+          <p className="font-medium">First launches by channel and application version</p>
+          {live.builds.length === 0 ? <p>Unavailable</p> : live.builds.map(row =>
+            <p key={row.channel + row.versionCode}>{row.channel === 'oppo' ? 'OPPO' : 'Direct'} · version code {row.versionCode} · {row.firstLaunches.toLocaleString()} first launches</p>)}
+          <p className="font-medium">Reward activity by feature</p>
+          {live.rewards.length === 0 ? <p>Unavailable</p> : live.rewards.map(row =>
+            <p key={row.feature}>{row.feature} · {row.grants.toLocaleString()} grants · {row.consumedOperations.toLocaleString()} operations consumed · {row.expiredWindows.toLocaleString()} windows expired</p>)}
+        </CardContent>
+      </Card>
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Reporting preview</CardTitle>
