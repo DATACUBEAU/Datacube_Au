@@ -58,6 +58,93 @@ class PdfDocumentTextExtractorTest {
     }
 
     @Test
+    fun firstReadablePagesArePublishedBeforeFullExtractionAndRemainPageLinked() {
+        val source = createPdf(*Array(50) { index ->
+            if (index == 0) "" else "Lecture page ${index + 1}. Newton describes the motion of objects."
+        })
+        val destination = File(temporaryFolder.root, "output.txt")
+        val early = ExtractedTextStore.earlyFileFor(destination)
+        val started = android.os.SystemClock.elapsedRealtime()
+        var firstReadableMs: Long? = null
+        runBlocking {
+            extractor.extract(source, destination) {
+                if (early.isFile && firstReadableMs == null) {
+                    firstReadableMs = android.os.SystemClock.elapsedRealtime() - started
+                    assertFalse(destination.exists())
+                    val preview = early.readText()
+                    assertTrue(preview.contains("----- Page 2 -----"))
+                    assertTrue(preview.contains("Lecture page 2."))
+                    assertFalse(preview.contains("Lecture page 3."))
+                    assertFalse(preview.contains("----- Page 1 -----"))
+                }
+            }
+        }
+        val fullExtractionMs = android.os.SystemClock.elapsedRealtime() - started
+        assertTrue(firstReadableMs != null)
+        assertTrue(firstReadableMs!! <= fullExtractionMs)
+        assertTrue(destination.readText().contains("----- Page 50 -----"))
+        assertFalse(early.exists())
+        android.util.Log.i("AuEarlyReviewBenchmark",
+            "50-page fixture: extraction to first preview=${firstReadableMs}ms; extraction to full text=${fullExtractionMs}ms")
+    }
+
+    @Test
+    fun interruptedDurableExtractionReusesCommittedPagesWithoutDuplicatingText() {
+        val source = createPdf(*Array(20) { "Lecture page ${it + 1}. Study the motion of objects." })
+        val destination = File(temporaryFolder.root, "resumed.txt")
+        val durable = PdfDocumentTextExtractor(resumeIncomplete = true)
+        val checkpoint = File(destination.parentFile, destination.name + ".checkpoint")
+        val staging = File(destination.parentFile, destination.name + ".tmp")
+        assertThrows(CancellationException::class.java) {
+            runBlocking {
+                durable.extract(source, destination) { progress ->
+                    if (progress >= 0.5) throw CancellationException("Interrupted after ten pages")
+                }
+            }
+        }
+        assertTrue(checkpoint.isFile)
+        assertTrue(staging.isFile)
+        assertFalse(destination.exists())
+        assertFalse(ExtractedTextStore.earlyFileFor(destination).exists())
+        var firstProgress: Double? = null
+        val resumed = runBlocking {
+            durable.extract(source, destination) { progress ->
+                if (firstProgress == null) firstProgress = progress
+            }
+        }
+        val fresh = File(temporaryFolder.root, "fresh.txt")
+        val baseline = extract(source, fresh)
+        assertEquals(8.0 / 20.0, requireNotNull(firstProgress), 0.0001)
+        assertEquals(fresh.readText(), destination.readText())
+        assertEquals(baseline, resumed)
+        assertFalse(checkpoint.exists())
+        assertFalse(staging.exists())
+    }
+
+    @Test
+    fun changedSourceInvalidatesCheckpointAndRestartsSafely() {
+        val source = createPdf(*Array(16) { "Lecture page ${it + 1} contains readable text." })
+        val destination = File(temporaryFolder.root, "resumed.txt")
+        val durable = PdfDocumentTextExtractor(resumeIncomplete = true)
+        assertThrows(CancellationException::class.java) {
+            runBlocking {
+                durable.extract(source, destination) { progress ->
+                    if (progress >= 0.5) throw CancellationException("Interrupted")
+                }
+            }
+        }
+        assertTrue(source.setLastModified(source.lastModified() + 60_000))
+        var firstProgress: Double? = null
+        runBlocking {
+            durable.extract(source, destination) { progress ->
+                if (firstProgress == null) firstProgress = progress
+            }
+        }
+        assertEquals(1.0 / 16.0, requireNotNull(firstProgress), 0.0001)
+        assertFalse(File(destination.parentFile, destination.name + ".checkpoint").exists())
+    }
+
+    @Test
     fun rejectsPdfWithNoSelectableTextWithoutReplacingExistingOutput() {
         val source = createPdf("")
         val destination = File(temporaryFolder.root, "output.txt")
@@ -71,6 +158,7 @@ class PdfDocumentTextExtractorTest {
         assertTrue(error.message!!.contains("OCR is not yet available"))
         assertEquals("previous result", destination.readText())
         assertFalse(File(destination.parentFile, destination.name + ".tmp").exists())
+        assertFalse(ExtractedTextStore.earlyFileFor(destination).exists())
     }
 
     @Test
@@ -129,6 +217,7 @@ class PdfDocumentTextExtractorTest {
 
         assertEquals("previous result", destination.readText())
         assertFalse(File(destination.parentFile, destination.name + ".tmp").exists())
+        assertFalse(ExtractedTextStore.earlyFileFor(destination).exists())
     }
 
     private fun createPdf(

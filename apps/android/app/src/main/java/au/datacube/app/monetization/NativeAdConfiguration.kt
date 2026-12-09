@@ -1,8 +1,10 @@
 package au.datacube.app.monetization
 
+import au.datacube.app.BuildConfig
+
 /** Selection is not approval. There is intentionally no network adapter, live
  * placement ID, credential or runtime switch in this release. */
-internal enum class AdServingMode { DISABLED }
+internal enum class AdServingMode { DISABLED, ISOLATED_TEST }
 
 internal data class NativeAdConfiguration(
     val channel: DistributionAdChannel,
@@ -25,7 +27,8 @@ internal enum class NativeAdAvailability {
 internal object NativeAdGate {
     fun availability(config: NativeAdConfiguration, placement: NativeAdPlacement,
         eligibility: NativeAdEligibility): NativeAdAvailability {
-        if (config.mode == AdServingMode.DISABLED || config.provider == null || config.provider != config.channel.provider)
+        if (config.mode != AdServingMode.ISOLATED_TEST || !BuildConfig.DEBUG ||
+            config.provider == null || config.provider != config.channel.provider)
             return NativeAdAvailability.DISABLED
         if (!NativeAdPolicy.allows(placement, eligibility))
             return NativeAdAvailability.NOT_ELIGIBLE

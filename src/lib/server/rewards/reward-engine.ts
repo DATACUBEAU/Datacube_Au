@@ -66,7 +66,7 @@ export async function acceptReward(
       !receipt.intentId || receipt.intentId.length > 128) return 'rejected';
   const intent = await store.findIntent(receipt.intentId);
   if (!intent || intent.provider !== provider || intent.id !== receipt.intentId ||
-      intent.expiresAt <= now || !intent.accountId ||
+      !Number.isSafeInteger(intent.expiresAt) || intent.expiresAt <= now || !intent.accountId ||
       !Object.prototype.hasOwnProperty.call(REWARD_UNITS, intent.feature)) return 'rejected';
   return store.grantOnce({
     ...receipt, accountId: intent.accountId, feature: intent.feature,

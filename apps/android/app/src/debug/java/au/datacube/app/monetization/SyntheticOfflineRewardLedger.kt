@@ -74,6 +74,19 @@ internal class SyntheticOfflineRewardLedger(
 
     fun install(payload: String, signature: String, fixtureKey: PublicKey, serverNow: Long): Boolean {
         val lease = OfflineLeaseVerifier.verifySynthetic(payload,signature,fixtureKey,accountId,deviceId,serverNow) ?: return false
+        return installVerified(lease, serverNow)
+    }
+
+    /** A completed test offer delivers a full grant for its own one-time challenge. */
+    fun installOffer(payload: String, signature: String, fixtureKey: PublicKey, serverNow: Long,
+        offerId: String, feature: RewardFeature): Boolean {
+        val lease = OfflineLeaseVerifier.verifySynthetic(payload, signature, fixtureKey, accountId, deviceId, serverNow)
+            ?: return false
+        if (lease.id != offerId || lease.feature != feature || lease.units != 5) return false
+        return installVerified(lease, serverNow)
+    }
+
+    private fun installVerified(lease: VerifiedOfflineLease, serverNow: Long): Boolean {
         return transaction(serverNow,false) { db ->
             val prior = window(db,lease.feature)
             if (prior != null && (lease.sequence <= prior.sequence || serverNow < prior.expires || lease.issuedAt < prior.expires))
