@@ -88,7 +88,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
-        volumeControlStream = android.media.AudioManager.STREAM_MUSIC
         // Metadata-only periodic checks; no APK/model is downloaded until user consent.
         AndroidUpdateCheckWorker.schedule(applicationContext)
         val updateJustCompleted = AndroidUpdateManager.consumeUpdatedOnLaunch(applicationContext)
