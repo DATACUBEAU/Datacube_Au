@@ -7,6 +7,7 @@ import {
   resolveBillingRequestIp,
 } from '@/lib/server/billing-request-guard';
 import { verifyPaystackWebhookSignature } from '@/lib/server/paystack';
+import { readBoundedWebhookBody } from '@/lib/server/webhook-body';
 import { createSupabaseAdminClient } from '@/lib/server/supabase-admin';
 
 export const runtime = 'nodejs';
@@ -56,8 +57,8 @@ export async function POST(req: NextRequest) {
     }
 
     const signature = req.headers.get('x-paystack-signature');
-    const rawBody = await req.text();
-    if (Buffer.byteLength(rawBody, 'utf8') > WEBHOOK_MAX_BODY_BYTES) {
+    const rawBody = await readBoundedWebhookBody(req, WEBHOOK_MAX_BODY_BYTES);
+    if (rawBody === null) {
       return NextResponse.json({ error: 'payload_too_large', traceId }, { status: 413 });
     }
 
