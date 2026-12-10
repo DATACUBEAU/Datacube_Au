@@ -21,6 +21,7 @@ jobs:
       - run:
           name: Run JVM tests, lint and compile instrumentation tests
           command: |
+            python3 -m unittest discover -s .circleci -p 'test_*.py'
             cd apps/android
             python3 -m unittest discover -s scripts
             bash gradlew --max-workers=2 -Dorg.gradle.jvmargs=-Xmx1800m -Pkotlin.compiler.execution.strategy=in-process :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin :app:lintDebug
