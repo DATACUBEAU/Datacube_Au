@@ -9,6 +9,8 @@ version=$(git rev-list --count HEAD)
 sdk_tools="${ANDROID_HOME:?}/build-tools/35.0.0"
 # CircleCI may collect artifacts from failed jobs. Expose only a verified pair.
 mkdir -p app/build
+# Never expose a previous run as fresh qualification evidence.
+rm -rf -- app/build/distribution-review
 output=$(mktemp -d app/build/review-staging.XXXXXXXX)
 trap 'rm -rf -- "$output"' EXIT
 [[ -z "${ANDROID_PERSONAL_DEBUG_KEYSTORE_PATH:-}" ]]
@@ -32,6 +34,7 @@ for edition in oppo website; do
     "$sdk_tools/aapt" dump permissions "$apk" > "$report/merged-permissions.txt"
     "$sdk_tools/aapt" dump xmltree "$apk" AndroidManifest.xml > "$report/merged-manifest.txt"
     "$sdk_tools/zipalign" -c -P 16 4 "$apk"
+    python3 ../../.circleci/verify_native_alignment.py "$apk" > "$report/native-elf-alignment.txt"
     if "$sdk_tools/apksigner" verify --verbose "$apk" > "$report/signature.txt" 2>&1; then
         echo "Review build unexpectedly signed" >&2
         exit 1
@@ -45,5 +48,8 @@ python3 scripts/release_review_manifest.py --source "$source_commit" --version "
     --oppo-apk "$output/oppo/DataCube-AU-oppo-unsigned-review.apk" --oppo-report "$output/oppo" \
     --website-apk "$output/website/DataCube-AU-website-unsigned-review.apk" --website-report "$output/website" \
     --output "$output/distribution-review.json"
+
+python3 scripts/audit_android_dependencies.py "$output/oppo/runtime-modules.txt" \
+    "$output/website/runtime-modules.txt" | tee "$output/dependency-audit.txt"
 
 mv -T "$output" app/build/distribution-review
