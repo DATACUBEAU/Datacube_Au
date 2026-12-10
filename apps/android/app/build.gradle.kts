@@ -42,10 +42,15 @@ val authWebsiteUrl = configuredValue("AUTH_WEBSITE_URL") ?: "https://datacube.fa
 // Unconfigured builds are ad-free. The channel alone does not enable an SDK.
 val distributionChannel = providers.gradleProperty("datacubeDistribution").orNull ?: "development"
 val providerContractTests = providers.gradleProperty("datacubeProviderContracts").orNull == "true"
-if (distributionChannel == "website") {
-    require(!providers.environmentVariable("ANDROID_PERSONAL_DEBUG_KEYSTORE_PATH").orNull.isNullOrBlank()) {
-        "Website APK requires the original registered Android signing key. Refusing a temporary debug signer."
-    }
+val releaseKeystorePath = providers.environmentVariable("ANDROID_RELEASE_KEYSTORE_PATH").orNull
+val releaseKeyAlias = providers.environmentVariable("ANDROID_RELEASE_KEY_ALIAS").orNull
+val releaseStorePassword = providers.environmentVariable("ANDROID_RELEASE_STORE_PASSWORD").orNull
+val releaseKeyPassword = providers.environmentVariable("ANDROID_RELEASE_KEY_PASSWORD").orNull
+if (distributionChannel in setOf("website", "oppo")) {
+    require(!releaseKeystorePath.isNullOrBlank()) { "Distribution APK requires ANDROID_RELEASE_KEYSTORE_PATH." }
+    require(!releaseKeyAlias.isNullOrBlank()) { "Distribution APK requires ANDROID_RELEASE_KEY_ALIAS." }
+    require(!releaseStorePassword.isNullOrBlank()) { "Distribution APK requires ANDROID_RELEASE_STORE_PASSWORD." }
+    require(!releaseKeyPassword.isNullOrBlank()) { "Distribution APK requires ANDROID_RELEASE_KEY_PASSWORD." }
 }
 require(distributionChannel in setOf("development", "website", "oppo")) {
     "Unsupported DataCube AU distribution channel."
@@ -88,6 +93,16 @@ android {
      signingConfigs.named("debug") {
          storeFile = rootProject.file(keystorePath)
      }
+ }
+ if (distributionChannel in setOf("website", "oppo")) {
+     signingConfigs.create("distributionRelease") {
+         storeFile = rootProject.file(requireNotNull(releaseKeystorePath))
+         keyAlias = requireNotNull(releaseKeyAlias)
+         storePassword = requireNotNull(releaseStorePassword)
+         keyPassword = requireNotNull(releaseKeyPassword)
+         storeType = "JKS"
+     }
+     buildTypes.getByName("release").signingConfig = signingConfigs.getByName("distributionRelease")
  }
  // Only the website build includes the direct APK installer permission/provider.
  if (distributionChannel == "website") {
@@ -162,5 +177,20 @@ dependencies {
 kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
+
+// Record selected release dependency versions for the published build evidence.
+tasks.register("writeReleaseRuntimeInventory") {
+    doLast {
+        require(distributionChannel in setOf("oppo", "website"))
+        val graph = configurations.getByName("releaseRuntimeClasspath").incoming.resolutionResult
+        val modules = graph.allComponents.mapNotNull { it.id as? org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+            .map { "${it.group}:${it.module}:${it.version}" }.distinct().sorted()
+        check(modules.isNotEmpty()) { "Release dependency inventory is empty." }
+        val inventory = layout.buildDirectory.file("$distributionChannel-review/runtime-modules.txt").get().asFile
+        inventory.parentFile.mkdirs()
+        inventory.writeText(modules.joinToString("\n", postfix = "\n"))
     }
 }
