@@ -255,7 +255,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          bash ./gradlew :app:assembleRelease --no-daemon -PdatacubeArm64Only=true -PdatacubeDistribution=oppo \
+          bash ./gradlew :app:assembleRelease --no-daemon -PdatacubeArm64Only=true -PdatacubeDistribution=oppo -PdatacubeUnsignedOppoReview=true \
             -PdatacubeVersionCode="$DATACUBE_REVIEW_VERSION_CODE" -PdatacubeVersionName="$DATACUBE_REVIEW_VERSION_NAME"
           apk=app/build/outputs/apk/release/app-release-unsigned.apk
           report=app/build/oppo-review
@@ -282,7 +282,7 @@ jobs:
           git rev-parse HEAD > "$report/source-commit.txt"
           sha256sum "$report/DataCube-AU-OPPO-unsigned-review.apk" > "$report/apk-sha256.txt"
           unzip -Z1 "$apk" | awk -F/ '$1 == "lib" && NF >= 3 {print}' > "$report/native-libraries.txt"
-          bash ./gradlew :app:writeReleaseRuntimeInventory :app:dependencies --configuration releaseRuntimeClasspath --no-daemon -PdatacubeDistribution=oppo > "$report/runtime-dependencies.txt"
+          bash ./gradlew :app:writeReleaseRuntimeInventory :app:dependencies --configuration releaseRuntimeClasspath --no-daemon -PdatacubeDistribution=oppo -PdatacubeUnsignedOppoReview=true > "$report/runtime-dependencies.txt"
           if grep -Eq 'com[.]google[.]android[.]gms:play-services-ads|com[.]startapp:inapp-sdk' "$report/runtime-dependencies.txt"; then
             echo "::error::OPPO review package must not include unapproved ad SDKs"
             exit 1
