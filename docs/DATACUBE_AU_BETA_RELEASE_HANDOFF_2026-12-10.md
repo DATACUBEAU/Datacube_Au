@@ -1,10 +1,10 @@
-# DataCube AU — Beta release and agent handoff
+# DataCube AU — Normal release and agent handoff
 
 **Prepared:** 10 December 2026  
 **Repository:** `DATACUBEAU/Datacube_AU`  
-**Purpose:** Give the next developer/agent one reliable starting point to finish a controlled beta APK release without repeating completed work or consuming development/build usage unnecessarily.
+**Purpose:** Give the next developer/agent one reliable starting point to finish a normal app release without repeating completed work or consuming development/build usage unnecessarily.
 
-> **Release posture at handoff: beta preparation only.** The source is not yet a single approved release commit, CircleCI has not produced the final beta artifacts, the required signer/update and device/security checks remain open, and live ad delivery is not verified. Do not call the APK production-ready or publish it until the beta gates below are explicitly satisfied.
+ > **Release posture at handoff: normal-release qualification, not perfection.** Do not keep expanding scope or delay launch for every backlog item. Assemble one reviewed source commit, qualify it through CircleCI, complete signing/update integrity and essential device/security checks, then ship a normal release. Non-critical defects, polish and performance targets that do not break core use move to the post-release backlog. Never waive data integrity, account security, signing continuity or basic install/update safety.
 
 ## 1. Read this first — current repository state
 
@@ -83,7 +83,7 @@ The workflow currently filters to **only** `circleci-project-setup`. A build on 
 
 PR #221 proposes CI-only additions: dependency-free ARM64 ELF LOAD-segment alignment verification (16 KiB minimum), fixture tests, reuse of the existing dependency audit, and clearing stale review output before artifact staging. Four Python fixture tests were reported passing against the exact committed checker/test files. PR #221 has not been merged or hosted-validated. Recheck its implementation and compatibility with the actual APKs before adoption.
 
-## 4. Startup and known beta limitations
+## 4. Startup and known limitations
 
 ### Startup performance
 
@@ -106,11 +106,11 @@ PR #220 moves optional speech-engine warmup from process startup to the existing
 - Account deletion/retention review is outstanding.
 - Commercial ad delivery is not verified as live (see next section).
 
-These items should be tracked transparently for beta. Do not describe them as fixed.
+These items should be tracked transparently. They are not automatically release blockers. Classify each by user impact; defer non-critical issues to routine post-release updates. Do not describe them as fixed.
 
 ## 5. Advertising — explicit product intent and actual implementation status
 
-**Product intent recorded from the owner on 10 December 2026:** advertising is intended to be live in the beta, not merely configured/staged. The owner says production ad configuration is staged and wants actual live serving.
+**Product intent recorded from the owner on 10 December 2026:** advertising is intended to be live at launch, not merely configured/staged. The owner says production ad configuration is staged and wants actual live serving.
 
 **Repository evidence is more restrictive than that assumption.** The current `docs/architecture/ad-configuration-sandbox.md` explicitly describes provider routing as disabled/sandbox behavior: production configurations return DISABLED; no live ad IDs, runtime SDK integration, real network ad requests, impressions, revenue or reward grants are established by those tests. The monetization plan also states that provider selection by build channel is not proof of publisher approval or serving permission. Therefore, do **not** report that ads are live merely because production settings or placement configuration exist.
 
@@ -142,7 +142,7 @@ The current approved synthetic reward policy is **five uses per feature** for im
 - Do not credit rewards for clicks, client-only claims or unverified impressions.
 - Do not make core learning dependent on ads being available.
 
-## 7. Beta release path — exact sequence
+## 7. Normal release path — exact sequence
 
 ### Gate A — source freeze and candidate assembly
 
@@ -162,7 +162,7 @@ The current approved synthetic reward policy is **five uses per feature** for im
 5. Confirm artifacts are unsigned review artifacts and that the pair's source SHA, version, package/channel metadata, merged permissions, native alignment and SHA-256 evidence are attached.
 6. If Maven Central returns HTTP 429, report dependency-fetch throttling. Do not downgrade dependencies or treat an incomplete job as a code pass without investigation.
 
-### Gate C — beta signing and device acceptance
+### Gate C — release signing and essential device acceptance
 
 1. An authorized key custodian must sign using the existing approved signing identity. Never regenerate, replace, export, expose or rotate the key as a convenience.
 2. Verify package ID `au.datacube.app`, monotonically increasing version code, signer certificate continuity and signed APK integrity.
@@ -171,13 +171,13 @@ The current approved synthetic reward policy is **five uses per feature** for im
 5. Complete an authorized physical ARM64 smoke test covering cold/warm launch, inference, memory pressure, audio/media, notifications, document indexing and app upgrade.
 6. Keep a beta cohort and rollback path. Clearly label the build beta and document known limitations.
 
-### Gate D — beta distribution
+### Gate D — normal release distribution
 
 Only after Gates A–C pass and the owner authorizes distribution:
 - Produce final signed OPPO and website/Uptodown editions from the exact qualified source.
-- Publish to the approved beta destinations and verify downloaded hashes against the signed artifacts.
+- Publish to the approved release destinations and verify downloaded hashes against the signed artifacts.
 - Confirm update behavior and preserve a known-good rollback artifact.
-- Do not call the beta generally production-ready. Record release version, commit, hashes, signer fingerprint (never private key material), CI URL and distribution URLs.
+- Record release version, commit, hashes, signer fingerprint (never private key material), CI URL and distribution URLs. Keep known non-critical issues visible in release notes and the post-release backlog.
 
 ## 8. Known open pull requests / workstreams
 
@@ -202,7 +202,7 @@ Before taking action:
 - [ ] Confirm whether the owner wants beta ads enabled now or only after provider approval/delivery proof; current intent is live beta ads, actual serving remains unverified.
 - [ ] Identify the one next action that advances beta qualification without duplicating work.
 
-Before declaring beta-ready:
+Before declaring release-ready:
 - [ ] One reviewed release commit identified.
 - [ ] CircleCI hosted run passed on that exact commit.
 - [ ] Both unsigned APK editions and evidence manifests retained.
@@ -211,7 +211,7 @@ Before declaring beta-ready:
 - [ ] Android warning status resolved/understood through official process.
 - [ ] Ads are either genuinely verified live with approval/consent controls, or explicitly declared disabled for the beta; never imply live delivery without evidence.
 - [ ] Reward verification remains secure; no unverified reward credits.
-- [ ] Known beta limitations, hashes, CI run and rollback path documented.
+- [ ] Known limitations, hashes, CI run and rollback path documented.
 - [ ] Owner explicitly authorizes distribution.
 
 ## 10. Canonical links and evidence
@@ -227,4 +227,4 @@ Before declaring beta-ready:
 - [Android distribution readiness](architecture/android-production-distribution-readiness.md)
 - [Monetization and reward plan](architecture/local-first-launch-monetization-plan.md)
 
-**Final status at handoff:** Do not restart broad development. Assemble and qualify one beta source commit, let CircleCI compile and produce the unsigned review APK pair, then complete authorized signing, security and same-signer/device acceptance. The owner wants real ads in beta, but the repository evidence does not yet prove production SDK integration or live provider delivery. No production ad switch, signing operation, release, or deployment has been performed by this documentation handoff.
+**Final status at handoff:** Do not restart broad development or chase perfection. Assemble and qualify one normal-release source commit, let CircleCI compile and produce the unsigned review APK pair, then complete authorized signing and essential same-signer/device acceptance. Defer non-critical fixes to routine updates. The owner wants real ads at launch, but repository evidence does not yet prove production SDK integration or live provider delivery. No production ad switch, signing operation, release, or deployment has been performed by this documentation handoff.
