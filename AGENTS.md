@@ -1,6 +1,6 @@
 # DataCube AU — agent entry point
 
-Before changing code, read [the release handoff](docs/DATACUBE_AU_BETA_RELEASE_HANDOFF_2026-12-10.md) in full. It is the current operational release handoff and records verified repository state, release intent, open work, known risks, and the required route to a beta APK.
+Before changing code, read [the release handoff](docs/DATACUBE_AU_BETA_RELEASE_HANDOFF_2026-12-10.md) in full. It is the current operational release handoff and records verified repository state, release intent, open work, known risks, and the required route to a normal release APK.
 
 ## Working rules
 
