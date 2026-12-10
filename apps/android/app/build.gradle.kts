@@ -1,4 +1,6 @@
 import java.util.Properties
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.result.UnresolvedDependencyResult
 
 plugins {
  alias(libs.plugins.android.application)
@@ -42,11 +44,18 @@ val authWebsiteUrl = configuredValue("AUTH_WEBSITE_URL") ?: "https://datacube.fa
 // Unconfigured builds are ad-free. The channel alone does not enable an SDK.
 val distributionChannel = providers.gradleProperty("datacubeDistribution").orNull ?: "development"
 val providerContractTests = providers.gradleProperty("datacubeProviderContracts").orNull == "true"
+val unsignedWebsiteReview = providers.gradleProperty("datacubeUnsignedWebsiteReview").orNull == "true"
+if (unsignedWebsiteReview) {
+    require(distributionChannel == "website") { "Unsigned website review requires the website channel." }
+    require(providers.environmentVariable("ANDROID_PERSONAL_DEBUG_KEYSTORE_PATH").orNull.isNullOrBlank()) {
+        "Unsigned review must run without the registered signing key."
+    }
+}
 val releaseKeystorePath = providers.environmentVariable("ANDROID_RELEASE_KEYSTORE_PATH").orNull
 val releaseKeyAlias = providers.environmentVariable("ANDROID_RELEASE_KEY_ALIAS").orNull
 val releaseStorePassword = providers.environmentVariable("ANDROID_RELEASE_STORE_PASSWORD").orNull
 val releaseKeyPassword = providers.environmentVariable("ANDROID_RELEASE_KEY_PASSWORD").orNull
-if (distributionChannel in setOf("website", "oppo")) {
+if (distributionChannel in setOf("website", "oppo") && !unsignedWebsiteReview) {
     require(!releaseKeystorePath.isNullOrBlank()) { "Distribution APK requires ANDROID_RELEASE_KEYSTORE_PATH." }
     require(!releaseKeyAlias.isNullOrBlank()) { "Distribution APK requires ANDROID_RELEASE_KEY_ALIAS." }
     require(!releaseStorePassword.isNullOrBlank()) { "Distribution APK requires ANDROID_RELEASE_STORE_PASSWORD." }
@@ -94,7 +103,7 @@ android {
          storeFile = rootProject.file(keystorePath)
      }
  }
- if (distributionChannel in setOf("website", "oppo")) {
+ if (distributionChannel in setOf("website", "oppo") && !unsignedWebsiteReview) {
      signingConfigs.create("distributionRelease") {
          storeFile = rootProject.file(requireNotNull(releaseKeystorePath))
          keyAlias = requireNotNull(releaseKeyAlias)
@@ -123,11 +132,28 @@ android {
 
 }
 
+ // Review the exact website release inputs without creating an installable debug variant.
+androidComponents {
+    if (unsignedWebsiteReview) {
+        beforeVariants { variant ->
+            variant.enable = variant.buildType == "release"
+        }
+    }
+}
+
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 dependencies {
+ constraints {
+     implementation("com.google.guava:guava:33.7.2-android") {
+         because("MediaPipe requests the older Guava Android release affected by GHSA-xxph-c9ww-hj94")
+     }
+     implementation("com.google.protobuf:protobuf-javalite:4.27.5") {
+         because("MediaPipe tasks-core requests protobuf-javalite affected by GHSA-735f-pc8j-v9w8")
+     }
+ }
  implementation(platform(libs.compose.bom))
  implementation(libs.activity.compose)
  implementation(libs.compose.ui)
@@ -186,9 +212,12 @@ tasks.register("writeReleaseRuntimeInventory") {
     doLast {
         require(distributionChannel in setOf("oppo", "website"))
         val graph = configurations.getByName("releaseRuntimeClasspath").incoming.resolutionResult
-        val modules = graph.allComponents.mapNotNull { it.id as? org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+        check(graph.allDependencies.none { it is UnresolvedDependencyResult }) {
+            "Cannot audit an incomplete release dependency graph"
+        }
+        val modules = graph.allComponents.mapNotNull { it.id as? ModuleComponentIdentifier }
             .map { "${it.group}:${it.module}:${it.version}" }.distinct().sorted()
-        check(modules.isNotEmpty()) { "Release dependency inventory is empty." }
+        check(modules.isNotEmpty())
         val inventory = layout.buildDirectory.file("$distributionChannel-review/runtime-modules.txt").get().asFile
         inventory.parentFile.mkdirs()
         inventory.writeText(modules.joinToString("\n", postfix = "\n"))
