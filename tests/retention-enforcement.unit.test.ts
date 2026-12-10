@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { requireRetentionLeaseDecision, RetentionLeaseUnavailableError } from '../src/lib/server/retention-lease';
+import { collectAccountFiles, deleteOwnAccount, deletionBillingBlocked } from '../src/lib/server/account-deletion';
+import type { SupabaseClient } from '@supabase/supabase-js';
 
 let failed = 0;
 
@@ -21,6 +23,136 @@ async function run(name: string, fn: () => void | Promise<void>) {
 }
 
 async function main() {
+  await run('account deletion requires confirmed renewal cancellation', () => {
+    assert.equal(deletionBillingBlocked(null), false);
+    assert.equal(deletionBillingBlocked({status:'active'}), true);
+    assert.equal(deletionBillingBlocked({status:'non_renewing',cancel_at_period_end:true,paystack_subscription_code:'test'}), true);
+    assert.equal(deletionBillingBlocked({status:'non_renewing',cancel_at_period_end:true,paystack_subscription_code:'test',metadata:{gateway_cancel_mode:'remote_cancel'}}), false);
+    assert.equal(deletionBillingBlocked({status:'expired'}), false);
+  });
+
+  await run('local expiry cannot authorize deletion of a renewing provider subscription', () => {
+    const expired = { status: 'expired', paystack_subscription_code: 'fixture', cancel_at_period_end: true };
+    assert.equal(deletionBillingBlocked(expired), true);
+    assert.equal(deletionBillingBlocked({ ...expired, metadata: { gateway_cancel_mode: 'local_schedule' } }), true);
+
+    const cancellation = { gateway_cancel_mode: 'remote_cancel', canceled_at: '2026-12-01T09:00:00Z' };
+    assert.equal(deletionBillingBlocked({ ...expired, metadata: cancellation }), true);
+    // subscription.disable is the provider's terminal canceled state.
+    assert.equal(deletionBillingBlocked({ ...expired, status: 'canceled' }), false);
+    const nonRenewing = { ...expired, status: 'non_renewing' };
+    const resumed = { ...cancellation, resumed_at: '2026-12-01T10:00:00Z' };
+    assert.equal(deletionBillingBlocked({ ...nonRenewing, metadata: resumed }), true);
+    assert.equal(deletionBillingBlocked({ ...nonRenewing, metadata: { ...resumed, canceled_at: resumed.resumed_at } }), true);
+    assert.equal(deletionBillingBlocked({ ...nonRenewing, metadata: { ...resumed, canceled_at: 'invalid' } }), true);
+    assert.equal(deletionBillingBlocked({ ...nonRenewing, metadata: { ...resumed, canceled_at: '2026-12-02T08:00:00Z' } }), false);
+  });
+
+  await run('account storage enumeration traverses nested folders and pages', async () => {
+    const paths = await collectAccountFiles(async (folder,offset) => {
+      if (folder === 'owner' && offset === 0) return Array.from({length:100},(_,i)=>({name:'file'+i,id:String(i)}));
+      if (folder === 'owner' && offset === 100) return [{name:'nested',id:null}];
+      if (folder === 'owner/nested' && offset === 0) return [{name:'final.pdf',id:'file'}];
+      return [];
+    },'owner');
+    assert.equal(paths.length,101);
+    assert.equal(paths[100],'owner/nested/final.pdf');
+    await assert.rejects(collectAccountFiles(async()=>{throw new Error('storage listing failed');},'owner'));
+    await assert.rejects(collectAccountFiles(async()=>null as never,'owner'), /Invalid storage listing/);
+    await assert.rejects(collectAccountFiles(async()=>[{name:'unknown'}],'owner'), /Unclassified storage entry/);
+    await assert.rejects(collectAccountFiles(async()=>[{name:'duplicate',id:'a'},{name:'duplicate',id:'b'}],'owner'), /Duplicate storage entry/);
+    await assert.rejects(collectAccountFiles(async()=>Array.from({length:100},(_,i)=>({name:'file'+i,id:String(i)})),'owner'), /Duplicate storage entry/);
+  });
+
+  await run('account deletion preflights every owner field and never deletes auth on cleanup failure', async () => {
+    const operations: string[] = [];
+    const client = {
+      from(table: string) {
+        return {
+          select() { return {eq() { return {
+            maybeSingle:async()=>({data:null,error:null}),
+            limit:async()=>({data:[],error:null}),
+            in:()=>({limit:async()=>({data:[],error:null})}),
+            then:(resolve:(value:unknown)=>unknown)=>Promise.resolve(resolve({error:null,count:0})),
+          }; }}; },
+          delete() { return {eq:async()=>{operations.push(table);return {error:table==='au_sessions'?{code:'23503'}:null};}}; },
+        };
+      },
+      storage:{listBuckets:async()=>({data:[],error:null})},
+      auth:{admin:{
+        signOut:async()=>{operations.push('signout');return {error:null};},
+        deleteUser:async()=>{operations.push('auth-delete');return {error:null};},
+      }},
+    } as unknown as SupabaseClient;
+    await assert.rejects(deleteOwnAccount(client,'00000000-0000-4000-8000-000000000001','fixture'),/row removal au_sessions\.user_id \(23503\)/);
+    assert.ok(operations.includes('au_sessions'));
+    assert.ok(!operations.includes('au_documents'));
+    assert.ok(!operations.includes('auth-delete'));
+    // Revocation is now required before the first destructive operation.
+    assert.deepEqual(operations, ['signout', 'au_messages', 'au_sessions']);
+  });
+
+  await run('malformed preflight responses prevent all account deletion mutations', async () => {
+    const userId = '00000000-0000-4000-8000-000000000001';
+    for (const fault of ['subscription', 'transactions', 'buckets', 'duplicate-buckets', 'schema']) {
+      const operations: string[] = [];
+      const client = {
+        from() {
+          return {
+            select() { return {eq() { return {
+              maybeSingle:async()=>({data:fault === 'subscription' ? undefined : null,error:null}),
+              limit:async()=>({data:fault === 'schema' ? null : [],error:null}),
+              in:()=>({limit:async()=>({data:fault === 'transactions' ? null : [],error:null})}),
+            }; }}; },
+            delete() { operations.push('row-delete'); return {eq:async()=>({error:null})}; },
+          };
+        },
+        storage:{
+          listBuckets:async()=>({data:fault === 'buckets' ? [{}] :
+            fault === 'duplicate-buckets' ? [{id:'documents'},{id:'documents'}] : [],error:null}),
+          from:()=>({remove:async()=>{operations.push('storage-remove');return {error:null};}}),
+        },
+        auth:{admin:{
+          signOut:async()=>{operations.push('signout');return {error:null};},
+          deleteUser:async()=>{operations.push('auth-delete');return {error:null};},
+        }},
+      } as unknown as SupabaseClient;
+      await assert.rejects(deleteOwnAccount(client,userId,'fixture'),
+        /preflight|Turn off automatic renewal/);
+      assert.deepEqual(operations, [], fault);
+    }
+  });
+
+  await run('residual storage prevents final auth removal even after successful remove response', async () => {
+    const operations: string[] = [];
+    const userId = '00000000-0000-4000-8000-000000000001';
+    const client = {
+      from() {
+        return {
+          select() { return {eq() { return {
+            maybeSingle:async()=>({data:null,error:null}),
+            limit:async()=>({data:[],error:null}),
+            in:()=>({limit:async()=>({data:[],error:null})}),
+          }; }}; },
+          delete() { return {eq:async()=>({error:null})}; },
+        };
+      },
+      storage:{
+        listBuckets:async()=>({data:[{id:'documents'}],error:null}),
+        from:()=>({
+          list:async(folder:string)=>({data:folder===userId?[{name:'residual.pdf',id:'fixture'}]:[],error:null}),
+          remove:async()=>{operations.push('remove');return {error:null};},
+        }),
+      },
+      auth:{admin:{
+        signOut:async()=>{operations.push('signout');return {error:null};},
+        deleteUser:async()=>{operations.push('auth-delete');return {error:null};},
+      }},
+    } as unknown as SupabaseClient;
+    await assert.rejects(deleteOwnAccount(client,userId,'fixture'),/storage verification/);
+    assert.deepEqual(operations,['signout','remove']);
+  });
+
   await run('cron retention route is server-secret protected and supports aggregate dry-run', () => {
     const route = readRepoFile('src', 'app', 'api', 'cron', 'retention', 'route.ts');
     assert.match(route, /RETENTION_CRON_SECRET/);
