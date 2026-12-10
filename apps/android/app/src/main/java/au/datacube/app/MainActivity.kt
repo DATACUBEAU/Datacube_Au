@@ -110,7 +110,7 @@ class MainActivity : ComponentActivity() {
                     authViewModel,
                     { documentsViewModel },
                     openBrowser = ::openBrowser,
-                    onWorkspaceDrawn = ::recoverWorkspaceJobs,
+                    onWorkspaceDrawn = ::onWorkspaceDrawn,
                     updateJustCompleted = updateJustCompleted,
                     notificationRoute = notificationRoute,
                     onNotificationOpened = { notificationRoute = null },
@@ -172,6 +172,11 @@ class MainActivity : ComponentActivity() {
 
     private fun openBrowser(uri: Uri) {
         startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
+    }
+
+    private fun onWorkspaceDrawn() {
+        (application as DataCubeApp).scheduleNarrationWarmup()
+        recoverWorkspaceJobs()
     }
 
     private fun recoverWorkspaceJobs() {

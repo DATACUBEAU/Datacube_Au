@@ -29,10 +29,18 @@ class DataCubeApp : Application(), Configuration.Provider {
         get() = Configuration.Builder().build()
 
     private val voiceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var narrationWarmupScheduled = false
 
     override fun onCreate() {
         super.onCreate()
         instance = this
+    }
+
+    /** Preconnect only after an authenticated workspace has drawn, not on worker or login startup. */
+    @androidx.annotation.MainThread
+    internal fun scheduleNarrationWarmup() {
+        if (narrationWarmupScheduled) return
+        narrationWarmupScheduled = true
         voiceScope.launch {
             delay(1200)
             SmoothOfflineNarration.warm(this@DataCubeApp)
