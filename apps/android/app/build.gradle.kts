@@ -45,6 +45,11 @@ val authWebsiteUrl = configuredValue("AUTH_WEBSITE_URL") ?: "https://datacube.fa
 val distributionChannel = providers.gradleProperty("datacubeDistribution").orNull ?: "development"
 val providerContractTests = providers.gradleProperty("datacubeProviderContracts").orNull == "true"
 val unsignedWebsiteReview = providers.gradleProperty("datacubeUnsignedWebsiteReview").orNull == "true"
+val unsignedOppoReview = providers.gradleProperty("datacubeUnsignedOppoReview").orNull == "true"
+if (unsignedOppoReview) {
+    require(distributionChannel == "oppo") { "Unsigned OPPO review requires the OPPO channel." }
+}
+val unsignedDistributionReview = unsignedWebsiteReview || unsignedOppoReview
 if (unsignedWebsiteReview) {
     require(distributionChannel == "website") { "Unsigned website review requires the website channel." }
     require(providers.environmentVariable("ANDROID_PERSONAL_DEBUG_KEYSTORE_PATH").orNull.isNullOrBlank()) {
@@ -55,7 +60,7 @@ val releaseKeystorePath = providers.environmentVariable("ANDROID_RELEASE_KEYSTOR
 val releaseKeyAlias = providers.environmentVariable("ANDROID_RELEASE_KEY_ALIAS").orNull
 val releaseStorePassword = providers.environmentVariable("ANDROID_RELEASE_STORE_PASSWORD").orNull
 val releaseKeyPassword = providers.environmentVariable("ANDROID_RELEASE_KEY_PASSWORD").orNull
-if (distributionChannel in setOf("website", "oppo") && !unsignedWebsiteReview) {
+if (distributionChannel in setOf("website", "oppo") && !unsignedDistributionReview) {
     require(!releaseKeystorePath.isNullOrBlank()) { "Distribution APK requires ANDROID_RELEASE_KEYSTORE_PATH." }
     require(!releaseKeyAlias.isNullOrBlank()) { "Distribution APK requires ANDROID_RELEASE_KEY_ALIAS." }
     require(!releaseStorePassword.isNullOrBlank()) { "Distribution APK requires ANDROID_RELEASE_STORE_PASSWORD." }
@@ -103,7 +108,7 @@ android {
          storeFile = rootProject.file(keystorePath)
      }
  }
- if (distributionChannel in setOf("website", "oppo") && !unsignedWebsiteReview) {
+ if (distributionChannel in setOf("website", "oppo") && !unsignedDistributionReview) {
      signingConfigs.create("distributionRelease") {
          storeFile = rootProject.file(requireNotNull(releaseKeystorePath))
          keyAlias = requireNotNull(releaseKeyAlias)
