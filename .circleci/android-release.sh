@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)/apps/android"
+
+: "${ANDROID_RELEASE_KEYSTORE_PATH:?Signing keystore was not restored}"
+: "${ANDROID_RELEASE_KEY_ALIAS:?Missing release key alias}"
+: "${ANDROID_RELEASE_STORE_PASSWORD:?Missing release store password}"
+: "${ANDROID_RELEASE_KEY_PASSWORD:?Missing release key password}"
+: "${GITHUB_RELEASE_TOKEN:?Set GITHUB_RELEASE_TOKEN in CircleCI}"
+
+source_commit=$(git rev-parse HEAD)
+version=$(git rev-list --count HEAD)
+if [[ "$version" -lt 4 || "$version" -gt 2100000000 ]]; then
+    echo "Invalid Android versionCode: $version" >&2
+    exit 1
+fi
+version_name="1.0.$version"
+expected_sha1="54EE8CE44E566180A52E6628F071D2F426DCF0E1"
+expected_sha256="63093969BB7853080E8B9A203231DBAE87D02103847A1D1E869CA71F7189CBC2"
+sdk_tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+apksigner="$sdk_tools/apksigner"
+aapt="$sdk_tools/aapt"
+
+printf 'sdk.dir=%s\nSUPABASE_URL=https://dhmukdeljiwvvwjdcxgn.supabase.co\nSUPABASE_ANON_KEY=sb_publishable_6N4nuBJIaXzOVYYUXSzomA_R8TB1vc_\nAUTH_WEBSITE_URL=https://datacube.fabianodev.xyz\n' "$ANDROID_HOME" > local.properties
+
+mkdir -p app/build
+staging=$(mktemp -d app/build/release-staging.XXXXXXXX)
+trap 'rm -rf -- "$staging"' EXIT
+
+for edition in website oppo; do
+    report="$staging/$edition"
+    mkdir -p "$report"
+    args=(-PdatacubeArm64Only=true "-PdatacubeDistribution=$edition" "-PdatacubeVersionCode=$version" "-PdatacubeVersionName=$version_name")
+    bash gradlew --no-daemon --max-workers=2 -Dorg.gradle.jvmargs=-Xmx1800m \
+        -Pkotlin.compiler.execution.strategy=in-process "${args[@]}" :app:assembleRelease :app:writeReleaseRuntimeInventory
+
+    apk="app/build/outputs/apk/release/app-release.apk"
+    test -s "$apk"
+    cp "$apk" "$report/DataCube-AU-$edition-arm64.apk"
+    "$apksigner" verify --verbose --print-certs "$apk" > "$report/signature.txt" 2>&1
+    observed_sha256=$(python3 scripts/verify_apk_signer.py \
+        --expected-sha1 "$expected_sha1" --expected-sha256 "$expected_sha256" < "$report/signature.txt")
+    test "$observed_sha256" = "$expected_sha256"
+    "$sdk_tools/zipalign" -c -P 16 4 "$apk"
+
+    "$aapt" dump badging "$apk" > "$report/apk-badging.txt"
+    grep -q "^package: name='au.datacube.app' versionCode='$version' versionName='$version_name' " "$report/apk-badging.txt"
+    if grep -q '^application-debuggable' "$report/apk-badging.txt"; then
+        echo "Refusing to publish a debuggable APK" >&2
+        exit 1
+    fi
+    mapfile -t abis < <(unzip -Z1 "$apk" | awk -F/ '$1 == "lib" && NF >= 3 {print $2}' | sort -u)
+    if [[ "${#abis[@]}" -ne 1 || "${abis[0]}" != "arm64-v8a" ]]; then
+        echo "Expected ARM64-only APK; found: ${abis[*]:-none}" >&2
+        exit 1
+    fi
+    if [[ "$(tr -d ':[:space:]' < ../../public/.well-known/assetlinks.json | grep -o "$expected_sha256" || true)" != "$expected_sha256" ]]; then
+        echo "assetlinks.json does not contain the APK signing certificate" >&2
+        exit 1
+    fi
+    cp "app/build/$edition-review/runtime-modules.txt" "$report/runtime-modules.txt" 2>/dev/null || true
+    (cd "$report" && sha256sum "DataCube-AU-$edition-arm64.apk" > apk-sha256.txt)
+    printf '%s\n' "$source_commit" > "$report/source-commit.txt"
+done
+
+website_apk="$staging/website/DataCube-AU-website-arm64.apk"
+oppo_apk="$staging/oppo/DataCube-AU-oppo-arm64.apk"
+website_sha=$(sha256sum "$website_apk" | cut -d ' ' -f 1)
+website_bytes=$(stat -c%s "$website_apk")
+release_tag="android-test-${source_commit:0:12}"
+website_url="https://github.com/DATACUBEAU/Datacube_Au/releases/download/$release_tag/DataCube-AU-Android-arm64.apk"
+website_release_asset="$staging/DataCube-AU-Android-arm64.apk"
+cp "$website_apk" "$website_release_asset"
+python3 - "$staging/datacube-update.json" "$version" "$version_name" "$website_url" "$website_bytes" "$website_sha" "$source_commit" <<'PY'
+import json, sys
+path, code, name, url, size, digest, sha = sys.argv[1:]
+manifest = {
+    "schema": 1,
+    "versionCode": int(code),
+    "versionName": name,
+    "apkUrl": url,
+    "sizeBytes": int(size),
+    "sha256": digest,
+    "releaseSha": sha,
+    "notes": "Signed ARM64 website build."
+}
+with open(path, "w", encoding="utf-8") as out:
+    json.dump(manifest, out, separators=(",", ":"))
+PY
+
+if ! command -v gh >/dev/null 2>&1; then
+    sudo apt-get update
+    sudo apt-get install -y gh
+fi
+export GH_TOKEN="$GITHUB_RELEASE_TOKEN"
+if gh release view "$release_tag" --repo DATACUBEAU/Datacube_Au >/dev/null 2>&1; then
+    gh release upload "$release_tag" "$website_release_asset" "$oppo_apk" "$staging/datacube-update.json" \
+        --clobber --repo DATACUBEAU/Datacube_Au
+else
+    gh release create "$release_tag" "$website_release_asset" "$oppo_apk" "$staging/datacube-update.json" \
+        --repo DATACUBEAU/Datacube_Au --target "$source_commit" \
+        --title "DataCube AU Android ARM64 ($version_name)" --prerelease \
+        --notes "Signed ARM64 APKs for website and OPPO distribution. Package: au.datacube.app."
+fi
+
+mv "$staging" app/build/distribution-release
+echo "Published $release_tag with both signed APKs and the website updater manifest."
