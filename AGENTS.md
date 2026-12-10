@@ -1,6 +1,6 @@
 # DataCube AU — agent entry point
 
-Before changing code, read [the beta release handoff](docs/DATACUBE_AU_BETA_RELEASE_HANDOFF_2026-12-10.md) in full. It is the current operational handoff and records verified repository state, release intent, open work, known risks, and the required route to a beta APK.
+Before changing code, read [the release handoff](docs/DATACUBE_AU_BETA_RELEASE_HANDOFF_2026-12-10.md) in full. It is the current operational release handoff and records verified repository state, release intent, open work, known risks, and the required route to a beta APK.
 
 ## Working rules
 
@@ -10,7 +10,7 @@ Before changing code, read [the beta release handoff](docs/DATACUBE_AU_BETA_RELE
 4. Android source changes are made and reviewed in GitHub; **CircleCI is the designated Android compile/test/unsigned-APK artifact pipeline**. Do not run redundant local Android builds unless explicitly requested or required to diagnose a reproducible failure that CircleCI cannot inspect.
 5. Do not sign, publish, deploy, change production database state, activate payment, or change advertising delivery as an incidental side effect. These require explicit authorization and their documented gates.
 6. Report exact commit SHAs, PRs, commands, actual test results, and blockers. Never describe a planned or historical check as a current pass.
-7. Keep beta scope focused. Do not introduce feature expansion while qualifying the beta.
+7. Keep release scope focused. Do not hold a normal release for non-critical polish or backlog completion. Fix only genuine release blockers before launch; record non-critical bugs and improvements for routine post-release updates.
 
 ## Current handoff
 
