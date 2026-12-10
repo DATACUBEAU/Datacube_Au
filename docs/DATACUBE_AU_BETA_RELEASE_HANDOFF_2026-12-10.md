@@ -4,7 +4,7 @@
 **Repository:** `DATACUBEAU/Datacube_AU`  
 **Purpose:** Give the next developer/agent one reliable starting point to finish a normal app release without repeating completed work or consuming development/build usage unnecessarily.
 
- > **Release posture at handoff: normal-release qualification, not perfection.** Do not keep expanding scope or delay launch for every backlog item. Assemble one reviewed source commit, qualify it through CircleCI, complete signing/update integrity and essential device/security checks, then ship a normal release. Non-critical defects, polish and performance targets that do not break core use move to the post-release backlog. Never waive data integrity, account security, signing continuity or basic install/update safety.
+> **Release posture at handoff: normal-release qualification, not perfection.** Do not keep expanding scope or delay launch for every backlog item. Assemble one reviewed source commit, qualify it through CircleCI, complete signing/update integrity and essential device/security checks, then ship a normal release. Non-critical defects, polish and performance targets that do not break core use move to the post-release backlog. Never waive data integrity, account security, signing continuity or basic install/update safety.
 
 ## 1. Read this first — current repository state
 
@@ -54,7 +54,7 @@ The candidate's seven recorded GitHub Actions workflows passed at the time of th
 
 ### Unsigned APK review artifacts
 
-Two independently produced unsigned review APKs were reported byte-identical within their respective edition builds and passed the stated package/permission/ARM64 checks. These are **unsigned review artifacts**, not signed beta deliverables:
+Two independently produced unsigned review APKs were reported byte-identical within their respective edition builds and passed the stated package/permission/ARM64 checks. These are **unsigned review artifacts**, not signed release deliverables:
 
 | Edition | Reported SHA-256 |
 |---|---|
@@ -108,7 +108,7 @@ PR #220 moves optional speech-engine warmup from process startup to the existing
 
 These items should be tracked transparently. They are not automatically release blockers. Classify each by user impact; defer non-critical issues to routine post-release updates. Do not describe them as fixed.
 
-## 5. Advertising — explicit product intent and actual implementation status
+## 5. Advertising — launch intent and actual implementation status
 
 **Product intent recorded from the owner on 10 December 2026:** advertising is intended to be live at launch, not merely configured/staged. The owner says production ad configuration is staged and wants actual live serving.
 
@@ -120,7 +120,7 @@ Current intended channel mapping documented in the repository:
 
 PR #205 is an opt-in native-ad rendering test using Google's public demo application/ad-unit IDs and a test-only app identity. It is not production ad-delivery proof. The normal release variants are documented as excluding the ad SDK. No live production ad ID or provider approval has been verified in this handoff.
 
-### What must happen to make beta ads genuinely live
+### What must happen to make launch ads genuinely live
 
 1. Inspect the actual provider dashboards and production app/placement configuration. Verify the publisher account owner, app approval/readiness, exact production app IDs/ad-unit IDs, and whether the production serving switch is enabled.
 2. Verify the actual Android runtime integration for each distribution edition. A compile-time channel enum or staged configuration alone cannot display ads.
@@ -147,7 +147,7 @@ The current approved synthetic reward policy is **five uses per feature** for im
 ### Gate A — source freeze and candidate assembly
 
 1. Fetch current main and all relevant PR heads.
-2. Reconcile #213 with #220 only after deciding whether the warmup change is accepted for beta; do not assume it is safe based on an uncompiled patch.
+2. Reconcile #213 with #220 only after deciding whether the warmup change is accepted for release; do not assume it is safe based on an uncompiled patch.
 3. Review #219 separately and merge only if its backend review/tests are still current and required.
 4. Review #221 separately against the exact CircleCI branch and actual build script. Preserve its base/branch ancestry; do not accidentally merge the review branch into main.
 5. Inspect the final combined diff for duplicated or reverted changes. Record one exact release-candidate SHA.
@@ -169,7 +169,7 @@ The current approved synthetic reward policy is **five uses per feature** for im
 3. Install as an in-place upgrade over an authorized existing install using the same signer. Verify login/session, local documents, model files, offline access, RAG, notes, practice, podcast/voice playback, notifications and cancellation/data integrity.
 4. Verify the exact Android security warning and resolve/appeal it through official channels as appropriate. Do not instruct users to disable Play Protect.
 5. Complete an authorized physical ARM64 smoke test covering cold/warm launch, inference, memory pressure, audio/media, notifications, document indexing and app upgrade.
-6. Keep a beta cohort and rollback path. Clearly label the build beta and document known limitations.
+6. Keep a controlled rollout and rollback path. Label the build accurately for its release channel and document known limitations.
 
 ### Gate D — normal release distribution
 
@@ -187,7 +187,7 @@ Only after Gates A–C pass and the owner authorizes distribution:
 | #220 | Defer narration warmup until workspace draw | Draft; stacked on #213; CI was blocked by Maven Central 429; needs compile and performance evidence |
 | #221 | CircleCI ELF/OSV evidence gates | Draft; based on CircleCI setup branch; review and hosted validation required |
 | #219 | Bound billing webhook request reads | Draft; six checks reported green; review/reconcile separately |
-| #159 / #141 | Account deletion, retention, worker integrity | Unresolved; review scope and decide whether required for beta |
+| #159 / #141 | Account deletion, retention, worker integrity | Unresolved; review scope and decide whether required for release |
 | #205 | Native ad demo rendering | Opt-in demo test only; not proof of production ads |
 | #163 / #165 / #173 | Packaging/model identity/semantic cache fixes | Reconciled into #213 per candidate description; avoid reimplementing |
 
@@ -199,7 +199,7 @@ Before taking action:
 - [ ] Read this file and root `AGENTS.md`.
 - [ ] Fetch current main and PR heads; compare with SHAs above.
 - [ ] Read latest comments on issue #164.
-- [ ] Confirm whether the owner wants beta ads enabled now or only after provider approval/delivery proof; current intent is live beta ads, actual serving remains unverified.
+- [ ] Confirm whether the owner wants launch ads enabled now or only after provider approval/delivery proof; current intent is live beta ads, actual serving remains unverified.
 - [ ] Identify the one next action that advances beta qualification without duplicating work.
 
 Before declaring release-ready:
@@ -209,7 +209,7 @@ Before declaring release-ready:
 - [ ] Original signer used; same-signer upgrade and local data preservation passed.
 - [ ] Physical ARM64 smoke test completed.
 - [ ] Android warning status resolved/understood through official process.
-- [ ] Ads are either genuinely verified live with approval/consent controls, or explicitly declared disabled for the beta; never imply live delivery without evidence.
+- [ ] Ads are either genuinely verified live with approval/consent controls, or explicitly declared disabled at launch; never imply live delivery without evidence.
 - [ ] Reward verification remains secure; no unverified reward credits.
 - [ ] Known limitations, hashes, CI run and rollback path documented.
 - [ ] Owner explicitly authorizes distribution.
