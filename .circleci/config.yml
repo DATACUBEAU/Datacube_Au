@@ -1,0 +1,44 @@
+version: 2.1
+
+jobs:
+  android-release:
+    docker:
+      - image: cimg/android:2026.11.4
+    resource_class: medium
+    working_directory: ~/project
+    steps:
+      - checkout:
+          method: full
+      - run:
+          name: Restore signing key securely
+          command: |
+            set -euo pipefail
+            : "${ANDROID_RELEASE_KEYSTORE_BASE64:?Set ANDROID_RELEASE_KEYSTORE_BASE64 in CircleCI}"
+            : "${ANDROID_RELEASE_KEY_ALIAS:?Set ANDROID_RELEASE_KEY_ALIAS in CircleCI}"
+            : "${ANDROID_RELEASE_STORE_PASSWORD:?Set ANDROID_RELEASE_STORE_PASSWORD in CircleCI}"
+            : "${ANDROID_RELEASE_KEY_PASSWORD:?Set ANDROID_RELEASE_KEY_PASSWORD in CircleCI}"
+            umask 077
+            key_path="$HOME/.android/datacube-au-release.jks"
+            mkdir -p "$HOME/.android"
+            printf '%s' "$ANDROID_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$key_path"
+            test -s "$key_path"
+            chmod 600 "$key_path"
+            echo "export ANDROID_RELEASE_KEYSTORE_PATH=$key_path" >> "$BASH_ENV"
+      - run:
+          name: Build, sign, verify and publish ARM64 APKs
+          command: bash .circleci/android-release.sh
+      - store_artifacts:
+          path: apps/android/app/build/distribution-release
+          destination: signed-release
+      - run:
+          name: Remove signing material
+          when: always
+          command: rm -f "$HOME/.android/datacube-au-release.jks"
+
+workflows:
+  publish-android-apks:
+    jobs:
+      - android-release:
+          filters:
+            branches:
+              only: main
