@@ -52,7 +52,8 @@ fun HomeScreen(
     onNavigateSettings: () -> Unit,
     onSendPromptToDocument: (String, String) -> Unit = { _, _ -> },
     onOpenModels: (() -> Unit)? = null,
-    onOpenQuickReview: ((String) -> Unit)? = null
+    onOpenQuickReview: ((String) -> Unit)? = null,
+    modelSetupRevision: Int = 0
 ) {
     var quickPrompt by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
     val chatPress = androidx.compose.runtime.remember { MutableInteractionSource() }
@@ -148,7 +149,9 @@ fun HomeScreen(
         }
         if (onOpenModels != null) {
             item {
-                val setup = au.datacube.app.ui.models.ModelSetupGuide.readiness(androidx.compose.ui.platform.LocalContext.current)
+                val setup = androidx.compose.runtime.remember(modelSetupRevision) {
+                    au.datacube.app.ui.models.ModelSetupGuide.readiness(androidx.compose.ui.platform.LocalContext.current)
+                }
                 if (setup.needsSetup) {
                     Surface(shape=RoundedCornerShape(18.dp),color=MaterialTheme.colorScheme.surface,
                         border=BorderStroke(1.dp,MaterialTheme.colorScheme.outlineVariant)) {
