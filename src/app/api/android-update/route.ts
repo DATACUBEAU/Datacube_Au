@@ -109,12 +109,23 @@ export async function GET() {
     if (!candidates.length) {
       return NextResponse.json({ error: 'No verified Android update published' }, { status: 404 });
     }
-    // GitHub returns releases newest-first. The release versionCode is
-    // monotonically derived from commit history, so the first complete
-    // candidate is the current channel release. Never silently fall back to
-    // an older APK when the newest release manifest cannot be verified.
-    const latest = await readRelease(candidates[0]);
-    if (!latest) throw new Error('The newest Android release is incomplete');
+    // Validate the newest published candidate first. If it is incomplete or
+    // malformed, fail closed rather than silently offering an older APK.
+    const newest = await readRelease(candidates[0]);
+    if (!newest) throw new Error('The newest Android release is incomplete');
+
+    // GitHub orders releases by publication time, not by the app's versionCode.
+    // Check the remaining eligible releases as well and select the highest
+    // verified app version. Older malformed releases are ignored.
+    let latest = newest;
+    for (let i = 1; i < candidates.length; i += 5) {
+      const results = await Promise.all(
+        candidates.slice(i, i + 5).map((release) => readRelease(release).catch(() => null))
+      );
+      for (const result of results) {
+        if (result && result.versionCode > latest.versionCode) latest = result;
+      }
+    }
     return NextResponse.json(latest, {
       headers: {
         'Cache-Control': 'no-store',
