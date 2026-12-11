@@ -40,18 +40,10 @@ fun ModelVaultScreen(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
-    val installedModels = ModelCatalog.models.filter { installed(it.id) }
-    LaunchedEffect(highlightRestore, archives.size, loading, installedModels.size) {
-        if (highlightRestore) {
-            val target = if (archives.isNotEmpty()) 3 + installedModels.size else 4 + installedModels.size
-            listState.animateScrollToItem(target.coerceAtMost((listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)))
-            delay(8_000)
-            onRestoreHighlightConsumed()
-        }
-    }
     var refresh by remember { mutableIntStateOf(0) }
     var archives by remember { mutableStateOf<List<ModelVaultStore.Archive>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
+    val installedModels = ModelCatalog.models.filter { installed(it.id) }
     val folder = remember(folderRevision) { vault.folder() }
     LaunchedEffect(folderRevision, refresh, installedRevision) {
         loading = folder != null
@@ -61,6 +53,14 @@ fun ModelVaultScreen(
             }.getOrDefault(emptyList())
         }
         loading = false
+    }
+    LaunchedEffect(highlightRestore, archives.size, loading, installedModels.size) {
+        if (highlightRestore && !loading) {
+            val target = if (archives.isNotEmpty()) 3 + installedModels.size else 4 + installedModels.size
+            listState.animateScrollToItem(target.coerceAtMost((listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)))
+            delay(8_000)
+            onRestoreHighlightConsumed()
+        }
     }
     Scaffold(
         topBar = {
