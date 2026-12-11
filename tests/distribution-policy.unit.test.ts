@@ -67,7 +67,7 @@ import { readFileSync } from 'node:fs';
 test('public download uses neutral release wording and preserves installation safety guidance', () => {
   const page = readFileSync('src/app/download/page.tsx', 'utf8');
   assert.match(page, /Download DataCube AU/);
-  assert.match(page, /Version \\{release.versionName\\}/);
+  assert.match(page, /Version \{release.versionName\}/);
   assert.match(page, /ARM64 APK/);
   assert.match(page, /Get the latest DataCube AU Android application/);
   assert.match(page, /Do not bypass Android security warnings/);
