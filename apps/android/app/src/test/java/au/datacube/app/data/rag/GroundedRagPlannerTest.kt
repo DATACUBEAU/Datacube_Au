@@ -102,7 +102,7 @@ class GroundedRagPlannerTest {
         assertEquals(8, deep.evidence.size)
         assertEquals(0, AuEffort.FAST.thinkingBudget("gemma-4-e2b", false))
         assertEquals(1536, AuEffort.MAXIMUM.thinkingBudget("gemma-4-e2b", false))
-        assertEquals(512, AuEffort.MAXIMUM.thinkingBudget("gemma-4-e2b", true))
+        assertEquals(1536, AuEffort.MAXIMUM.thinkingBudget("gemma-4-e2b", true))
     }
 
     @Test fun samePageAndTextFromDifferentDocumentsPreserveProvenance() {
