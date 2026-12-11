@@ -110,7 +110,7 @@ if gh release view "$release_tag" --repo "$repo" >"$release_lookup_output" 2>&1;
 else
     lookup_status=$?
     cat "$release_lookup_output" >&2
-    if grep -Eqi 'HTTP 404|Not Found \(404\)' "$release_lookup_output"; then
+    if grep -Eqi 'HTTP 404|Not Found \(404\)|release not found' "$release_lookup_output"; then
         echo "Release $release_tag does not exist; creating it."
         gh release create "$release_tag" "$website_release_asset" "$oppo_apk" "$staging/datacube-update.json" \
             --repo "$repo" --target "$source_commit" \
