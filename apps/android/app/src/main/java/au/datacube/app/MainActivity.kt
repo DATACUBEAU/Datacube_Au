@@ -664,7 +664,8 @@ private fun AuthenticatedWorkspace(
                         navController.navigate("document/$id?prompt=" + Uri.encode(prompt) + "&tab=0")
                     },
                     onNavigateSettings = { navController.navigate(Screen.Settings.route) },
-                    onOpenModels = { navController.navigate(Screen.Models.route) }
+                    onOpenModels = { navController.navigate(Screen.Models.route) },
+                    modelSetupRevision = modelRevision
                 )
             }
             composable(Screen.Discs.route, arguments = listOf(androidx.navigation.navArgument("thread") { type = androidx.navigation.NavType.StringType; defaultValue = "" })) { entry ->
