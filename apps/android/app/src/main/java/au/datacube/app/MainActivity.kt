@@ -57,7 +57,6 @@ import au.datacube.app.ui.chat.DiscsScreen
 import au.datacube.app.data.LocalDocument
 import au.datacube.app.data.LocalJobStatus
 import au.datacube.app.ui.documents.DocumentPreparationScreen
-import au.datacube.app.ui.documents.QUICK_REVIEW_TAB
 import au.datacube.app.models.ModelBackupManager
 import au.datacube.app.models.ModelBackupPreview
 import au.datacube.app.models.ModelVaultStore
@@ -659,7 +658,6 @@ private fun AuthenticatedWorkspace(
                     onNavigateToGist = { navController.navigate("discs") },
                     onNavigateToChat = { navController.navigate(Screen.Documents.route) },
                     onOpenDocument = { id -> navController.navigate("document/$id") },
-                    onOpenQuickReview = { id -> navController.navigate("document/$id?tab=$QUICK_REVIEW_TAB") },
                     onSendPromptToDocument = { id, prompt ->
                         navController.navigate("document/$id?prompt=" + Uri.encode(prompt) + "&tab=0")
                     },
@@ -808,8 +806,6 @@ private fun AuthenticatedWorkspace(
                         documentId = selectedDocument.id,
                         document = selectedDocument,
                         accountId = requireNotNull(authState.user).id,
-                        quickReviewRequested = requestedTab == QUICK_REVIEW_TAB,
-                        onStartQuickReview = { requestedTab = QUICK_REVIEW_TAB },
                         onOpenModels = { navController.navigate(Screen.Models.route) }
                     )
                 } else if (selectedDocument != null) {
