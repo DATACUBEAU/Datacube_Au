@@ -4,7 +4,7 @@ export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 const OWNER = 'DATACUBEAU';
 const REPOSITORY = 'Datacube_Au';
-const API = `https://api.github.com/repos/${OWNER}/${REPOSITORY}/releases?per_page=100`;
+const API = `https://api.github.com/repos/${OWNER}/${REPOSITORY}/releases?per_page=25`;
 const ASSET_NAME = 'datacube-update.json';
 const MAX_MANIFEST_BYTES = 8192;
 const MAX_CATALOG_BYTES = 1024 * 1024;
