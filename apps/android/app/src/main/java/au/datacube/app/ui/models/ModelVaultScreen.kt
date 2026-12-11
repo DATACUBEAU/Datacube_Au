@@ -71,7 +71,7 @@ fun ModelVaultScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Model backups", fontWeight = FontWeight.Bold) },
+                title = { Text("Smart Refresh Store", fontWeight = FontWeight.Bold) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Outlined.ArrowBack, "Back") } }
             )
         },
@@ -91,7 +91,7 @@ fun ModelVaultScreen(
                 ) {
                     Column(Modifier.fillMaxWidth().padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("My model folder", fontWeight = FontWeight.SemiBold)
+                        Text("Backup location", fontWeight = FontWeight.SemiBold)
                         Text(
                             if (folder == null) "Choose Documents, an SD card or a supported cloud folder."
                             else "Folder connected. Archives here can survive uninstall.",
@@ -128,7 +128,7 @@ fun ModelVaultScreen(
             }
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Smart Recovery", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    Text("Restore or update models", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                     TextButton(onClick = { refresh += 1 }, enabled = folder != null) { Text("Refresh") }
                 }
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
