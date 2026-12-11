@@ -356,6 +356,7 @@ private fun AuthenticatedWorkspace(
     var modelRevision by remember { mutableIntStateOf(0) }
     var modelImportTarget by remember { mutableStateOf<ModelSpec?>(null) }
     var vaultRevision by remember { mutableIntStateOf(0) }
+    var restoreFocus by remember { mutableStateOf(false) }
     var selectedRestoreUri by remember { mutableStateOf<Uri?>(null) }
     var selectedRestorePreview by remember { mutableStateOf<ModelBackupPreview?>(null) }
     var restoringModels by remember { mutableStateOf(false) }
@@ -871,7 +872,10 @@ private fun AuthenticatedWorkspace(
                     themePreference = themePreference,
                     onThemeChange = onThemeChange,
                     onOpenModels = { navController.navigate(Screen.Models.route) },
-                    onOpenVault = { navController.navigate(Screen.ModelVault.route) },
+                    onOpenVault = {
+                        restoreFocus = true
+                        navController.navigate(Screen.ModelVault.route)
+                    },
                     onShowSetupGuide = { tutorialOffer=true },
                     onOpenCommunity = { manualCommunity=true },
                     onOpenSubscription = {
@@ -897,7 +901,9 @@ private fun AuthenticatedWorkspace(
                     onOpenArchive = {
                         modelRestoreLauncher.launch(arrayOf(ModelBackupManager.BACKUP_MIME_TYPE, "application/octet-stream", "application/x-zip-compressed"))
                     },
-                    onBack = { navController.popBackStack() }
+                    onBack = { navController.popBackStack() },
+                    highlightRestore = restoreFocus,
+                    onRestoreHighlightConsumed = { restoreFocus = false }
                 )
             }
             composable(Screen.Models.route) {
