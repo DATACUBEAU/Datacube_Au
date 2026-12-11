@@ -1,5 +1,7 @@
 package au.datacube.app.data.rag
 
+import android.content.Context
+
 /** Bounded native thinking budgets for Gemma 4; other models use context and output policy. */
 enum class AuEffort(
     val label: String, val description: String, val sourceLimit: Int,
