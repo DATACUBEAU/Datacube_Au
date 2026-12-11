@@ -69,6 +69,69 @@ fun ModelsScreen(
         activeRevision++
         onModelsChanged()
     }
+    var showRecommendedDownloads by remember { mutableStateOf(false) }
+    var recommendedWifiOnly by remember { mutableStateOf(true) }
+    var batchMessage by remember { mutableStateOf<String?>(null) }
+    val downloadManager = remember(context) { VerifiedModelDownloadManager(context) }
+    val pendingRecommended = listOfNotNull(plan.search, plan.chat, plan.voice)
+        .distinct()
+        .filter { id -> id !in installedIds && VerifiedModelDownloads.find(id)?.directDownload == true }
+    val pendingBytes = pendingRecommended.sumOf { id ->
+        VerifiedModelDownloads.find(id)?.maximumBytes ?: 0L
+    }
+    val requiredBytes = pendingBytes + 1_073_741_824L
+    if (showRecommendedDownloads) {
+        val canQueue = pendingRecommended.isNotEmpty() &&
+            requiredBytes <= device.freeStorageGb.toLong().coerceAtLeast(0L) * 1_073_741_824L
+        AlertDialog(
+            onDismissRequest = { showRecommendedDownloads = false },
+            title = { Text("Recommended models for this phone") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${device.ramGb} GB RAM · ${device.freeStorageGb} GB free · Android $runtimeSdk · ${device.architecture}")
+                    if (pendingRecommended.isEmpty()) {
+                        Text("There are no additional verified direct-download recommendations. Suitable models may already be installed or require authorized publisher import.")
+                    } else {
+                        pendingRecommended.forEach { id ->
+                            val artifact = VerifiedModelDownloads.find(id)
+                            val spec = ModelCatalog.find(id)
+                            Text("• ${spec.name} — ${artifact?.displaySize ?: "size unavailable"}")
+                        }
+                        Text("Combined model download: ${pendingBytes / 1_000_000_000.0} GB. Keep at least 1 GB free for app and document data.",
+                            style = MaterialTheme.typography.bodySmall)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = recommendedWifiOnly, onCheckedChange = { recommendedWifiOnly = it })
+                            Text("Wi-Fi only")
+                        }
+                        if (!canQueue) Text("Not enough free storage for this recommended batch. Free up space and scan again.",
+                            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    batchMessage?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
+                }
+            },
+            confirmButton = {
+                Button(enabled = canQueue && batchMessage == null, onClick = {
+                    val queued = mutableListOf<String>()
+                    val failures = mutableListOf<String>()
+                    pendingRecommended.forEach { id ->
+                        runCatching { downloadManager.start(id, recommendedWifiOnly) }
+                            .onSuccess { queued += ModelCatalog.find(id).name }
+                            .onFailure { failures += "${ModelCatalog.find(id).name}: ${it.message ?: "could not queue"}" }
+                    }
+                    batchMessage = buildString {
+                        if (queued.isNotEmpty()) append("Queued: ").append(queued.joinToString(", ")).append(". ")
+                        if (failures.isNotEmpty()) append("Could not queue: ").append(failures.joinToString("; "))
+                    }.ifBlank { "No downloads were queued." }
+                    onModelsChanged()
+                }) { Text("Confirm and download") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRecommendedDownloads = false }) {
+                    Text(if (batchMessage == null) "Cancel" else "Close")
+                }
+            }
+        )
+    }
     Scaffold(modifier = modifier, topBar = {
         TopAppBar(title = { Text("On-device models", fontWeight = FontWeight.Bold) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Outlined.ArrowBack, "Back") } })
@@ -97,7 +160,7 @@ fun ModelsScreen(
                             Text("$availableCount of $recommendedCount suggested models installed",
                                 style=MaterialTheme.typography.labelSmall)
                         }
-                        Button(onClick=refreshRecommendations,modifier=Modifier.fillMaxWidth().auTourTarget(TourTarget.RECOMMEND)){
+                        Button(onClick={ refreshRecommendations(); showRecommendedDownloads=true; batchMessage=null },modifier=Modifier.fillMaxWidth().auTourTarget(TourTarget.RECOMMEND)){
                             Text(ModelSetupGuide.FIND_MODELS)
                         }
                         Text("Suggestions reserve space for model files and documents. Backups are optional and need extra storage.",
@@ -125,7 +188,7 @@ fun ModelsScreen(
                     val spec=ModelCatalog.find(id)
                     ModelCard(spec,{installed(id)},onGet,onImport,
                         canDownload=hasFolder,onChooseFolder=onChooseFolder,
-                        onAvailabilityChanged=refreshRecommendations)
+                        onAvailabilityChanged=refreshRecommendations, showImportAction=false, onOpenVault=onOpenVault)
                 } else Text(if(runtimeSdk<28)
                     "This Android version uses keyword search." else "No search model fits the current device budget. Keyword search still works.",
                     style=MaterialTheme.typography.bodySmall)
@@ -140,7 +203,7 @@ fun ModelsScreen(
                         canDownload=hasFolder,onChooseFolder=onChooseFolder,
                         isActive=activeChat==id, device=device,
                         onUse={ ActiveLocalChatModel(context).setSelected(id);activeRevision++ },
-                        onAvailabilityChanged=refreshRecommendations)
+                        onAvailabilityChanged=refreshRecommendations, showImportAction=false, onOpenVault=onOpenVault)
                 } else Text("No compatible chat model fits the current device budget. Free up storage or review other models.",
                     style=MaterialTheme.typography.bodySmall)
             }
@@ -151,7 +214,7 @@ fun ModelsScreen(
                     val spec=ModelCatalog.find(id)
                     ModelCard(spec,{installed(id)},onGet,onImport,
                         canDownload=hasFolder,onChooseFolder=onChooseFolder,
-                        onAvailabilityChanged=refreshRecommendations)
+                        onAvailabilityChanged=refreshRecommendations, showImportAction=false, onOpenVault=onOpenVault)
                 } else Text("Natural offline voices are not recommended for the current device budget.",
                     style=MaterialTheme.typography.bodySmall)
             }
@@ -210,7 +273,9 @@ private fun ModelCard(
     isActive: Boolean = false,
     onUse: () -> Unit = {},
     onAvailabilityChanged: () -> Unit = {},
-    device: DeviceCapability? = null
+    device: DeviceCapability? = null,
+    showImportAction: Boolean = true,
+    onOpenVault: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -550,8 +615,13 @@ private fun ModelCard(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { onGet(model) }, modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Publisher") }
-                    OutlinedButton(onClick = { onImport(model) }, enabled = model.role != ModelRole.GENERATION || verified != null, modifier = Modifier.weight(1f).testTag("import-" + model.id),
-                        contentPadding = PaddingValues(horizontal = 8.dp)) { Text(if (verified?.directDownload == false) "Import authorized file" else "Import files") }
+                    if (showImportAction) {
+                        OutlinedButton(onClick = { onImport(model) }, enabled = model.role != ModelRole.GENERATION || verified != null, modifier = Modifier.weight(1f).testTag("import-" + model.id),
+                            contentPadding = PaddingValues(horizontal = 8.dp)) { Text(if (verified?.directDownload == false) "Import authorized file" else "Import files") }
+                    } else {
+                        OutlinedButton(onClick = onOpenVault, modifier = Modifier.weight(1f).testTag("restore-" + model.id),
+                            contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Restore model") }
+                    }
                 }
             }
         }
