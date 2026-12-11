@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server';
 
-export const revalidate = 300;
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 const OWNER = 'DATACUBEAU';
 const REPOSITORY = 'Datacube_Au';
-const API = `https://api.github.com/repos/${OWNER}/${REPOSITORY}/releases?per_page=25`;
+const API = `https://api.github.com/repos/${OWNER}/${REPOSITORY}/releases?per_page=100`;
 const ASSET_NAME = 'datacube-update.json';
 const MAX_MANIFEST_BYTES = 8192;
 const MAX_CATALOG_BYTES = 1024 * 1024;
@@ -56,7 +57,7 @@ async function readRelease(release: GithubRelease) {
       throw new Error('Unexpected release manifest destination');
     }
     const manifestReply = await fetch(manifestLink, {
-      next: { revalidate: 300 }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      cache: 'no-store', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
     const data = await readBoundedJson(manifestReply, MAX_MANIFEST_BYTES) as Record<string, unknown>;
     const expectedUrl = `https://github.com/${OWNER}/${REPOSITORY}/releases/download/${release.tag_name}/DataCube-AU-Android-arm64.apk`;
@@ -93,7 +94,7 @@ export async function GET() {
     const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
     const reply = await fetch(API, {
       headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'DataCube-AU-Update-Manifest' },
-      next: { revalidate: 300 }, signal,
+      cache: 'no-store', signal,
     });
     if (!reply.ok) throw new Error('Release catalog unavailable');
     const catalog = await readBoundedJson(reply, MAX_CATALOG_BYTES);
@@ -120,7 +121,7 @@ export async function GET() {
     if (!latest) throw new Error('No complete verified release');
     return NextResponse.json(latest, {
       headers: {
-        'Cache-Control': 'public, max-age=0, s-maxage=300, stale-while-revalidate=600',
+        'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff',
       },
     });
