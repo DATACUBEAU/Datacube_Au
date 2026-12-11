@@ -53,7 +53,7 @@ class ModelRecommendationsTest {
         val plan = ModelRecommendations.setupPlan(8, 12, 35, true)
         val installed = setOf(requireNotNull(plan.chat))
         val pending = ModelRecommendations.pendingDownloads(plan, installed)
-        assertFalse(plan.chat in pending)
+        assertFalse(requireNotNull(plan.chat) in pending)
         assertTrue(pending.size <= 3)
         assertEquals(listOfNotNull(plan.search, plan.voice), pending)
     }
