@@ -73,9 +73,7 @@ fun ModelsScreen(
     var recommendedWifiOnly by remember { mutableStateOf(true) }
     var batchMessage by remember { mutableStateOf<String?>(null) }
     val downloadManager = remember(context) { VerifiedModelDownloadManager(context) }
-    val pendingRecommended = listOfNotNull(plan.search, plan.chat, plan.voice)
-        .distinct()
-        .filter { id -> id !in installedIds && VerifiedModelDownloads.find(id)?.directDownload == true }
+    val pendingRecommended = ModelRecommendations.pendingDownloads(plan, installedIds)
     val pendingBytes = pendingRecommended.sumOf { id ->
         VerifiedModelDownloads.find(id)?.maximumBytes ?: 0L
     }
