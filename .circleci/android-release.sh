@@ -93,14 +93,34 @@ if ! command -v gh >/dev/null 2>&1; then
     sudo apt-get install -y gh
 fi
 export GH_TOKEN="$GITHUB_RELEASE_TOKEN"
-if gh release view "$release_tag" --repo DATACUBEAU/Datacube_Au >/dev/null 2>&1; then
+repo="DATACUBEAU/Datacube_Au"
+
+# Fail early with the real GitHub API error instead of treating every lookup
+# failure (including 403/401) as "release does not exist".
+if ! gh auth status --hostname github.com; then
+    echo "GitHub CLI authentication failed. Check CircleCI variable GITHUB_RELEASE_TOKEN." >&2
+    exit 1
+fi
+
+release_lookup_output="$staging/release-lookup.txt"
+if gh release view "$release_tag" --repo "$repo" >"$release_lookup_output" 2>&1; then
+    echo "Release $release_tag already exists; uploading/updating assets."
     gh release upload "$release_tag" "$website_release_asset" "$oppo_apk" "$staging/datacube-update.json" \
-        --clobber --repo DATACUBEAU/Datacube_Au
+        --clobber --repo "$repo"
 else
-    gh release create "$release_tag" "$website_release_asset" "$oppo_apk" "$staging/datacube-update.json" \
-        --repo DATACUBEAU/Datacube_Au --target "$source_commit" \
-        --title "DataCube AU Android ARM64 ($version_name)" --prerelease \
-        --notes "Signed ARM64 APKs for website and OPPO distribution. Package: au.datacube.app."
+    lookup_status=$?
+    cat "$release_lookup_output" >&2
+    if grep -Eqi 'HTTP 404|Not Found \(404\)' "$release_lookup_output"; then
+        echo "Release $release_tag does not exist; creating it."
+        gh release create "$release_tag" "$website_release_asset" "$oppo_apk" "$staging/datacube-update.json" \
+            --repo "$repo" --target "$source_commit" \
+            --title "DataCube AU Android ARM64 ($version_name)" --prerelease \
+            --notes "Signed ARM64 APKs for website and OPPO distribution. Package: au.datacube.app."
+    else
+        echo "Unable to inspect release $release_tag (gh exit $lookup_status)." >&2
+        echo "This is not treated as a missing release. Verify GITHUB_RELEASE_TOKEN has repository Contents: read and write permission for $repo." >&2
+        exit "$lookup_status"
+    fi
 fi
 
 mv "$staging" app/build/distribution-release
