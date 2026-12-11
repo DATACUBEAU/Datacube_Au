@@ -149,7 +149,7 @@ fun ModelsScreen(
                     color = MaterialTheme.colorScheme.primaryContainer
                 ) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Set up AU",fontWeight=FontWeight.SemiBold)
+                        Text("Smart Finder · model setup",fontWeight=FontWeight.SemiBold)
                         Text("${device.ramGb} GB RAM · ${device.freeStorageGb} GB free", style = MaterialTheme.typography.bodySmall)
                         if (device.availableRamMiB >= 0) Text("${device.availableRamMiB} MiB available · ${device.cpuCores} CPU cores", style = MaterialTheme.typography.bodySmall)
                         Text(if (device.vulkanAdvertised) "GPU: Vulkan advertised · AU currently uses CPU" else "GPU acceleration: not verified · AU currently uses CPU", style = MaterialTheme.typography.bodySmall)
@@ -183,7 +183,7 @@ fun ModelsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             item(key = "recommended-search") {
-                Text("1 · Document search", style=MaterialTheme.typography.titleMedium)
+                Text("1 · EmbeddingGemma · required for semantic document search", style=MaterialTheme.typography.titleMedium)
                 val id=plan.search
                 if(id!=null) {
                     val spec=ModelCatalog.find(id)
@@ -196,7 +196,7 @@ fun ModelsScreen(
                 if(id==null) TextButton(onClick={advanced=true}) { Text("Browse other models") }
             }
             item {
-                Text("2 · Chat & reasoning",style=MaterialTheme.typography.titleMedium)
+                Text("2 · Chat LLM · required for AU Chat",style=MaterialTheme.typography.titleMedium)
                 val id=plan.chat
                 if(id!=null) {
                     val spec=ModelCatalog.find(id)
@@ -223,7 +223,7 @@ fun ModelsScreen(
                 OutlinedButton(onClick = onOpenVault, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Outlined.Inventory2, null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Restore existing models")
+                    Text("Open Smart Refresh Store")
                 }
                 TextButton(onClick = { advanced = !advanced }, modifier = Modifier.fillMaxWidth()) {
                     Text(if (advanced) "Hide other models" else "Other models")
