@@ -82,7 +82,7 @@ export default function AndroidDownloadPage() {
           </div>
           <div className="rounded-2xl border border-border/70 bg-background/70 p-3">
             <ShieldCheck className="mb-2 h-5 w-5 text-primary" />
-            <p className="text-xs font-semibold">Verified download</p>
+            <p className="text-xs font-semibold">ARM64 APK</p>
             <p className="mt-1 text-xs text-muted-foreground">ARM64 Android devices</p>
           </div>
         </div>
