@@ -910,7 +910,10 @@ private fun AuthenticatedWorkspace(
                 ModelsScreen(
                     installed = { id -> modelStore.installed(id) },
                     onModelsChanged = { modelRevision++ },
-                    onOpenVault = { navController.navigate(Screen.ModelVault.route) },
+                    onOpenVault = {
+                        restoreFocus = true
+                        navController.navigate(Screen.ModelVault.route)
+                    },
                     onChooseFolder = { modelVaultFolderPicker.launch(null) },
                     folderRevision = vaultRevision,
                     onGet = { model ->
