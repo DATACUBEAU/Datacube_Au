@@ -45,8 +45,6 @@ fun DocumentPreparationScreen(
     documentId: String? = null,
     document: LocalDocument? = null,
     accountId: String? = null,
-    quickReviewRequested: Boolean = false,
-    onStartQuickReview: (() -> Unit)? = null,
     onOpenModels: () -> Unit = {}
 ) {
     val fraction = (extractionProgress ?: 0.0).toFloat().coerceIn(0f, 1f)
@@ -81,9 +79,8 @@ fun DocumentPreparationScreen(
             Text("Preparing document", style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold)
         }
-        if (quickReviewRequested && document != null) {
-            QuickReviewPanel(document, accountId, earlyText, loading = true, onOpenModels = onOpenModels)
-        } else if (!earlyText.isNullOrBlank()) {
+        if (!earlyText.isNullOrBlank()) {
+            EarlyDocumentExcerpts(earlyText.orEmpty()) else if (!earlyText.isNullOrBlank()) {
             onStartQuickReview?.let { start ->
                 Button(onClick = start, modifier = Modifier.fillMaxWidth()) { Text("Start a 5-minute review") }
             }
