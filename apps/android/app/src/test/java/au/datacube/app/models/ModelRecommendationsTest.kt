@@ -49,4 +49,19 @@ class ModelRecommendationsTest {
         assertEquals("gemma-4-e2b",plan.chat)
         assertEquals("embeddinggemma-2-270m",plan.search)
     }
+    @Test fun pendingDownloadsExcludeInstalledModelsAndNeverExceedThree() {
+        val plan = ModelRecommendations.setupPlan(8, 12, 35, true)
+        val installed = setOf(requireNotNull(plan.chat))
+        val pending = ModelRecommendations.pendingDownloads(plan, installed)
+        assertFalse(plan.chat in pending)
+        assertTrue(pending.size <= 3)
+        assertEquals(listOfNotNull(plan.search, plan.voice), pending)
+    }
+
+    @Test fun pendingDownloadsAreEmptyWhenAllRecommendedModelsAreInstalled() {
+        val plan = ModelRecommendations.setupPlan(8, 12, 35, true)
+        val installed = setOfNotNull(plan.chat, plan.search, plan.voice)
+        assertTrue(ModelRecommendations.pendingDownloads(plan, installed).isEmpty())
+    }
+
 }
