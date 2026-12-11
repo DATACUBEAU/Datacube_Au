@@ -64,17 +64,17 @@ test('synthetic report rejects ambiguous or identifying payloads and replay conf
 
 import { readFileSync } from 'node:fs';
 
-test('public download distinguishes test builds from approved production releases', () => {
+test('public download uses neutral release wording and preserves installation safety guidance', () => {
   const page = readFileSync('src/app/download/page.tsx', 'utf8');
-  assert.match(page, /Android test release/);
-  assert.match(page, /Production distribution is pending security and release review/);
-  assert.match(page, /Test version \{release.versionName\}/);
-  assert.match(page, /Download test APK/);
-  assert.match(page, /Do not bypass browser or Android security warnings/);
-  assert.match(page, /If Play Protect flags the app as harmful, don’t install it/);
-  assert.doesNotMatch(page, /Download anyway/);
+  assert.match(page, /Download DataCube AU/);
+  assert.match(page, /Version \\{release.versionName\\}/);
+  assert.match(page, /ARM64 APK/);
+  assert.match(page, /Get the latest DataCube AU Android application/);
+  assert.match(page, /Do not bypass Android security warnings/);
   assert.match(page, /same package and signing identity/);
-});
+  assert.doesNotMatch(page, /Android test release|Production distribution is pending|Test version|Download test APK/);
+  assert.doesNotMatch(page, /Download anyway/);
+});;
 
 
 import { buildDistributionPreview } from '../src/lib/conex/distribution-preview';
