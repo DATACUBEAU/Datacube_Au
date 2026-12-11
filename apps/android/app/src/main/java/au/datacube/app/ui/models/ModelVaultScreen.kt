@@ -10,6 +10,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -19,6 +20,7 @@ import androidx.work.WorkInfo
 import au.datacube.app.models.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 /** User-owned portable archives, readable again after the user selects the folder. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -57,7 +59,8 @@ fun ModelVaultScreen(
     LaunchedEffect(highlightRestore, archives.size, loading, installedModels.size) {
         if (highlightRestore && !loading) {
             val target = if (archives.isNotEmpty()) 3 + installedModels.size else 4 + installedModels.size
-            listState.animateScrollToItem(target.coerceAtMost((listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)))
+            snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > target }
+            listState.animateScrollToItem(target)
             delay(8_000)
             onRestoreHighlightConsumed()
         }
