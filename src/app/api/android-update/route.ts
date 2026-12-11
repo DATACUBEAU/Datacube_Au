@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 
-export const revalidate = 300;
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 const OWNER = 'DATACUBEAU';
 const REPOSITORY = 'Datacube_Au';
 const API = `https://api.github.com/repos/${OWNER}/${REPOSITORY}/releases?per_page=25`;
@@ -56,7 +57,7 @@ async function readRelease(release: GithubRelease) {
       throw new Error('Unexpected release manifest destination');
     }
     const manifestReply = await fetch(manifestLink, {
-      next: { revalidate: 300 }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      cache: 'no-store', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
     const data = await readBoundedJson(manifestReply, MAX_MANIFEST_BYTES) as Record<string, unknown>;
     const expectedUrl = `https://github.com/${OWNER}/${REPOSITORY}/releases/download/${release.tag_name}/DataCube-AU-Android-arm64.apk`;
@@ -93,7 +94,7 @@ export async function GET() {
     const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
     const reply = await fetch(API, {
       headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'DataCube-AU-Update-Manifest' },
-      next: { revalidate: 300 }, signal,
+      cache: 'no-store', signal,
     });
     if (!reply.ok) throw new Error('Release catalog unavailable');
     const catalog = await readBoundedJson(reply, MAX_CATALOG_BYTES);
@@ -108,19 +109,26 @@ export async function GET() {
     if (!candidates.length) {
       return NextResponse.json({ error: 'No verified Android update published' }, { status: 404 });
     }
-    let latest: Awaited<ReturnType<typeof readRelease>> = null;
-    for (let i = 0; i < candidates.length; i += 5) {
-      const results = await Promise.all(candidates.slice(i, i + 5).map((release) =>
-        readRelease(release).catch(() => null)
-      ));
+    // Validate the newest published candidate first. If it is incomplete or
+    // malformed, fail closed rather than silently offering an older APK.
+    const newest = await readRelease(candidates[0]);
+    if (!newest) throw new Error('The newest Android release is incomplete');
+
+    // GitHub orders releases by publication time, not by the app's versionCode.
+    // Check the remaining eligible releases as well and select the highest
+    // verified app version. Older malformed releases are ignored.
+    let latest = newest;
+    for (let i = 1; i < candidates.length; i += 5) {
+      const results = await Promise.all(
+        candidates.slice(i, i + 5).map((release) => readRelease(release).catch(() => null))
+      );
       for (const result of results) {
-        if (result && (!latest || result.versionCode > latest.versionCode)) latest = result;
+        if (result && result.versionCode > latest.versionCode) latest = result;
       }
     }
-    if (!latest) throw new Error('No complete verified release');
     return NextResponse.json(latest, {
       headers: {
-        'Cache-Control': 'public, max-age=0, s-maxage=300, stale-while-revalidate=600',
+        'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff',
       },
     });

@@ -70,9 +70,9 @@ export default function AndroidDownloadPage() {
             unoptimized priority className="dcau-auth-mark__image" />
         </div>
         <p className="mb-2 text-xs font-semibold uppercase tracking-[0.22em] text-primary">DataCube AU</p>
-        <h1 className="font-headline text-3xl font-bold tracking-tight">Android test release</h1>
+        <h1 className="font-headline text-3xl font-bold tracking-tight">Download DataCube AU</h1>
         <p className="mt-3 text-sm leading-6 text-muted-foreground">
-          The currently published APK is a test build. Production distribution is pending security and release review.
+          Get the latest DataCube AU Android application.
         </p>
         <div className="mt-6 grid grid-cols-2 gap-3 text-left">
           <div className="rounded-2xl border border-border/70 bg-background/70 p-3">
@@ -82,8 +82,8 @@ export default function AndroidDownloadPage() {
           </div>
           <div className="rounded-2xl border border-border/70 bg-background/70 p-3">
             <ShieldCheck className="mb-2 h-5 w-5 text-primary" />
-            <p className="text-xs font-semibold">Test build</p>
-            <p className="mt-1 text-xs text-muted-foreground">Not a production release</p>
+            <p className="text-xs font-semibold">ARM64 APK</p>
+            <p className="mt-1 text-xs text-muted-foreground">ARM64 Android devices</p>
           </div>
         </div>
         <div className="mt-6 rounded-2xl border border-border/70 bg-background/60 p-4 text-left" aria-live="polite">
@@ -93,7 +93,7 @@ export default function AndroidDownloadPage() {
             <>
               <div className="flex items-center gap-2 text-sm font-semibold">
                 <CheckCircle2 className="h-4 w-4 text-primary" />
-                Test version {release.versionName}
+                Version {release.versionName}
               </div>
               <p className="mt-2 text-xs text-muted-foreground">
                 {(release.sizeBytes / (1024 * 1024)).toFixed(1)} MiB · App only (AU models downloaded separately)
@@ -107,7 +107,7 @@ export default function AndroidDownloadPage() {
           <a href={release.apkUrl}
             className="mt-5 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground hover:opacity-90">
             <Download className="h-4 w-4" />
-            Download test APK
+            Download DataCube AU
           </a>
         ) : (
           <button type="button" disabled={loading} onClick={() => void loadRelease()}
@@ -122,8 +122,7 @@ export default function AndroidDownloadPage() {
             Before you install
           </div>
           <p className="mt-3 text-xs leading-5 text-muted-foreground">
-            Use only an approved test build on authorized test hardware. Do not bypass browser or Android security warnings.
-            If Play Protect flags the app as harmful, don’t install it.
+            Install only an application obtained from an official DataCube AU distribution channel. Do not bypass Android security warnings.
           </p>
           <p className="mt-3 border-t border-primary/15 pt-3 text-xs leading-5 text-muted-foreground">
             <strong className="text-foreground">Already using AU?</strong> A compatible, approved update must retain the same package and signing identity. Keep your existing app data; do not uninstall to work around an update failure.
