@@ -149,8 +149,9 @@ fun HomeScreen(
         }
         if (onOpenModels != null) {
             item {
-                val setup = androidx.compose.runtime.remember(modelSetupRevision) {
-                    au.datacube.app.ui.models.ModelSetupGuide.readiness(androidx.compose.ui.platform.LocalContext.current)
+                val setupContext = androidx.compose.ui.platform.LocalContext.current
+                val setup = androidx.compose.runtime.remember(modelSetupRevision, setupContext) {
+                    au.datacube.app.ui.models.ModelSetupGuide.readiness(setupContext)
                 }
                 if (setup.needsSetup) {
                     Surface(shape=RoundedCornerShape(18.dp),color=MaterialTheme.colorScheme.surface,
