@@ -59,7 +59,9 @@ fun ModelVaultScreen(
     }
     LaunchedEffect(highlightRestore, archives.size, loading, installedModels.size) {
         if (highlightRestore && !loading) {
-            val target = if (archives.isNotEmpty()) 3 + installedModels.size else 4 + installedModels.size
+            val emptyInstalledPlaceholder = if (installedModels.isEmpty()) 1 else 0
+            val target = if (archives.isNotEmpty()) 3 + installedModels.size + emptyInstalledPlaceholder
+                else 4 + installedModels.size + emptyInstalledPlaceholder
             snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > target }
             listState.animateScrollToItem(target)
             delay(8_000)
