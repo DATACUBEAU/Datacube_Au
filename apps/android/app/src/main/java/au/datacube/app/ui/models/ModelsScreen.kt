@@ -101,6 +101,9 @@ fun ModelsScreen(
                             Checkbox(checked = recommendedWifiOnly, onCheckedChange = { recommendedWifiOnly = it })
                             Text("Wi-Fi only")
                         }
+                        Text(if (recommendedWifiOnly) "Downloads wait for Wi-Fi or another unmetered connection."
+                            else "Mobile data is allowed. Your network provider may charge for data.",
+                            style = MaterialTheme.typography.bodySmall)
                         if (!canQueue) Text("Not enough free storage for this recommended batch. Free up space and scan again.",
                             color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     }
