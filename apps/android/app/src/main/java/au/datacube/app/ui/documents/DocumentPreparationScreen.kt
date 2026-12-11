@@ -80,10 +80,6 @@ fun DocumentPreparationScreen(
                 fontWeight = FontWeight.Bold)
         }
         if (!earlyText.isNullOrBlank()) {
-            EarlyDocumentExcerpts(earlyText.orEmpty()) else if (!earlyText.isNullOrBlank()) {
-            onStartQuickReview?.let { start ->
-                Button(onClick = start, modifier = Modifier.fillMaxWidth()) { Text("Start a 5-minute review") }
-            }
             EarlyDocumentExcerpts(earlyText.orEmpty())
         }
         Spacer(Modifier.height(8.dp))
