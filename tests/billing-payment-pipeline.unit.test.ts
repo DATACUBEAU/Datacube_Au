@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readBoundedWebhookBody } from '../src/lib/server/webhook-body.js';
 import { readFileSync } from 'node:fs';
 import { AU_LAUNCH_POLICY, newCheckoutAvailability } from '../src/lib/billing/local-launch-policy.js';
 import {
@@ -102,6 +103,43 @@ function withEnv(
 }
 
 async function main() {
+  await run('bounded webhook reader preserves Fetch text decoding at the exact byte limit', async () => {
+    const bytes = new TextEncoder().encode('\uFEFF{"label":"€"}');
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
+        controller.close();
+      },
+    });
+    const request = new Request('https://example.invalid', { method: 'POST', body: stream, duplex: 'half' } as RequestInit);
+    assert.equal(await readBoundedWebhookBody(request, bytes.length), '{"label":"€"}');
+    assert.equal(await readBoundedWebhookBody(new Request('https://example.invalid'), 1), '');
+    const malformed = new Request('https://example.invalid', { method: 'POST', body: Uint8Array.of(255) });
+    assert.equal(await readBoundedWebhookBody(malformed, 1), null);
+  });
+
+  await run('webhook reader cancels oversized bodies independently of the length header', async () => {
+    for (const length of [null, '1', '5']) {
+      let cancelled = false;
+      let chunksRead = 0;
+      const stream = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          chunksRead++;
+          controller.enqueue(Uint8Array.of(1, 2, 3));
+          if (chunksRead === 3) controller.close();
+        },
+        cancel() { cancelled = true; },
+      }, { highWaterMark: 0 });
+      const headers = new Headers();
+      if (length !== null) headers.set('content-length', length);
+      const request = new Request('https://example.invalid', { method: 'POST', body: stream, duplex: 'half', headers } as RequestInit);
+      assert.equal(await readBoundedWebhookBody(request, 4), null);
+      assert.equal(chunksRead, length === '5' ? 0 : 2);
+      assert.equal(cancelled, true);
+      assert.equal(stream.locked, false);
+    }
+  });
+
   await run('billing rate guard separates scopes and bounds active buckets', () => {
     const originalNow = Date.now;
     const start = 1_000_000_000;
