@@ -103,8 +103,15 @@ class SemanticIndexWorker(context: Context, params: WorkerParameters) : Coroutin
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (pressure: DeviceComputePressure) {
-            // Previously committed staging batches remain intact for the next run.
-            Result.retry()
+            // Preserve committed staging batches, but do not leave the document in
+            // an endless WorkManager retry loop on devices under sustained pressure.
+            if (runAttemptCount < MAX_RESOURCE_RETRIES) {
+                Result.retry()
+            } else {
+                if (db.documents().find(id) != null) notifications.showSemanticFailed(id)
+                Result.failure(workDataOf(KEY_ERROR to
+                    (pressure.message ?: "Device memory is under sustained pressure.").take(400)))
+            }
         } catch (error: Exception) {
             // Keep the exact failure locally for troubleshooting; do not expose source text in notifications.
             android.util.Log.w("AuSemanticIndex", "Embedding indexing failed: " + error.javaClass.simpleName)
@@ -121,6 +128,7 @@ class SemanticIndexWorker(context: Context, params: WorkerParameters) : Coroutin
         const val KEY_PROGRESS = "percentage"
         const val KEY_COUNT = "indexedChunks"
         const val KEY_ERROR = "error"
+        private const val MAX_RESOURCE_RETRIES = 3
     }
 }
 

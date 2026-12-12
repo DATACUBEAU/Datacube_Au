@@ -52,7 +52,7 @@ fun HomeScreen(
     onNavigateSettings: () -> Unit,
     onSendPromptToDocument: (String, String) -> Unit = { _, _ -> },
     onOpenModels: (() -> Unit)? = null,
-    onOpenQuickReview: ((String) -> Unit)? = null
+    modelSetupRevision: Int = 0
 ) {
     var quickPrompt by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
     val chatPress = androidx.compose.runtime.remember { MutableInteractionSource() }
@@ -131,24 +131,13 @@ fun HomeScreen(
                 }
             }
         }
-        if (onOpenQuickReview != null && selectedDocument != null) {
-            item {
-                Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Study now · no model needed", fontWeight = FontWeight.SemiBold)
-                        Text(selectedDocument.document.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodySmall)
-                        Button(onClick = { onOpenQuickReview(selectedDocument.document.id) }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Start a 5-minute review")
-                        }
-                    }
-                }
-            }
-        }
+
         if (onOpenModels != null) {
             item {
-                val setup = au.datacube.app.ui.models.ModelSetupGuide.readiness(androidx.compose.ui.platform.LocalContext.current)
+                val setupContext = androidx.compose.ui.platform.LocalContext.current
+                val setup = androidx.compose.runtime.remember(modelSetupRevision, setupContext) {
+                    au.datacube.app.ui.models.ModelSetupGuide.readiness(setupContext)
+                }
                 if (setup.needsSetup) {
                     Surface(shape=RoundedCornerShape(18.dp),color=MaterialTheme.colorScheme.surface,
                         border=BorderStroke(1.dp,MaterialTheme.colorScheme.outlineVariant)) {

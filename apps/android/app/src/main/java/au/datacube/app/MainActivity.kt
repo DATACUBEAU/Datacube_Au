@@ -57,7 +57,6 @@ import au.datacube.app.ui.chat.DiscsScreen
 import au.datacube.app.data.LocalDocument
 import au.datacube.app.data.LocalJobStatus
 import au.datacube.app.ui.documents.DocumentPreparationScreen
-import au.datacube.app.ui.documents.QUICK_REVIEW_TAB
 import au.datacube.app.models.ModelBackupManager
 import au.datacube.app.models.ModelBackupPreview
 import au.datacube.app.models.ModelVaultStore
@@ -356,6 +355,7 @@ private fun AuthenticatedWorkspace(
     var modelRevision by remember { mutableIntStateOf(0) }
     var modelImportTarget by remember { mutableStateOf<ModelSpec?>(null) }
     var vaultRevision by remember { mutableIntStateOf(0) }
+    var restoreFocus by remember { mutableStateOf(false) }
     var selectedRestoreUri by remember { mutableStateOf<Uri?>(null) }
     var selectedRestorePreview by remember { mutableStateOf<ModelBackupPreview?>(null) }
     var restoringModels by remember { mutableStateOf(false) }
@@ -658,12 +658,12 @@ private fun AuthenticatedWorkspace(
                     onNavigateToGist = { navController.navigate("discs") },
                     onNavigateToChat = { navController.navigate(Screen.Documents.route) },
                     onOpenDocument = { id -> navController.navigate("document/$id") },
-                    onOpenQuickReview = { id -> navController.navigate("document/$id?tab=$QUICK_REVIEW_TAB") },
                     onSendPromptToDocument = { id, prompt ->
                         navController.navigate("document/$id?prompt=" + Uri.encode(prompt) + "&tab=0")
                     },
                     onNavigateSettings = { navController.navigate(Screen.Settings.route) },
-                    onOpenModels = { navController.navigate(Screen.Models.route) }
+                    onOpenModels = { navController.navigate(Screen.Models.route) },
+                    modelSetupRevision = modelRevision
                 )
             }
             composable(Screen.Discs.route, arguments = listOf(androidx.navigation.navArgument("thread") { type = androidx.navigation.NavType.StringType; defaultValue = "" })) { entry ->
@@ -806,8 +806,6 @@ private fun AuthenticatedWorkspace(
                         documentId = selectedDocument.id,
                         document = selectedDocument,
                         accountId = requireNotNull(authState.user).id,
-                        quickReviewRequested = requestedTab == QUICK_REVIEW_TAB,
-                        onStartQuickReview = { requestedTab = QUICK_REVIEW_TAB },
                         onOpenModels = { navController.navigate(Screen.Models.route) }
                     )
                 } else if (selectedDocument != null) {
@@ -871,7 +869,10 @@ private fun AuthenticatedWorkspace(
                     themePreference = themePreference,
                     onThemeChange = onThemeChange,
                     onOpenModels = { navController.navigate(Screen.Models.route) },
-                    onOpenVault = { navController.navigate(Screen.ModelVault.route) },
+                    onOpenVault = {
+                        restoreFocus = true
+                        navController.navigate(Screen.ModelVault.route)
+                    },
                     onShowSetupGuide = { tutorialOffer=true },
                     onOpenCommunity = { manualCommunity=true },
                     onOpenSubscription = {
@@ -897,14 +898,19 @@ private fun AuthenticatedWorkspace(
                     onOpenArchive = {
                         modelRestoreLauncher.launch(arrayOf(ModelBackupManager.BACKUP_MIME_TYPE, "application/octet-stream", "application/x-zip-compressed"))
                     },
-                    onBack = { navController.popBackStack() }
+                    onBack = { navController.popBackStack() },
+                    highlightRestore = restoreFocus,
+                    onRestoreHighlightConsumed = { restoreFocus = false }
                 )
             }
             composable(Screen.Models.route) {
                 ModelsScreen(
                     installed = { id -> modelStore.installed(id) },
                     onModelsChanged = { modelRevision++ },
-                    onOpenVault = { navController.navigate(Screen.ModelVault.route) },
+                    onOpenVault = {
+                        restoreFocus = true
+                        navController.navigate(Screen.ModelVault.route)
+                    },
                     onChooseFolder = { modelVaultFolderPicker.launch(null) },
                     folderRevision = vaultRevision,
                     onGet = { model ->

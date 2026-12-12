@@ -26,7 +26,7 @@ import kotlinx.coroutines.launch
 
 internal object ModelSetupGuide {
     const val OPEN_MODELS = "Open Models"
-    const val FIND_MODELS = "Find best models"
+    const val FIND_MODELS = "Smart Finder"
     const val COMMUNITY_URL = "https://chat.whatsapp.com/DpSUsodSKvi4xcF1lpwdbN"
     data class Readiness(val chat: Boolean,val search: Boolean,val searchSupported: Boolean) {
         val searchRequired get() = searchSupported && !search

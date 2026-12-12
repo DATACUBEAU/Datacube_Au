@@ -4,19 +4,24 @@ import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.work.WorkInfo
 import au.datacube.app.models.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 /** User-owned portable archives, readable again after the user selects the folder. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -28,16 +33,20 @@ fun ModelVaultScreen(
     onChooseFolder: () -> Unit,
     onRestoreArchive: (Uri) -> Unit,
     onOpenArchive: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    highlightRestore: Boolean = false,
+    onRestoreHighlightConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val vault = remember(context) { ModelVaultStore(context) }
     val jobs = remember(context) { ModelVaultBackupJobs(context) }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    val listState = rememberLazyListState()
     var refresh by remember { mutableIntStateOf(0) }
     var archives by remember { mutableStateOf<List<ModelVaultStore.Archive>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
+    val installedModels = ModelCatalog.models.filter { installed(it.id) }
     val folder = remember(folderRevision) { vault.folder() }
     LaunchedEffect(folderRevision, refresh, installedRevision) {
         loading = folder != null
@@ -48,10 +57,21 @@ fun ModelVaultScreen(
         }
         loading = false
     }
+    LaunchedEffect(highlightRestore, archives.size, loading, installedModels.size) {
+        if (highlightRestore && !loading) {
+            val emptyInstalledPlaceholder = if (installedModels.isEmpty()) 1 else 0
+            val target = if (archives.isNotEmpty()) 3 + installedModels.size + emptyInstalledPlaceholder
+                else 4 + installedModels.size + emptyInstalledPlaceholder
+            snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > target }
+            listState.animateScrollToItem(target)
+            delay(8_000)
+            onRestoreHighlightConsumed()
+        }
+    }
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Model backups", fontWeight = FontWeight.Bold) },
+                title = { Text("Smart Refresh Store", fontWeight = FontWeight.Bold) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Outlined.ArrowBack, "Back") } }
             )
         },
@@ -60,7 +80,8 @@ fun ModelVaultScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(insets),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            state = listState
         ) {
             item {
                 Surface(
@@ -70,7 +91,7 @@ fun ModelVaultScreen(
                 ) {
                     Column(Modifier.fillMaxWidth().padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("My model folder", fontWeight = FontWeight.SemiBold)
+                        Text("Backup location", fontWeight = FontWeight.SemiBold)
                         Text(
                             if (folder == null) "Choose Documents, an SD card or a supported cloud folder."
                             else "Folder connected. Archives here can survive uninstall.",
@@ -90,7 +111,6 @@ fun ModelVaultScreen(
                 Text("Check your saved ZIP or back up again if it is missing.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
-            val installedModels = ModelCatalog.models.filter { installed(it.id) }
             if (installedModels.isEmpty()) {
                 item { Text("No model files installed yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             } else {
@@ -108,7 +128,7 @@ fun ModelVaultScreen(
             }
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Smart Recovery", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    Text("Restore or update models", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                     TextButton(onClick = { refresh += 1 }, enabled = folder != null) { Text("Refresh") }
                 }
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -142,17 +162,35 @@ fun ModelVaultScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                             ModelBackupCheck(archive.preview.modelIds.first(), archive = archive,
                                 refreshKey = refresh)
-                            OutlinedButton(onClick = { onRestoreArchive(archive.uri) },
-                                modifier = Modifier.fillMaxWidth()) {
-                                Text("Restore model")
+                            if (highlightRestore && archive == archives.firstOrNull()) {
+                                Button(onClick = {
+                                    onRestoreHighlightConsumed()
+                                    onRestoreArchive(archive.uri)
+                                }, modifier = Modifier.fillMaxWidth().testTag("highlighted-restore-model")) {
+                                    Text("Restore model")
+                                }
+                            } else {
+                                OutlinedButton(onClick = { onRestoreArchive(archive.uri) },
+                                    modifier = Modifier.fillMaxWidth()) {
+                                    Text("Restore model")
+                                }
                             }
                         }
                     }
                 }
             }
             item {
-                OutlinedButton(onClick = onOpenArchive, modifier = Modifier.fillMaxWidth()) {
-                    Text("Select another model archive")
+                if (highlightRestore && archives.isEmpty()) {
+                    Button(onClick = {
+                        onRestoreHighlightConsumed()
+                        onOpenArchive()
+                    }, modifier = Modifier.fillMaxWidth().testTag("highlighted-select-model-archive")) {
+                        Text("Select another model archive")
+                    }
+                } else {
+                    OutlinedButton(onClick = onOpenArchive, modifier = Modifier.fillMaxWidth()) {
+                        Text("Select another model archive")
+                    }
                 }
                 Text("After reinstalling, choose your folder again. Models are restored into private storage before inference.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
