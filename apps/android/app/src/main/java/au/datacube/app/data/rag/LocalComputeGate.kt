@@ -2,8 +2,6 @@ package au.datacube.app.data.rag
 
 import android.app.ActivityManager
 import android.content.Context
-import android.os.Build
-import android.os.PowerManager
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -106,11 +104,6 @@ internal object LocalComputeGate {
      * a live generation or delete model files. */
     suspend fun prepare(context: Context, engine: Engine, alreadyResident: Boolean = false, allocationBytes: Long = 0L) {
         val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-        val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-        if (Build.VERSION.SDK_INT >= 29 && power != null &&
-            power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE) {
-            throw DeviceComputePressure("Device is too warm for local AI. Allow it to cool before retrying.")
-        }
         if (manager != null) {
             val memory = ActivityManager.MemoryInfo().also { manager.getMemoryInfo(it) }
             val legacyKeep = AuEffort.MAXIMUM.forMemory(memory.totalMem, memory.availMem,

@@ -13,6 +13,12 @@ object ModelRecommendations {
     fun bestSearchModel(): String = "embeddinggemma-2-270m"
 
     data class SetupPlan(val chat: String?, val search: String?, val voice: String?)
+
+    /** Models eligible for an explicit batch download; installed and publisher-import-only models are excluded. */
+    fun pendingDownloads(plan: SetupPlan, installed: Set<String>): List<String> =
+        listOfNotNull(plan.search, plan.chat, plan.voice).distinct()
+            .filter { id -> id !in installed && VerifiedModelDownloads.find(id)?.directDownload == true }
+            .take(3)
     /** Advisory, conservative combined budget: one installed copy, with room for documents; backup is optional. */
     fun setupPlan(ramGb: Int, freeStorageGb: Int, sdk: Int, arm64: Boolean,
                   installed: Set<String> = emptySet()): SetupPlan {

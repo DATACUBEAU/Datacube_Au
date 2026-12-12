@@ -6,15 +6,15 @@ import org.junit.Test
 class AuDeviceEffortTest {
     private val gib = 1024L * 1024L * 1024L
 
-    @Test fun lowMemoryUsesFastEvenWhenMaximumRequested() {
-        assertEquals(AuEffort.FAST, AuEffort.MAXIMUM.forMemory(4 * gib, 2 * gib, false))
-        assertEquals(AuEffort.FAST, AuEffort.MAXIMUM.forMemory(12 * gib, gib, false))
-        assertEquals(AuEffort.FAST, AuEffort.MAXIMUM.forMemory(12 * gib, 8 * gib, true))
+    @Test fun selectedEffortIsNeverSilentlyDowngradedByMemoryHeuristics() {
+        for (effort in AuEffort.entries) {
+            assertEquals(effort, effort.forMemory(2 * gib, 256L * 1024L * 1024L, true))
+            assertEquals(effort, effort.forMemory(12 * gib, 8 * gib, false))
+        }
     }
 
-    @Test fun midRangeIsBoundedAndHighMemoryPreservesRequestedEffort() {
-        assertEquals(AuEffort.BALANCED, AuEffort.MAXIMUM.forMemory(8 * gib, 4 * gib, false))
-        assertEquals(AuEffort.MAXIMUM, AuEffort.MAXIMUM.forMemory(12 * gib, 6 * gib, false))
-        assertEquals(AuEffort.FAST, AuEffort.FAST.forMemory(12 * gib, 6 * gib, false))
+    @Test fun lowRamDoesNotSilentlyReduceGemmaThinkingBudget() {
+        assertEquals(AuEffort.DEEP.thinkingTokens,
+            AuEffort.DEEP.thinkingBudget("gemma-4-e2b", true))
     }
 }

@@ -176,9 +176,11 @@ test('public distribution stays public with an unfinished mobile sign-in and sta
   await page.goto('/');
   await page.getByRole('link', { name: 'Download for Android' }).first().click();
   await expect(page).toHaveURL(/\/download$/);
-  await expect(page.getByRole('heading', { name: 'Android test release' })).toBeVisible();
-  await expect(page.getByText('Production distribution is pending security and release review.', { exact: false })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Download test APK' })).toHaveAttribute('href', /github\.com\/DATACUBEAU/);
+  await expect(page.getByText('Version 1.0.0', { exact: false })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Download DataCube AU' })).toHaveAttribute(
+    'href',
+    'https://github.com/DATACUBEAU/Datacube_Au/releases/download/android-test-aaaaaaaaaaaa/DataCube-AU-Android-arm64.apk'
+  );
   await page.goto('/mobile-app-required');
   await expect(page).toHaveURL(/\/mobile-app-required$/);
 });

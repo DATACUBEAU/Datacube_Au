@@ -8,12 +8,9 @@ import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollTo
 import au.datacube.app.models.DeviceCapability
 import androidx.compose.ui.test.performClick
-import au.datacube.app.models.ModelSpec
 import au.datacube.app.ui.models.ModelsScreen
 import au.datacube.app.ui.profile.ProfileScreen
 import au.datacube.app.ui.theme.DataCubeTheme
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Rule
 import org.junit.Test
 
@@ -39,14 +36,15 @@ class ModelSetupUiTest {
     }
 
     @Test
-    fun modelPickerStartsImportForEmbeddingModel() {
-        var selected: ModelSpec? = null
+    fun recommendedEmbeddingModelRoutesToSmartRefreshStore() {
+        var openedVault = false
         composeRule.setContent {
             DataCubeTheme {
                 ModelsScreen(
                     installed = { false },
                     onGet = {},
-                    onImport = { selected = it },
+                    onImport = {},
+                    onOpenVault = { openedVault = true },
                     onBack = {},
                     scanDevice = { DeviceCapability(8,12,"arm64-v8a","Gemma") },
                     runtimeSdk = 35
@@ -55,10 +53,7 @@ class ModelSetupUiTest {
         }
         composeRule.onNodeWithTag("model-list").performScrollToKey("recommended-search")
         composeRule.onNodeWithText("EmbeddingGemma 2 · 270M").assertIsDisplayed()
-        composeRule.onNodeWithTag("import-embeddinggemma-2-270m").performScrollTo().assertIsDisplayed().performClick()
-        composeRule.runOnIdle {
-            assertNotNull(selected)
-            assertEquals("embeddinggemma-2-270m", selected?.id)
-        }
+        composeRule.onNodeWithTag("restore-embeddinggemma-2-270m").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.runOnIdle { assert(openedVault) }
     }
 }

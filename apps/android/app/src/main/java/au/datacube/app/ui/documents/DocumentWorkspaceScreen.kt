@@ -43,8 +43,7 @@ private val workspaceTabs = listOf(
     "Smart Note",
     "Prediction",
     "Practice",
-    "Podcast",
-    "Quick review"
+    "Podcast"
 )
 
 @Composable
@@ -89,7 +88,7 @@ fun DocumentWorkspaceScreen(
     val toolsSpotlight=remember(document.id) { AuSpotlightState() }
     LaunchedEffect(accountId,previewLoading,textPreview.isNullOrBlank(),initialPrompt) {
         if(accountId!=null && !previewLoading && !textPreview.isNullOrBlank() &&
-            initialTab != QUICK_REVIEW_TAB && initialPrompt.isNullOrBlank() && initialThreadId.isNullOrBlank() && !guidePrefs.getBoolean(accountId,false)) {
+            initialPrompt.isNullOrBlank() && initialThreadId.isNullOrBlank() && !guidePrefs.getBoolean(accountId,false)) {
             offerTools=true
         }
     }
@@ -267,12 +266,7 @@ fun DocumentWorkspaceScreen(
             }
         }
 
-        if (!immersive && selectedTab != QUICK_REVIEW_TAB && !textPreview.isNullOrBlank()) {
-            Button(onClick = { focusManager.clearFocus(); keyboard?.hide(); openTool(QUICK_REVIEW_TAB) },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                Text("Start a 5-minute review")
-            }
-        }
+
         when (selectedTab) {
             0 -> DocumentChatWorkspace(
                 documentId = document.id,
@@ -302,7 +296,6 @@ fun DocumentWorkspaceScreen(
             2 -> PredictionWorkspace(document.name, textPreview, previewLoading, document.id, onOpenModels)
             3 -> PracticeWorkspace(document.name, textPreview, previewLoading, document.id, onOpenModels)
             4 -> PodcastWorkspace(document.id, document.name, textPreview, previewLoading)
-            QUICK_REVIEW_TAB -> QuickReviewWorkspace(document, accountId, textPreview, previewLoading, onOpenModels, extractionError)
         }
     }
     if(guideTools) {
