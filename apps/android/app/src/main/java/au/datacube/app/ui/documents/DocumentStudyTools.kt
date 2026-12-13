@@ -1201,6 +1201,7 @@ fun SmartNoteWorkspace(
         GeneratedStudySessions.get(documentId, GeneratedStudyMode.NOTES)
     }
     var conceptTree by remember(documentId) { mutableStateOf(false) }
+    var customInstruction by remember(documentId) { mutableStateOf("") }
     val ready = LocalGenerativeEngine.installed(context)
     val candidateConceptBlock = remember(session.response) {
         Regex("""(?s)\[TREE] [^\n]+\n.*?\[/TREE]""").find(session.response)?.value
@@ -1230,11 +1231,22 @@ fun SmartNoteWorkspace(
                 if (!ready) {
                     StudyModelSetup(onOpenModels)
                 }
+                OutlinedTextField(
+                    value = customInstruction,
+                    onValueChange = { customInstruction = it.take(500) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Optional instructions") },
+                    placeholder = { Text("e.g. Focus on the core ideas of physics") },
+                    supportingText = { Text("Leave blank for the default document-grounded notes.") },
+                    minLines = 1,
+                    maxLines = 3
+                )
                 Button(
                     onClick = {
                         session.generate(
                             context, documentId, documentName,
-                            textPreview, GeneratedStudyMode.NOTES
+                            textPreview, GeneratedStudyMode.NOTES,
+                            customInstruction = customInstruction.trim()
                         )
                     },
                     enabled = ready && !session.working && !session.restoring,
@@ -1249,6 +1261,7 @@ fun SmartNoteWorkspace(
                     Spacer(Modifier.height(10.dp))
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                     Text(session.stage, style = MaterialTheme.typography.bodySmall)
+                    AuActivityTimeline(session.activitySteps)
                     au.datacube.app.ui.common.AuElapsedFeedback(session.stage)
                     TextButton(onClick = session::stop) { Text("Stop") }
                 }
@@ -1406,6 +1419,7 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
     var questionCount by remember(documentId) { mutableIntStateOf(5) }
     var questionStyle by remember(documentId) { mutableStateOf("Explain") }
     var focus by remember(documentId) { mutableStateOf("All topics") }
+    var customInstruction by remember(documentId) { mutableStateOf("") }
     var started by remember(documentId) { mutableStateOf(false) }
     var currentIndex by remember(documentId) { mutableIntStateOf(0) }
     var answers by remember(documentId) { mutableStateOf<Map<Int, String>>(emptyMap()) }
@@ -1448,11 +1462,23 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
                 Spacer(Modifier.height(10.dp))
                 Text("Focus area", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                 ChoiceDropdown(focus, listOf("All topics") + topics) { focus = it }
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = customInstruction,
+                    onValueChange = { customInstruction = it.take(500) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Optional instructions") },
+                    placeholder = { Text("e.g. Focus on applying Newton's laws") },
+                    supportingText = { Text("Leave blank to use the selected focus and document.") },
+                    minLines = 1,
+                    maxLines = 3
+                )
                 Spacer(Modifier.height(16.dp))
                 Button(onClick = {
                     requested = true
                     session.generate(context, documentId, documentName, textPreview.orEmpty(),
-                        GeneratedStudyMode.PRACTICE, questionCount, questionStyle, focus)
+                        GeneratedStudyMode.PRACTICE, questionCount, questionStyle, focus,
+                        customInstruction.trim())
                 }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     enabled = ready && !session.working) {
                     Icon(Icons.Outlined.PlayArrow, contentDescription = null); Spacer(Modifier.width(8.dp)); Text("Generate practice")
@@ -1461,6 +1487,7 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
                 if (session.working) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                     Text(session.stage.ifBlank { "Preparing practice questions" }, style = MaterialTheme.typography.bodySmall)
+                    AuActivityTimeline(session.activitySteps)
                     au.datacube.app.ui.common.AuElapsedFeedback(session.stage)
                     TextButton(onClick = { requested = false; session.stop() }) { Text("Stop") }
                 } else if (!requested && session.error == null && questions.isNotEmpty()) {
