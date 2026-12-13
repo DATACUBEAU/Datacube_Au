@@ -1292,6 +1292,11 @@ fun SmartNoteWorkspace(
                     Spacer(Modifier.width(8.dp))
                     Text(if (session.response.isBlank()) "Generate Smart Note" else "Regenerate notes")
                 }
+                if (preferredOrder != null && !session.working) {
+                    TextButton(onClick = { dontAskAgain = false; showOrderDialog = true }) {
+                        Text("Change generation order")
+                    }
+                }
                 if (session.restoring) Text("Opening saved notes…", style = MaterialTheme.typography.bodySmall)
                 if (session.working) {
                     Spacer(Modifier.height(10.dp))
