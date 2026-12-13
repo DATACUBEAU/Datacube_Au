@@ -71,7 +71,7 @@ internal object StudyGenerationPrompt {
                 appendLine(it)
             }
             if (mode != GeneratedStudyMode.PRACTICE) {
-                appendLine(AuTeachingPolicy.plan(if (mode == GeneratedStudyMode.NOTES) "diagram" else "",documentName).instruction())
+                appendLine(AuTeachingPolicy.plan("", documentName).instruction())
             }
             appendLine("Use source material for factual claims. Be clear, complete and context-aware.")
             appendLine("Do not invent facts, page numbers, exam probabilities or quotations.")
