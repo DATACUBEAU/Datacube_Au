@@ -61,3 +61,40 @@ From `apps/android` with Android SDK and JDK 21 available:
 ```
 
 For deeper implementation notes see `docs/android-local-rag-neural-voice-implementation.md`, `docs/android-model-vault-and-evidence-ux.md` and `docs/android-kokoro-neural-narration.md`.
+
+## Planned study-tool UX direction (not yet implemented)
+
+The following records the requested product direction for the existing Podcast, Smart Notes and Practice screens. This is a design brief, not a claim that these UI changes are already implemented. Keep work limited to improving the existing tools; do not introduce unrelated features.
+
+### Smart Notes
+
+- Add a compact optional instruction field above the generator. A student can describe the desired focus (for example, "summarise the core ideas of physics") or leave it empty to use the default document-grounded generation.
+- Keep two distinct outputs: **Notes** and **Diagram**.
+- On the first Generate action, ask which output should be generated first: Notes or Diagram. Include a "Don't ask again" choice. Persist that preference; when Notes is chosen as the default, generate Notes first on subsequent runs. The selected first output must be explicit and changeable through the existing settings/interaction if available.
+- After the first output completes, automatically generate the other output. Run the stages sequentially, not concurrently, to limit peak memory, model contention and device heat.
+- Replace static loading text with an event-driven generation timeline. Show truthful stages reported by the pipeline (for example, reading source, selecting passages, preparing prompt, generating notes, validating output, building diagram, saving). Stream partial output as soon as it is available rather than waiting for the entire job.
+- Show a percentage only when the pipeline has measurable progress for that stage. Do not invent progress percentages for opaque model generation. Clearly distinguish completed, active, paused/cancelled and failed stages.
+- Keep generation grounded in the selected document, preserve source references, support cancellation, and persist completed output safely between stages.
+
+### Practice
+
+- Add an optional instruction field to describe the desired question focus or learning objective. An empty field uses the existing default document-grounded practice generation.
+- Keep the existing question-count/style controls where they already exist; do not make a prompt mandatory.
+- Use the same responsive, event-driven progress approach as Smart Notes: report actual preparation and generation stages, stream available question output, and show measurable progress only where available.
+- Keep question generation bounded and sequential, preserve source references and answer explanations, and avoid parallel model jobs that increase device resource pressure.
+
+### Podcast
+
+- Redesign the existing Podcast screen around a cleaner, more intuitive listening experience, using NotebookLM's high-level interaction pattern as inspiration rather than copying its branding or exact interface.
+- Prioritise a clear player hierarchy, readable host/guest identity, obvious play/pause/stop and progress controls, accessible transcript access, and straightforward voice/session actions.
+- Preserve the existing two-speaker dialogue, offline narration choices, playback recovery, transcript persistence and audio ownership safeguards. A visual redesign must not regress these behaviours.
+
+### Shared implementation constraints
+
+- Treat these as refinements to existing features, not permission to add unrelated capabilities.
+- Reuse the current document-grounded generation and audio architecture where possible.
+- Do not run Smart Notes outputs or Practice generation concurrently on the same local model.
+- Avoid fake "thinking" text, fabricated activity, or arbitrary percentage counters. UI status must reflect real pipeline callbacks and measurable work.
+- Preserve low-memory safeguards, cancellation, background-work lifecycle, source attribution, saved state and accessibility.
+- Implement and verify each screen against focused Compose UI tests and real-device checks before declaring the redesign complete.
+
