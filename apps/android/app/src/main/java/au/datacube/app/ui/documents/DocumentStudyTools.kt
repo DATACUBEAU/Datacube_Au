@@ -1202,7 +1202,26 @@ fun SmartNoteWorkspace(
     }
     var conceptTree by remember(documentId) { mutableStateOf(false) }
     var customInstruction by remember(documentId) { mutableStateOf("") }
+    val orderPreferences = remember(context) {
+        context.getSharedPreferences("datacube_smart_notes", android.content.Context.MODE_PRIVATE)
+    }
+    var preferredOrder by remember(documentId) {
+        mutableStateOf(orderPreferences.getString("first_output", null))
+    }
+    var showOrderDialog by remember(documentId) { mutableStateOf(false) }
+    var dontAskAgain by remember(documentId) { mutableStateOf(false) }
     val ready = LocalGenerativeEngine.installed(context)
+    fun startNotesGeneration(notesFirst: Boolean) {
+        if (dontAskAgain) {
+            val choice = if (notesFirst) "notes" else "diagram"
+            orderPreferences.edit().putString("first_output", choice).apply()
+            preferredOrder = choice
+        }
+        showOrderDialog = false
+        session.generate(context, documentId, documentName, textPreview.orEmpty(),
+            GeneratedStudyMode.NOTES, customInstruction = customInstruction.trim(),
+            notesFirst = notesFirst)
+    }
     val candidateConceptBlock = remember(session.response) {
         Regex("""(?s)\[TREE] [^\n]+\n.*?\[/TREE]""").find(session.response)?.value
             ?: Regex("""(?s)\[WORKFLOW] [^\n]+\n.*?\[/WORKFLOW]""").find(session.response)?.value
