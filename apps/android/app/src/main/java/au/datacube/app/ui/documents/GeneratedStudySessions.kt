@@ -147,6 +147,8 @@ class GeneratedStudySession {
         private set
     var stage by mutableStateOf("")
         private set
+    var activitySteps by mutableStateOf<List<String>>(emptyList())
+        private set
     var error by mutableStateOf<String?>(null)
         private set
     internal var sources by mutableStateOf<List<SourceSnippet>>(emptyList())
@@ -157,6 +159,11 @@ class GeneratedStudySession {
         private set
     var attaching by mutableStateOf(false)
         private set
+
+    private fun recordStage(value: String) {
+        stage = value
+        if (activitySteps.lastOrNull() != value) activitySteps = (activitySteps + value).takeLast(24)
+    }
 
     fun restoreNotes(context: Context, documentId: String) {
         if (disposed || restored || restoring || working) return
@@ -170,7 +177,7 @@ class GeneratedStudySession {
                         response = saved.text
                         sources = saved.sources
                         processedBlocks = saved.processedBlocks
-                        stage = "Saved Smart Notes"
+                        recordStage("Saved Smart Notes")
                     }
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
@@ -188,7 +195,7 @@ class GeneratedStudySession {
         context: Context, documentId: String, documentName: String,
         textPreview: String, mode: GeneratedStudyMode,
         questionCount: Int = 5, questionStyle: String = "Explain",
-        focus: String = "All topics"
+        focus: String = "All topics", customInstruction: String = ""
     ) {
         if (disposed || working || restoring || attaching) return
         if (!LocalGenerativeEngine.installed(context)) {
@@ -199,8 +206,9 @@ class GeneratedStudySession {
         val app = context.applicationContext
         working = true
         error = null
-        stage = "Reading document"
+        recordStage("Reading document")
         response = ""
+        activitySteps = emptyList()
         sources = emptyList()
         processedBlocks = 0
         val attached = attachmentText
@@ -215,7 +223,7 @@ class GeneratedStudySession {
                         onStage = { event -> withContext(Dispatchers.Main) { stage = event } }) { count ->
                         withContext(Dispatchers.Main) {
                             processedBlocks = count
-                            stage = "Reading sequentially · $count sections prepared"
+                            recordStage("Reading sequentially · $count sections prepared")
                         }
                     }
                 } else null
@@ -239,18 +247,19 @@ class GeneratedStudySession {
                 require(sequential != null || excerpts.isNotEmpty()) {
                     "No readable evidence is available yet. Finish document processing first."
                 }
-                val prepared = if (sequential != null) StudyGenerationPrompt.notesFromDigest(documentName, sequential.text)
-                    else StudyGenerationPrompt.prepare(
+                val prepared = if (sequential != null) StudyGenerationPrompt.notesFromDigest(
+                    documentName, sequential.text, customInstruction
+                ) else StudyGenerationPrompt.prepare(
                     documentName, mode,
                     excerpts.map { RagEvidence(it.text, it.page) },
-                    attached, questionCount, questionStyle, focus
+                    attached, questionCount, questionStyle, focus, customInstruction
                 )
                 withContext(Dispatchers.Main) {
                     // These are exactly the passages supplied to AU, not a larger
                     // list that might incorrectly imply model-visible citations.
                     sources = prepared.evidence.map { SourceSnippet(it.text, it.page) }
                     processedBlocks = sequential?.blocks ?: 0
-                    stage = "Preparing source-grounded study prompt"
+                    recordStage("Preparing source-grounded study prompt")
                 }
                 val answer = StringBuilder()
                 var last = 0L
@@ -266,7 +275,7 @@ class GeneratedStudySession {
                         else ModelOutputCleaner.visible(answer.toString(), prepared.evidence.size)
                         withContext(Dispatchers.Main) {
                             response = shown
-                            stage = when {
+                            recordStage(when {)
                                 shown.isBlank() -> "Receiving model output · waiting for readable content"
                                 mode == GeneratedStudyMode.NOTES && (answer.contains("[TREE]") || answer.contains("[WORKFLOW]")) -> "Notes drafted · building concept map"
                                 mode == GeneratedStudyMode.NOTES -> "Writing study notes · ${shown.length} characters"
@@ -316,7 +325,7 @@ class GeneratedStudySession {
                     currentCoroutineContext().ensureActive()
                     publishIfActive {
                         response = complete.take(18_000)
-                        stage = "Ready"
+                        recordStage("Ready")
                         LocalNotificationService(app).showAiReady("$documentId-${mode.name}", when (mode) {
                             GeneratedStudyMode.NOTES -> "Smart Notes are ready"
                             GeneratedStudyMode.REVISION -> "Revision forecast is ready"
@@ -359,7 +368,7 @@ class GeneratedStudySession {
     fun stop() {
         val job = generation ?: return
         if (job.isActive) {
-            stage = "Stopping…"
+            recordStage("Stopping…")
             job.cancel()
         }
     }
@@ -378,7 +387,8 @@ class GeneratedStudySession {
         attachmentLabel = null
         attachmentText = null
         error = null
-        stage = ""
+        recordStage("")
+        activitySteps = emptyList()
         working = false
         restoring = false
         attaching = false
