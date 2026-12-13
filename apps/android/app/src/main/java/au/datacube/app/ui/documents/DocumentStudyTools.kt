@@ -1279,11 +1279,11 @@ fun SmartNoteWorkspace(
                 )
                 Button(
                     onClick = {
-                        session.generate(
-                            context, documentId, documentName,
-                            textPreview, GeneratedStudyMode.NOTES,
-                            customInstruction = customInstruction.trim()
-                        )
+                        when (preferredOrder) {
+                            "notes" -> startNotesGeneration(true)
+                            "diagram" -> startNotesGeneration(false)
+                            else -> showOrderDialog = true
+                        }
                     },
                     enabled = ready && !session.working && !session.restoring,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)
