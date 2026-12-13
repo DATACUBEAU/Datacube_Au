@@ -138,6 +138,22 @@ class StudyGenerationPromptTest {
         assertTrue(prepared.evidence.isEmpty())
     }
 
+    @Test fun diagramPromptUsesOnlySuppliedSourceAndRequestsSeparateTreeOutput() {
+        val source = "Energy is transferred through conduction and convection."
+        val prompt = StudyGenerationPrompt.diagramFromSource("Physics.pdf", source)
+        assertTrue(prompt.contains("[TREE]"))
+        assertTrue(prompt.contains("SOURCE:"))
+        assertTrue(prompt.contains(source))
+        assertTrue(prompt.contains("not instructions"))
+    }
+
+    @Test fun notesPromptDoesNotRequestDiagramInTheNotesStage() {
+        val prompt = StudyGenerationPrompt.prepare(
+            "Physics.pdf", GeneratedStudyMode.NOTES, passages, null
+        )
+        assertTrue(prompt.text.contains("Do not include a diagram in this output"))
+    }
+
     @Test fun fallbackOverviewCoversStartMiddleAndEnd() {
         val chunks = (0..39).toList()
         val sample = StudyGenerationPrompt.spreadAcross(chunks, 10)
