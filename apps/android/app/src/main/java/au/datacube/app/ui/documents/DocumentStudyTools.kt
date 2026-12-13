@@ -1242,6 +1242,9 @@ fun SmartNoteWorkspace(
     }
     val sections = remember(notesText) { GeneratedStudySectionParser.parse(notesText) }
     val notesSpeech = rememberAuReadAloud("smart-notes:$documentId")
+    LaunchedEffect(session.response) {
+        if (notesText.isBlank() && conceptBlock != null) conceptTree = true
+    }
     LaunchedEffect(documentId, textPreview) { if (!textPreview.isNullOrBlank()) session.restoreNotes(context,documentId) }
 
     ToolPage("Smart Note", "Generate grounded study notes and a separate concept diagram.") {
