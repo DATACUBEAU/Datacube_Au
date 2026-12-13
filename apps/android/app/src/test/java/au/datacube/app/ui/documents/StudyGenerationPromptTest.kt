@@ -116,6 +116,28 @@ class StudyGenerationPromptTest {
         }
     }
 
+    @Test fun optionalStudentInstructionIsIncludedWhenProvidedAndOmittedByDefault() {
+        val defaultPrompt = StudyGenerationPrompt.prepare(
+            "Lecture.pdf", GeneratedStudyMode.PRACTICE, passages, null
+        )
+        assertFalse(defaultPrompt.text.contains("STUDENT-REQUESTED FOCUS"))
+
+        val focusedPrompt = StudyGenerationPrompt.prepare(
+            "Lecture.pdf", GeneratedStudyMode.PRACTICE, passages, null,
+            customInstruction = "Focus on applying Newton's laws"
+        )
+        assertTrue(focusedPrompt.text.contains("STUDENT-REQUESTED FOCUS"))
+        assertTrue(focusedPrompt.text.contains("Focus on applying Newton's laws"))
+    }
+
+    @Test fun digestNotesAcceptOptionalInstructionWithoutAddingItToEvidence() {
+        val prepared = StudyGenerationPrompt.notesFromDigest(
+            "Physics.pdf", "Newton's laws describe motion.", "Explain the equations simply"
+        )
+        assertTrue(prepared.text.contains("Explain the equations simply"))
+        assertTrue(prepared.evidence.isEmpty())
+    }
+
     @Test fun fallbackOverviewCoversStartMiddleAndEnd() {
         val chunks = (0..39).toList()
         val sample = StudyGenerationPrompt.spreadAcross(chunks, 10)
