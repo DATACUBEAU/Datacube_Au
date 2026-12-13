@@ -195,7 +195,8 @@ class GeneratedStudySession {
         context: Context, documentId: String, documentName: String,
         textPreview: String, mode: GeneratedStudyMode,
         questionCount: Int = 5, questionStyle: String = "Explain",
-        focus: String = "All topics", customInstruction: String = ""
+        focus: String = "All topics", customInstruction: String = "",
+        notesFirst: Boolean = true
     ) {
         if (disposed || working || restoring || attaching) return
         if (!LocalGenerativeEngine.installed(context)) {
@@ -262,35 +263,51 @@ class GeneratedStudySession {
                     recordStage("Preparing source-grounded study prompt")
                 }
                 val answer = StringBuilder()
-                var last = 0L
-                LocalGenerativeEngine.generate(app, prepared.text, studyTask = true, studyVisuals = false,
-                    studyOutputTokens = when (mode) { GeneratedStudyMode.NOTES -> 1500; GeneratedStudyMode.REVISION -> 1800; GeneratedStudyMode.PRACTICE -> 3072 },
-                    onStage = { event -> withContext(Dispatchers.Main) { recordStage(event) } }) { chunk ->
-                    check(answer.length + chunk.length <= 24_000) { "Study output is too long. Request a smaller study set." }
-                    answer.append(chunk)
-                    val now = SystemClock.elapsedRealtime()
-                    if (now - last >= 120) {
-                        val shown = if (mode == GeneratedStudyMode.NOTES)
-                            ModelOutputCleaner.streamingVisible(answer.toString(), prepared.evidence.size)
-                        else ModelOutputCleaner.visible(answer.toString(), prepared.evidence.size)
-                        withContext(Dispatchers.Main) {
-                            response = shown
-                            recordStage(when {
-                                shown.isBlank() -> "Receiving model output · waiting for readable content"
-                                mode == GeneratedStudyMode.NOTES && (answer.contains("[TREE]") || answer.contains("[WORKFLOW]")) -> "Notes drafted · building concept map"
-                                mode == GeneratedStudyMode.NOTES -> "Writing study notes · ${shown.length} characters"
-                                mode == GeneratedStudyMode.PRACTICE -> "Writing practice questions"
-                                else -> "Writing revision forecast · ${shown.length} characters"
-                            })
+                suspend fun generateStage(prompt: String, label: String, tokenBudget: Int): String {
+                    val output = StringBuilder()
+                    var last = 0L
+                    withContext(Dispatchers.Main) { recordStage(label) }
+                    LocalGenerativeEngine.generate(app, prompt, studyTask = true, studyVisuals = false,
+                        studyOutputTokens = tokenBudget,
+                        onStage = { event -> withContext(Dispatchers.Main) { recordStage(event) } }) { chunk ->
+                        check(output.length + chunk.length <= 24_000) { "Study output is too long. Request a smaller study set." }
+                        output.append(chunk)
+                        val now = SystemClock.elapsedRealtime()
+                        if (now - last >= 120) {
+                            val shown = ModelOutputCleaner.streamingVisible(output.toString(), prepared.evidence.size)
+                            withContext(Dispatchers.Main) {
+                                response = if (mode == GeneratedStudyMode.NOTES && label.contains("Diagram")) {
+                                    if (notesFirst) answer.toString().trim() + "\n\n" + shown else shown + "\n\n" + answer.toString().trim()
+                                } else shown
+                                recordStage(if (shown.isBlank()) "Receiving model output · waiting for readable content"
+                                    else "$label · ${shown.length} characters")
+                            }
+                            last = now
                         }
-                        last = now
                     }
+                    return ModelOutputCleaner.streamingVisible(output.toString(), prepared.evidence.size, final = true).trim()
                 }
-                withContext(Dispatchers.Main) { recordStage("Checking generated study content") }
-                var complete = (if (mode == GeneratedStudyMode.NOTES)
-                    ModelOutputCleaner.streamingVisible(answer.toString(), prepared.evidence.size, final = true)
-                else ModelOutputCleaner.visible(answer.toString(), prepared.evidence.size)).trim()
-                check(complete.isNotBlank()) { "AU did not produce readable study content." }
+
+                var complete: String
+                if (mode == GeneratedStudyMode.NOTES) {
+                    val sourceForDiagram = sequential?.text ?: prepared.evidence.joinToString("\n\n") { it.text }
+                    val diagramPrompt = StudyGenerationPrompt.diagramFromSource(documentName, sourceForDiagram)
+                    val diagramFirst = if (notesFirst) "" else generateStage(diagramPrompt, "Generating diagram", 650)
+                    val notes = generateStage(prepared.text, "Generating study notes", 1500)
+                    check(notes.isNotBlank()) { "AU did not produce readable study notes." }
+                    val diagram = if (notesFirst) generateStage(diagramPrompt, "Generating diagram", 650) else diagramFirst
+                    val treeBlock = Regex("""(?s)\[TREE][^\n]*\n.*?\[/TREE]""").find(diagram)?.value
+                        ?.takeIf { raw -> au.datacube.app.ui.common.AuResponseParser.parse(raw).any { it is au.datacube.app.ui.common.AuResponseBlock.Tree } }
+                    complete = notes + (treeBlock?.let { "\n\n$it" } ?: "")
+                    withContext(Dispatchers.Main) { response = complete; recordStage("Checking generated study content") }
+                } else {
+                    complete = generateStage(prepared.text, when (mode) {
+                        GeneratedStudyMode.PRACTICE -> "Generating practice questions"
+                        else -> "Generating revision forecast"
+                    }, when (mode) { GeneratedStudyMode.REVISION -> 1800; GeneratedStudyMode.PRACTICE -> 3072; else -> 1500 })
+                    check(complete.isNotBlank()) { "AU did not produce readable study content." }
+                    withContext(Dispatchers.Main) { response = complete; recordStage("Checking generated study content") }
+                }
                 if (mode == GeneratedStudyMode.NOTES) {
                     withContext(Dispatchers.Main) { recordStage("Validating the concept map") }
                     val blocks = au.datacube.app.ui.common.AuResponseParser.parse(complete)
