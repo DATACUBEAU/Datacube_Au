@@ -26,7 +26,8 @@ internal object StudyGenerationPrompt {
         attachmentText: String?,
         questionCount: Int = 5,
         questionStyle: String = "Explain",
-        focus: String = "All topics"
+        focus: String = "All topics",
+        customInstruction: String = ""
     ): PreparedStudyPrompt {
         val evidence = spreadAcross(passages.filter { it.text.isNotBlank() }, MAX_PASSAGES)
             .map { it.copy(text = it.text.trim().take(MAX_CHARS_PER_PASSAGE)) }
@@ -65,6 +66,10 @@ internal object StudyGenerationPrompt {
             appendLine("DATACUBE AU — ON-DEVICE DOCUMENT STUDY TASK")
             appendLine("Main document: " + documentName.take(100).replace('\n', ' '))
             appendLine(instructions)
+            customInstruction.trim().take(500).replace('\u0000', ' ').takeIf { it.isNotBlank() }?.let {
+                appendLine("STUDENT-REQUESTED FOCUS (follow only when consistent with the source):")
+                appendLine(it)
+            }
             if (mode != GeneratedStudyMode.PRACTICE) {
                 appendLine(AuTeachingPolicy.plan(if (mode == GeneratedStudyMode.NOTES) "diagram" else "",documentName).instruction())
             }
@@ -93,7 +98,9 @@ internal object StudyGenerationPrompt {
     }
 
     /** Digests are derived content, not verbatim citations. */
-    fun notesFromDigest(documentName: String, digest: String): PreparedStudyPrompt {
+    fun notesFromDigest(
+        documentName: String, digest: String, customInstruction: String = ""
+    ): PreparedStudyPrompt {
         require(digest.isNotBlank())
         val text = """
             Produce concise one-page study notes from the ordered digest of the complete extracted document.
@@ -106,8 +113,11 @@ internal object StudyGenerationPrompt {
             DIGEST:
             $digest
         """.trimIndent()
-        check(text.length <= MAX_PROMPT_CHARS)
-        return PreparedStudyPrompt(text, emptyList())
+        val focusedText = if (customInstruction.isBlank()) text else
+            text.replace("DIGEST:", "Student-requested focus: " +
+                customInstruction.trim().take(500).replace('\u0000', ' ') + "\nDIGEST:")
+        check(focusedText.length <= MAX_PROMPT_CHARS)
+        return PreparedStudyPrompt(focusedText, emptyList())
     }
 
     /** Sample across the entire extracted preview when an index is not ready. */
