@@ -362,6 +362,7 @@ class GeneratedStudySession {
                 withContext(Dispatchers.Main) {
                     currentCoroutineContext().ensureActive()
                     publishIfActive {
+                        recordStage("Failed: Study generation could not be completed")
                         error = failure.message ?: "AU could not generate study content."
                         runCatching { LocalNotificationService(app).showAiReady("$documentId-${mode.name}", "Study generation needs attention. Open AU to review.", mode.destination(documentId)) }
                     }
