@@ -1211,12 +1211,12 @@ fun SmartNoteWorkspace(
     var showOrderDialog by remember(documentId) { mutableStateOf(false) }
     var dontAskAgain by remember(documentId) { mutableStateOf(false) }
     val ready = LocalGenerativeEngine.installed(context)
-    fun startNotesGeneration(notesFirst: Boolean) {
-        if (dontAskAgain) {
+    fun startNotesGeneration(notesFirst: Boolean, fromDialog: Boolean = false) {
+        if (fromDialog && dontAskAgain) {
             val choice = if (notesFirst) "notes" else "diagram"
             orderPreferences.edit().putString("first_output", choice).apply()
             preferredOrder = choice
-        } else if (preferredOrder != null) {
+        } else if (fromDialog && preferredOrder != null) {
             orderPreferences.edit().remove("first_output").apply()
             preferredOrder = null
         }
@@ -1261,8 +1261,8 @@ fun SmartNoteWorkspace(
                         }
                     }
                 },
-                confirmButton = { TextButton(onClick = { startNotesGeneration(true) }) { Text("Notes first") } },
-                dismissButton = { TextButton(onClick = { startNotesGeneration(false) }) { Text("Diagram first") } }
+                confirmButton = { TextButton(onClick = { startNotesGeneration(true, fromDialog = true) }) { Text("Notes first") } },
+                dismissButton = { TextButton(onClick = { startNotesGeneration(false, fromDialog = true) }) { Text("Diagram first") } }
             )
         }
         AuReadAloudBar(notesSpeech)
