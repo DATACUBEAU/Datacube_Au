@@ -1293,7 +1293,7 @@ fun SmartNoteWorkspace(
                 ) {
                     Icon(Icons.Outlined.Notes, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text(if (session.response.isBlank()) "Generate Smart Note" else "Regenerate notes")
+                    Text(if (session.response.isBlank()) "Generate Notes and Diagram" else "Regenerate Notes and Diagram")
                 }
                 if (preferredOrder != null && !session.working) {
                     TextButton(onClick = { dontAskAgain = preferredOrder != null; showOrderDialog = true }) {
