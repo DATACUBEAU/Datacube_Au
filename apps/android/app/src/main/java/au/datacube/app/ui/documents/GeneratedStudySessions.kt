@@ -317,6 +317,10 @@ class GeneratedStudySession {
                     val diagram = if (notesFirst) generateStage(diagramPrompt, "Generating diagram", 650) else diagramFirst
                     val treeBlock = Regex("""(?s)\[TREE][^\n]*\n.*?\[/TREE]""").find(diagram)?.value
                         ?.takeIf { raw -> au.datacube.app.ui.common.AuResponseParser.parse(raw).any { it is au.datacube.app.ui.common.AuResponseBlock.Tree } }
+                    if (treeBlock == null) withContext(Dispatchers.Main) {
+                        error = "Notes are ready, but AU could not create a valid diagram. Regenerate to try again."
+                        recordStage("Diagram validation needs attention")
+                    }
                     complete = notes + (treeBlock?.let { "\n\n$it" } ?: "")
                     withContext(Dispatchers.Main) { response = complete; recordStage("Checking generated study content") }
                 } else {
