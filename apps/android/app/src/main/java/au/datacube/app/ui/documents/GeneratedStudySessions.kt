@@ -276,8 +276,12 @@ class GeneratedStudySession {
                         if (now - last >= 120) {
                             val shown = ModelOutputCleaner.streamingVisible(output.toString(), prepared.evidence.size)
                             withContext(Dispatchers.Main) {
-                                response = if (mode == GeneratedStudyMode.NOTES && label.contains("Diagram")) {
-                                    if (notesFirst) answer.toString().trim() + "\n\n" + shown else shown + "\n\n" + answer.toString().trim()
+                                response = if (mode == GeneratedStudyMode.NOTES && answer.isNotBlank()) {
+                                    if (label.contains("Diagram")) {
+                                        if (notesFirst) answer.toString().trim() + "\n\n" + shown else shown + "\n\n" + answer.toString().trim()
+                                    } else {
+                                        if (notesFirst) shown + "\n\n" + answer.toString().trim() else answer.toString().trim() + "\n\n" + shown
+                                    }
                                 } else shown
                                 recordStage(if (shown.isBlank()) "Receiving model output · waiting for readable content"
                                     else "$label · ${shown.length} characters")
@@ -293,8 +297,10 @@ class GeneratedStudySession {
                     val sourceForDiagram = sequential?.text ?: prepared.evidence.joinToString("\n\n") { it.text }
                     val diagramPrompt = StudyGenerationPrompt.diagramFromSource(documentName, sourceForDiagram)
                     val diagramFirst = if (notesFirst) "" else generateStage(diagramPrompt, "Generating diagram", 650)
+                    if (diagramFirst.isNotBlank()) answer.append(diagramFirst)
                     val notes = generateStage(prepared.text, "Generating study notes", 1500)
                     check(notes.isNotBlank()) { "AU did not produce readable study notes." }
+                    if (notesFirst) answer.append(notes)
                     val diagram = if (notesFirst) generateStage(diagramPrompt, "Generating diagram", 650) else diagramFirst
                     val treeBlock = Regex("""(?s)\[TREE][^\n]*\n.*?\[/TREE]""").find(diagram)?.value
                         ?.takeIf { raw -> au.datacube.app.ui.common.AuResponseParser.parse(raw).any { it is au.datacube.app.ui.common.AuResponseBlock.Tree } }
