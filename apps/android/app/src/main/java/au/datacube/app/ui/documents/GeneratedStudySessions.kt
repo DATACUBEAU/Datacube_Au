@@ -303,6 +303,17 @@ class GeneratedStudySession {
                     val notes = generateStage(prepared.text, "Generating study notes", 1500)
                     check(notes.isNotBlank()) { "AU did not produce readable study notes." }
                     if (notesFirst) answer.append(notes)
+                    withContext(Dispatchers.Main) {
+                        response = if (notesFirst) notes else answer.toString().trim() + "\n\n" + notes
+                        recordStage("Checking and saving Notes before Diagram")
+                    }
+                    check(GeneratedStudySectionParser.parse(notes).isNotEmpty()) {
+                        "AU did not produce readable study-note sections."
+                    }
+                    if (sourceHash != null) {
+                        PersistentStudyNotes.save(app.filesDir, documentId, sourceHash, notes,
+                            prepared.evidence.map { SourceSnippet(it.text, it.page) }, sequential?.blocks ?: 0)
+                    }
                     val diagram = if (notesFirst) generateStage(diagramPrompt, "Generating diagram", 650) else diagramFirst
                     val treeBlock = Regex("""(?s)\[TREE][^\n]*\n.*?\[/TREE]""").find(diagram)?.value
                         ?.takeIf { raw -> au.datacube.app.ui.common.AuResponseParser.parse(raw).any { it is au.datacube.app.ui.common.AuResponseBlock.Tree } }
