@@ -1321,20 +1321,20 @@ fun SmartNoteWorkspace(
                         modifier = Modifier.weight(1f),
                         selected = !conceptTree,
                         onClick = { conceptTree = false },
-                        label = { Text("Study notes") }
+                        label = { Text("Notes") }
                     )
                     FilterChip(
                         modifier = Modifier.weight(1f),
                         selected = conceptTree,
                         onClick = { conceptTree = true },
-                        label = { Text("Concept tree") }
+                        label = { Text("Diagram") }
                     )
                 }
                 Text(if (session.processedBlocks > 0) "Prepared from all extracted text in ${session.processedBlocks} sequential sections. The summary may omit details; consult the original." else "Based on selected source passages. Check the original document for complete coverage.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (conceptTree) {
                     if (conceptBlock != null) AuRichResponse(conceptBlock)
-                    else Text(if (session.working) "Preparing concept map…" else "No separate concept map was generated. Regenerate notes to try again.",
+                    else Text(if (session.working) "Preparing concept map…" else "No separate diagram was generated. Regenerate to try again.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     sections.forEach { section ->
