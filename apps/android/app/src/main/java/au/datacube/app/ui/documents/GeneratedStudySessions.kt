@@ -206,28 +206,28 @@ class GeneratedStudySession {
         val app = context.applicationContext
         working = true
         error = null
+        activitySteps = emptyList()
         recordStage("Reading document")
         response = ""
-        activitySteps = emptyList()
         sources = emptyList()
         processedBlocks = 0
         val attached = attachmentText
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                withContext(Dispatchers.Main) { stage = "Checking extracted document and saved notes" }
+                withContext(Dispatchers.Main) { recordStage("Checking extracted document and saved notes") }
                 val sourceHash = if (mode == GeneratedStudyMode.NOTES) PersistentStudyNotes.sourceHash(app.filesDir,documentId) else null
                 val sourceFile = ExtractedTextStore.fileFor(app.filesDir, documentId)
                 val sequential = if (mode == GeneratedStudyMode.NOTES && sourceFile.isFile) {
                     val hash = requireNotNull(sourceHash) { "The extracted document exceeds the verified local study limit." }
                     SequentialDocumentDigest.build(app, documentId, sourceFile, hash,
-                        onStage = { event -> withContext(Dispatchers.Main) { stage = event } }) { count ->
+                        onStage = { event -> withContext(Dispatchers.Main) { recordStage(event) } }) { count ->
                         withContext(Dispatchers.Main) {
                             processedBlocks = count
                             recordStage("Reading sequentially · $count sections prepared")
                         }
                     }
                 } else null
-                if (sequential == null) withContext(Dispatchers.Main) { stage = "Retrieving relevant source passages" }
+                if (sequential == null) withContext(Dispatchers.Main) { recordStage("Retrieving relevant source passages") }
                 val excerpts = if (sequential != null) emptyList() else runCatching {
                     val index = LocalPassageIndex(app)
                     try {
@@ -265,7 +265,7 @@ class GeneratedStudySession {
                 var last = 0L
                 LocalGenerativeEngine.generate(app, prepared.text, studyTask = true, studyVisuals = false,
                     studyOutputTokens = when (mode) { GeneratedStudyMode.NOTES -> 1500; GeneratedStudyMode.REVISION -> 1800; GeneratedStudyMode.PRACTICE -> 3072 },
-                    onStage = { event -> withContext(Dispatchers.Main) { stage = event } }) { chunk ->
+                    onStage = { event -> withContext(Dispatchers.Main) { recordStage(event) } }) { chunk ->
                     check(answer.length + chunk.length <= 24_000) { "Study output is too long. Request a smaller study set." }
                     answer.append(chunk)
                     val now = SystemClock.elapsedRealtime()
@@ -275,24 +275,24 @@ class GeneratedStudySession {
                         else ModelOutputCleaner.visible(answer.toString(), prepared.evidence.size)
                         withContext(Dispatchers.Main) {
                             response = shown
-                            recordStage(when {)
+                            recordStage(when {
                                 shown.isBlank() -> "Receiving model output · waiting for readable content"
                                 mode == GeneratedStudyMode.NOTES && (answer.contains("[TREE]") || answer.contains("[WORKFLOW]")) -> "Notes drafted · building concept map"
                                 mode == GeneratedStudyMode.NOTES -> "Writing study notes · ${shown.length} characters"
                                 mode == GeneratedStudyMode.PRACTICE -> "Writing practice questions"
                                 else -> "Writing revision forecast · ${shown.length} characters"
-                            }
+                            })
                         }
                         last = now
                     }
                 }
-                withContext(Dispatchers.Main) { stage = "Checking generated study content" }
+                withContext(Dispatchers.Main) { recordStage("Checking generated study content") }
                 var complete = (if (mode == GeneratedStudyMode.NOTES)
                     ModelOutputCleaner.streamingVisible(answer.toString(), prepared.evidence.size, final = true)
                 else ModelOutputCleaner.visible(answer.toString(), prepared.evidence.size)).trim()
                 check(complete.isNotBlank()) { "AU did not produce readable study content." }
                 if (mode == GeneratedStudyMode.NOTES) {
-                    withContext(Dispatchers.Main) { stage = "Validating the concept map" }
+                    withContext(Dispatchers.Main) { recordStage("Validating the concept map") }
                     val blocks = au.datacube.app.ui.common.AuResponseParser.parse(complete)
                     val hasConceptMap = blocks.any { it is au.datacube.app.ui.common.AuResponseBlock.Tree ||
                         it is au.datacube.app.ui.common.AuResponseBlock.Workflow }
@@ -318,7 +318,7 @@ class GeneratedStudySession {
                     }
                 }
                 if (mode == GeneratedStudyMode.NOTES && sourceHash != null) {
-                    withContext(Dispatchers.Main) { stage = "Saving Smart Notes for offline use" }
+                    withContext(Dispatchers.Main) { recordStage("Saving Smart Notes for offline use") }
                     PersistentStudyNotes.save(app.filesDir,documentId,sourceHash,complete,sources, sequential?.blocks ?: 0)
                 }
                 withContext(Dispatchers.Main) {
@@ -349,7 +349,7 @@ class GeneratedStudySession {
         job.invokeOnCompletion { cause ->
             scope.launch(Dispatchers.Main) {
                 if (!disposed && generation === job) {
-                    if (cause is CancellationException) stage = "Stopped"
+                    if (cause is CancellationException) recordStage("Stopped")
                     working = false
                     generation = null
                 }
