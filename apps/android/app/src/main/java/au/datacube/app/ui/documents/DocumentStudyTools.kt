@@ -1216,6 +1216,9 @@ fun SmartNoteWorkspace(
             val choice = if (notesFirst) "notes" else "diagram"
             orderPreferences.edit().putString("first_output", choice).apply()
             preferredOrder = choice
+        } else if (preferredOrder != null) {
+            orderPreferences.edit().remove("first_output").apply()
+            preferredOrder = null
         }
         showOrderDialog = false
         session.generate(context, documentId, documentName, textPreview.orEmpty(),
