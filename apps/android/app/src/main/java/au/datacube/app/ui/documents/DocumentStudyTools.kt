@@ -1293,7 +1293,7 @@ fun SmartNoteWorkspace(
                     Text(if (session.response.isBlank()) "Generate Smart Note" else "Regenerate notes")
                 }
                 if (preferredOrder != null && !session.working) {
-                    TextButton(onClick = { dontAskAgain = false; showOrderDialog = true }) {
+                    TextButton(onClick = { dontAskAgain = preferredOrder != null; showOrderDialog = true }) {
                         Text("Change generation order")
                     }
                 }
@@ -1302,7 +1302,7 @@ fun SmartNoteWorkspace(
                     Spacer(Modifier.height(10.dp))
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                     Text(session.stage, style = MaterialTheme.typography.bodySmall)
-                    AuActivityTimeline(session.activitySteps)
+                    StudyActivityTimeline(session.activitySteps, session.working)
                     au.datacube.app.ui.common.AuElapsedFeedback(session.stage)
                     TextButton(onClick = session::stop) { Text("Stop") }
                 }
@@ -1528,7 +1528,7 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
                 if (session.working) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                     Text(session.stage.ifBlank { "Preparing practice questions" }, style = MaterialTheme.typography.bodySmall)
-                    AuActivityTimeline(session.activitySteps)
+                    StudyActivityTimeline(session.activitySteps, session.working)
                     au.datacube.app.ui.common.AuElapsedFeedback(session.stage)
                     TextButton(onClick = { requested = false; session.stop() }) { Text("Stop") }
                 } else if (!requested && session.error == null && questions.isNotEmpty()) {
