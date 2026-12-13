@@ -249,7 +249,6 @@ fun PodcastConversationPanel(
                     if (listening && !session.paused && activeSpeakerIndex < 0) CircularProgressIndicator(
                         Modifier.size(18.dp), strokeWidth = 2.dp)
                 }
-                if (listening) TextButton(onClick = session::stopPlayback) { Text("Stop audio") }
                 if (!listening && session.resumeTurn > 0) TextButton(onClick = session::restartPlayback) { Text("Restart") }
                 OutlinedButton(
                     onClick = {
