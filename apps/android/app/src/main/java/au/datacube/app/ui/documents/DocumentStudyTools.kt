@@ -1241,7 +1241,24 @@ fun SmartNoteWorkspace(
     val notesSpeech = rememberAuReadAloud("smart-notes:$documentId")
     LaunchedEffect(documentId, textPreview) { if (!textPreview.isNullOrBlank()) session.restoreNotes(context,documentId) }
 
-    ToolPage("Smart Note", "Read structured study notes or explore a concept tree.") {
+    ToolPage("Smart Note", "Generate grounded study notes and a separate concept diagram.") {
+        if (showOrderDialog) {
+            AlertDialog(
+                onDismissRequest = { showOrderDialog = false },
+                title = { Text("Choose what AU generates first") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("AU generates the two outputs one after the other to reduce device load.")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = dontAskAgain, onCheckedChange = { dontAskAgain = it })
+                            Text("Don't ask again")
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { startNotesGeneration(true) }) { Text("Notes first") } },
+                dismissButton = { TextButton(onClick = { startNotesGeneration(false) }) { Text("Diagram first") } }
+            )
+        }
         AuReadAloudBar(notesSpeech)
         if (textPreview.isNullOrBlank()) {
             SourceUnavailableCard(previewLoading, null)
