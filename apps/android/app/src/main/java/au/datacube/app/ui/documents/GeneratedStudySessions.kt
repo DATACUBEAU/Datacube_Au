@@ -160,9 +160,11 @@ class GeneratedStudySession {
     var attaching by mutableStateOf(false)
         private set
 
-    private fun recordStage(value: String) {
+    private fun recordStage(value: String, addToTimeline: Boolean = true) {
         stage = value
-        if (activitySteps.lastOrNull() != value) activitySteps = (activitySteps + value).takeLast(24)
+        if (addToTimeline && activitySteps.lastOrNull() != value) {
+            activitySteps = (activitySteps + value).takeLast(24)
+        }
     }
 
     fun restoreNotes(context: Context, documentId: String) {
@@ -224,7 +226,7 @@ class GeneratedStudySession {
                         onStage = { event -> withContext(Dispatchers.Main) { recordStage(event) } }) { count ->
                         withContext(Dispatchers.Main) {
                             processedBlocks = count
-                            recordStage("Reading sequentially · $count sections prepared")
+                            recordStage("Reading sequentially · $count sections prepared", addToTimeline = false)
                         }
                     }
                 } else null
@@ -284,7 +286,7 @@ class GeneratedStudySession {
                                     }
                                 } else shown
                                 recordStage(if (shown.isBlank()) "Receiving model output · waiting for readable content"
-                                    else "$label · ${shown.length} characters")
+                                    else "$label · ${shown.length} characters", addToTimeline = false)
                             }
                             last = now
                         }
