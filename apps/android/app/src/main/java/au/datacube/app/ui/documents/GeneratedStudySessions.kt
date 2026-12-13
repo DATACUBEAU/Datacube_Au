@@ -299,7 +299,13 @@ class GeneratedStudySession {
                     val sourceForDiagram = sequential?.text ?: prepared.evidence.joinToString("\n\n") { it.text }
                     val diagramPrompt = StudyGenerationPrompt.diagramFromSource(documentName, sourceForDiagram)
                     val diagramFirst = if (notesFirst) "" else generateStage(diagramPrompt, "Generating diagram", 650)
-                    if (diagramFirst.isNotBlank()) answer.append(diagramFirst)
+                    if (diagramFirst.isNotBlank()) {
+                        answer.append(diagramFirst)
+                        withContext(Dispatchers.Main) {
+                            response = diagramFirst
+                            recordStage("Diagram ready · preparing Notes")
+                        }
+                    }
                     val notes = generateStage(prepared.text, "Generating study notes", 1500)
                     check(notes.isNotBlank()) { "AU did not produce readable study notes." }
                     if (notesFirst) answer.append(notes)
