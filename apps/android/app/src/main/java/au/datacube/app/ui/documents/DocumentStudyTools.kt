@@ -790,7 +790,8 @@ fun DocumentChatWorkspace(
                                         val promptStarted = SystemClock.elapsedRealtime()
                                         val grounded = withContext(Dispatchers.Default) {
                                             GroundedRagPlanner.build(plan.contextualQuestion ?: cleanPrompt, previous,
-                                                evidence, compact = compact, effort = requestEffort, retrievalLimit = retrievalLimit)
+                                                evidence, compact = compact, effort = requestEffort,
+                                                retrievalLimit = retrievalLimit, documentOverview = plan.overview)
                                         }
                                         events += "Context preparation · ${SystemClock.elapsedRealtime() - promptStarted} ms"
                                         events += "Built context from ${grounded.evidence.size} source passages"
