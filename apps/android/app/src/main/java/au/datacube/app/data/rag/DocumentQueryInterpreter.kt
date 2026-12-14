@@ -86,11 +86,15 @@ object DocumentQueryInterpreter {
             """\b(?:visual(?:ly)?(?:\s+present(?:ation)?|\s+explanation)?|show|draw|illustrate|visuali[sz]e)\b[\s\S]{0,120}\b(?:this|the|my|uploaded)?\s*(?:document|doc|file|pdf|book|notebook|notes?|material)\b""",
             RegexOption.IGNORE_CASE
         ).containsMatchIn(query)
+        val wholeDocumentDiagram = Regex(
+            """\b(?:create|make|generate|draw|show|build)\s+(?:a\s+)?(?:simple\s+|native\s+)?(?:diagram|flowchart|flow\s+chart|concept\s+map|mind\s+map|chart|graph)\b[\s\S]{0,120}\b(?:this|the|my|uploaded)?\s*(?:document|doc|file|pdf|book|notebook|notes?|material)\b""",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(query)
         val wholeDocumentStudy = Regex(
             """\b(?:create|make|generate)\s+(?:some\s+)?(?:practice\s+)?(?:questions|a\s+quiz|a\s+test)\b[\s\S]{0,100}\b(?:this|the|my|uploaded)?\s*(?:document|doc|file|pdf|book|notebook|notes?|material)\b""",
             RegexOption.IGNORE_CASE
         ).containsMatchIn(query)
-        val overview = (wholeDocumentSummary || wholeDocumentVisual || wholeDocumentStudy ||
+        val overview = (wholeDocumentSummary || wholeDocumentVisual || wholeDocumentDiagram || wholeDocumentStudy ||
             (asksOverview && specificTerms.isEmpty()) || wholeDocumentTeaching || introductoryOverview) &&
             contextualQuestion == null
         if (overview) return DocumentQueryPlan(query.trim(), true, emptyMap(),
