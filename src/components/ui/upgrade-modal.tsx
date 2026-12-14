@@ -33,7 +33,7 @@ const FEATURE_COPY: Record<string, FeatureCopy> = {
     bullets: [
       "Query any document in your workspace in one conversation",
       "Real-time cross-document context and synthesis",
-      "Collaborative AI with memory across all your files",
+      "Collaborative AO with memory across all your files",
       "Instant answers with cited sources from multiple docs",
     ],
   },
@@ -42,7 +42,7 @@ const FEATURE_COPY: Record<string, FeatureCopy> = {
     description: "Transform your documents into structured study materials in seconds.",
     icon: BrainCircuit,
     bullets: [
-      "AI-generated study notes and concept summaries",
+      "AO-generated study notes and concept summaries",
       "Interactive concept maps and topic breakdowns",
       "Auto-extracted key terms and definitions",
       "Export-ready revision materials for any subject",
