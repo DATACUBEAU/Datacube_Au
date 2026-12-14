@@ -978,6 +978,23 @@ fun DocumentChatWorkspace(
                                     }
                                 }
                             }
+                            if (!message.generating && message.generationError == null &&
+                                message.answer.isNotBlank() && message.matches.isNotEmpty()) {
+                                DocumentNextStepPlanner.suggest(
+                                    message.question, message.answer, message.overview
+                                )?.let { nextStep ->
+                                    TextButton(
+                                        onClick = {
+                                            speech.stop()
+                                            followLatest = true
+                                            submitQuestion(nextStep.prompt, displayQuestion = nextStep.label)
+                                        },
+                                        enabled = !session.searching
+                                    ) {
+                                        Text("Next: ${nextStep.label}")
+                                    }
+                                }
+                            }
                             if (message.generationError != null) {
                                 Text(message.generationError,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
