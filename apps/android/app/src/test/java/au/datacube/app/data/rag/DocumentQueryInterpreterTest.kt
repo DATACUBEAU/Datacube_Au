@@ -110,6 +110,17 @@ class DocumentQueryInterpreterTest {
         ).overview)
     }
 
+    @Test fun createDiagramFromDocumentUsesWholeDocumentOverview() {
+        assertTrue(DocumentQueryInterpreter.understand(
+            "Create a simple flowchart of the main process in this document",
+            "A chapter describing a multi-step process."
+        ).overview)
+        assertTrue(DocumentQueryInterpreter.understand(
+            "Create a useful native visual explanation using the uploaded document",
+            "A chapter describing a multi-step process."
+        ).overview)
+    }
+
     @Test fun specificDocumentQuestionDoesNotBecomeOverview() {
         val source = "ATP stores energy. Photosynthesis converts light energy."
         assertFalse(DocumentQueryInterpreter.understand("Explain ATP in this document", source).overview)
