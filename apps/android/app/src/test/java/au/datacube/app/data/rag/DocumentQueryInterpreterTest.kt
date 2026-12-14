@@ -88,6 +88,25 @@ class DocumentQueryInterpreterTest {
     }
 
 
+    @Test fun colloquialSumUpRequestUsesWholeDocumentOverview() {
+        assertTrue(DocumentQueryInterpreter.understand(
+            "Sum up this document", "A chapter about dimensionality reduction."
+        ).overview)
+        assertTrue(DocumentQueryInterpreter.understand(
+            "Can you sum it up?", "A chapter about dimensionality reduction."
+        ).overview)
+    }
+
+    @Test fun gistAndVisualPresentationRequestsUseWholeDocumentOverview() {
+        assertTrue(DocumentQueryInterpreter.understand(
+            "Give me the gist of this notebook", "A notebook about neural networks."
+        ).overview)
+        assertTrue(DocumentQueryInterpreter.understand(
+            "Give me a visual presentation of this document",
+            "A notebook about neural networks."
+        ).overview)
+    }
+
     @Test fun specificDocumentQuestionDoesNotBecomeOverview() {
         val source = "ATP stores energy. Photosynthesis converts light energy."
         assertFalse(DocumentQueryInterpreter.understand("Explain ATP in this document", source).overview)
