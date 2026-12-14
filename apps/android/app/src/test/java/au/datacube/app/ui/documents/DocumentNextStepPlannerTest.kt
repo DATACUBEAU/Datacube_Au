@@ -24,7 +24,7 @@ class DocumentNextStepPlannerTest {
     @Test fun failedVisualSuggestsSimplerDiagramInsteadOfPretendingItRendered() {
         val next = DocumentNextStepPlanner.suggest(
             "Give me a visual presentation of this document",
-            "[MAP] invalid\\nThe requested visual could not be rendered from this response.",
+            "[MAP] invalid\nThe requested visual could not be rendered from this response.",
             overview = true
         )
         assertEquals("Try a simpler diagram", next?.label)
