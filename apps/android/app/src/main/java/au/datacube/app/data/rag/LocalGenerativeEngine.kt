@@ -272,7 +272,7 @@ object LocalGenerativeEngine {
             val conversation = checkNotNull(engine).createConversation(
                 ConversationConfig(
                     systemInstruction = Contents.of(
-                        (if (reviewTask) "" else AO_IDENTITY + " ") +
+                        (if (reviewTask || studyTask) "" else AO_IDENTITY + " ") +
                         (if (image != null) {
                             "You are AO, an offline visual assistant. Answer the question using the supplied image. " +
                                 "Describe visible evidence accurately; state uncertainty when text or details are unreadable. " +
