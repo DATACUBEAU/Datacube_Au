@@ -2,8 +2,8 @@
 
 **Prepared:** 14 December 2026  
 **Repository:** DATACUBEAU/Datacube_Au  
-**Implementation branch:** fix/android-rag-generation-guardrails-pr229  
-**Parent work:** draft PR #229, feat/android-study-tools-workspaces, exact parent head 66f1214ca41e73aa6d21eccddcfdc39e374072f2  
+**Implementation branch:** fix/android-rag-generation-guardrails-v2  
+**Parent work:** draft PR #229, feat/android-study-tools-workspaces, exact parent head be03cfa5cf975634a6354ecedd6e75dfb19cac57  
 **Scope:** Android local document lifecycle, retrieval/embedding persistence, study generation limits, and native diagram generation. This is an engineering continuation, not release authorization.
 
 ## 1. Required continuity material read before implementation
@@ -122,7 +122,7 @@ Remaining engineering risks to verify:
 
 ## 5. Changes made in this continuation
 
-Branch: fix/android-rag-generation-guardrails-pr229, based on PR #229's exact head 66f1214ca41e73aa6d21eccddcfdc39e374072f2.
+Branch: fix/android-rag-generation-guardrails-v2, based on PR #229's exact head be03cfa5cf975634a6354ecedd6e75dfb19cac57.
 
 - Hardened StudyGenerationPrompt.prepare(): student free text is explicitly bracketed as focus/preference data; the final application-enforced task contract appears after it. Practice cannot increase the selected 1–15 maximum or change the four-field schema. Fewer questions are allowed when evidence does not support the requested maximum.
 - Hardened notesFromDigest() so focus text cannot change the Notes task.
