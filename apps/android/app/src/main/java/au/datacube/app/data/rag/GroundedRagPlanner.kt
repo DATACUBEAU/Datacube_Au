@@ -39,7 +39,10 @@ object GroundedRagPlanner {
         val candidates = passages.filter { it.text.isNotBlank() }.take(limit)
         require(candidates.isNotEmpty()) { "No supporting document text was retrieved." }
         val budget = if (limit > 5) 16_500 else 12_500
+        val fullDocumentDigest = documentOverview && candidates.size == 1 &&
+            candidates.first().page == null && candidates.first().text.startsWith("Full-document digest from ")
         val maxPassageChars = when {
+            fullDocumentDigest -> 5_000
             effort == AuEffort.FAST -> 850
             limit > 5 -> 1000
             else -> 1300
