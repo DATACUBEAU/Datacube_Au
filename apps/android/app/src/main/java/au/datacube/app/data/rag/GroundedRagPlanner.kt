@@ -51,7 +51,7 @@ object GroundedRagPlanner {
             if (documentOverview) {
                 val visualTask = teaching.visual == AuTeachingPolicy.Visual.REQUESTED
                 val practiceTask = Regex(
-                    """\\b(?:create|make|generate)\\s+(?:some\\s+)?(?:practice\\s+)?(?:questions|a\\s+quiz|a\\s+test)\\b""",
+                    """\b(?:create|make|generate)\s+(?:some\s+)?(?:practice\s+)?(?:questions|a\s+quiz|a\s+test)\b""",
                     RegexOption.IGNORE_CASE
                 ).containsMatchIn(question)
                 when {
