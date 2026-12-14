@@ -79,7 +79,6 @@ class DataCubeViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             var importedCount = 0
             try {
-                requireSearchModelForImport()
                 val resolver = getApplication<Application>().contentResolver
                 for (uri in uris) {
                     val displayName = withContext(Dispatchers.IO) {
@@ -172,7 +171,6 @@ class DataCubeViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             var importedCount = 0
             try {
-                requireSearchModelForImport()
                 // Copy and enqueue sequentially: large batches never fan out dozens
                 // of simultaneous file streams or database writes on the UI thread.
                 for (uri in uris) {
