@@ -76,6 +76,7 @@ import au.datacube.app.data.rag.GroundedRagPlanner
 import au.datacube.app.data.rag.RagEvidence
 import au.datacube.app.data.rag.RagTurn
 import au.datacube.app.data.rag.StudyContentQuality
+import au.datacube.app.data.rag.SequentialDocumentDigest
 import android.os.SystemClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -629,28 +630,48 @@ fun DocumentChatWorkspace(
                                     var matches: List<SourceSnippet>
                                     var usedSemantic = false
                                     if (plan.overview) {
-                                        session.searchingStage = "Collecting source excerpts"
-                                        val indexedOverview = withContext(Dispatchers.IO) {
-                                            runCatching {
-                                                val index = LocalPassageIndex(context)
-                                                try {
-                                                    val source = ExtractedTextStore.fileFor(context.filesDir, documentId)
-                                                    index.overview(documentId, source, limit = 8)
-                                                } finally {
-                                                    index.close()
-                                                }
-                                            }.getOrElse { if (it is CancellationException) throw it; emptyList() }
-                                        }
-                                        val overviewCandidates = if (indexedOverview.isNotEmpty()) {
-                                            indexedOverview.map { RagEvidence(it.text, it.page) }
+                                        val source = ExtractedTextStore.fileFor(context.filesDir, documentId)
+                                        val fullDigest = if (plan.fullDocumentContext) {
+                                            session.searchingStage = "Preparing a full-document summary"
+                                            val hash = PersistentStudyNotes.sourceHash(context.filesDir, documentId)
+                                                ?: throw IllegalStateException("This document is too large or not fully extracted for a complete summary. Finish document processing or use a smaller file.")
+                                            SequentialDocumentDigest.build(
+                                                context, documentId, source, hash,
+                                                onStage = { stage -> withContext(Dispatchers.Main) {
+                                                    session.searchingStage = stage
+                                                    if (events.lastOrNull() != stage) events += stage
+                                                } },
+                                                onProgress = { count -> withContext(Dispatchers.Main) {
+                                                    session.searchingStage = "Summarized " + count + " document batches · progress saved"
+                                                } }
+                                            )
+                                        } else null
+                                        if (fullDigest != null) {
+                                            matches = listOf(SourceSnippet(
+                                                "Full-document digest from " + fullDigest.blocks + " sequential source batches:\n" + fullDigest.text,
+                                                null, documentId, documentName
+                                            ))
+                                            events += "Built a resumable digest from the complete extracted document"
                                         } else {
-                                            sourceSnippets(textPreview).map { RagEvidence(it.text, it.page) }
+                                            session.searchingStage = "Collecting representative source excerpts"
+                                            val indexedOverview = withContext(Dispatchers.IO) {
+                                                runCatching {
+                                                    val index = LocalPassageIndex(context)
+                                                    try { index.overview(documentId, source, limit = 8) }
+                                                    finally { index.close() }
+                                                }.getOrElse { if (it is CancellationException) throw it; emptyList() }
+                                            }
+                                            val overviewCandidates = if (indexedOverview.isNotEmpty()) {
+                                                indexedOverview.map { RagEvidence(it.text, it.page) }
+                                            } else {
+                                                sourceSnippets(textPreview).map { RagEvidence(it.text, it.page) }
+                                            }
+                                            matches = StudyContentQuality.chooseOverview(overviewCandidates)
+                                                .map { SourceSnippet(it.text, it.page) }
+                                            events += if (indexedOverview.isNotEmpty())
+                                                "Sampled representative passages across the document index"
+                                            else "Selected source passages from the available preview"
                                         }
-                                        matches = StudyContentQuality.chooseOverview(overviewCandidates)
-                                            .map { SourceSnippet(it.text, it.page) }
-                                        events += if (indexedOverview.isNotEmpty())
-                                            "Sampled passages across the complete document index"
-                                        else "Selected source passages from the available preview"
                                     } else {
                                         suspend fun retrieveOne(query: String): List<SourceSnippet> {
                                         session.searchingStage = "Searching document text"
