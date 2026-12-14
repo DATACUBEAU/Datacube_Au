@@ -49,20 +49,9 @@ class DataCubeViewModel(app: Application) : AndroidViewModel(app) {
             emptyList()
         )
 
-    private fun requireSearchModelForImport() {
-        val app = getApplication<Application>()
-        // Preserve basic document reading for legacy Android devices which cannot
-        // initialize the semantic runtime. Supported devices require the model.
-        check(android.os.Build.VERSION.SDK_INT < 28 ||
-            au.datacube.app.data.rag.LocalEmbeddingRuntime.available(app)) {
-            "Install the required search model in Models before importing documents."
-        }
-    }
-
     fun import(uri: Uri, name: String, done: (Result<Unit>) -> Unit) {
         viewModelScope.launch {
             try {
-                requireSearchModelForImport()
                 val imported = repository.import(
                     uri,
                     getApplication<Application>().contentResolver,
