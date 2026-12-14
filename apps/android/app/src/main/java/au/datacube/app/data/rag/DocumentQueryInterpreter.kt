@@ -96,9 +96,8 @@ object DocumentQueryInterpreter {
             RegexOption.IGNORE_CASE
         ).containsMatchIn(query)
         val fullDocumentRequest = wholeDocumentSummary || wholeDocumentVisual || wholeDocumentDiagram || wholeDocumentStudy
-        val overview = (wholeDocumentRequest || (wholeDocumentStudy && contextualQuestion == null) ||
-            (asksOverview && specificTerms.isEmpty()) || wholeDocumentTeaching || introductoryOverview) &&
-            (contextualQuestion == null || fullDocumentRequest)
+        val overview = fullDocumentRequest ||
+            ((asksOverview && specificTerms.isEmpty()) || wholeDocumentTeaching || introductoryOverview)
         if (overview) return DocumentQueryPlan(query.trim(), true, emptyMap(),
             contextualQuestion = contextualQuestion,
             fullDocumentContext = fullDocumentRequest)
