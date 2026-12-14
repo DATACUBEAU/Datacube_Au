@@ -65,7 +65,7 @@ const FEATURE_COPY: Record<string, FeatureCopy> = {
     icon: SquarePen,
     bullets: [
       "Generate custom practice papers from your documents",
-      "Instant AI marking with detailed feedback",
+      "Instant AO marking with detailed feedback",
       "Performance insights and weak-area identification",
       "Unlimited exam attempts with varied question sets",
     ],
