@@ -9,7 +9,8 @@ data class DocumentQueryPlan(
     val overview: Boolean,
     val correctedTerms: Map<String, String>,
     val clarification: String? = null,
-    val contextualQuestion: String? = null
+    val contextualQuestion: String? = null,
+    val fullDocumentContext: Boolean = false
 )
 
 object DocumentQueryInterpreter {
@@ -98,7 +99,8 @@ object DocumentQueryInterpreter {
             (asksOverview && specificTerms.isEmpty()) || wholeDocumentTeaching || introductoryOverview) &&
             contextualQuestion == null
         if (overview) return DocumentQueryPlan(query.trim(), true, emptyMap(),
-            contextualQuestion = contextualQuestion)
+            contextualQuestion = contextualQuestion,
+            fullDocumentContext = wholeDocumentSummary || wholeDocumentVisual || wholeDocumentDiagram)
 
         // The preview is intentionally bounded; never imply that these
         // corrections cover all the vocabulary of a larger extracted document.
