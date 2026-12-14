@@ -7,7 +7,7 @@ internal data class DocumentNextStep(val label: String, val prompt: String)
 
 internal object DocumentNextStepPlanner {
     private val visualBlock = Regex(
-        """(?is)\\[(?:TREE|FLOW|WORKFLOW|SKETCH|BAR|PIE|FORMULA|STEPS|MAP|PLOT|SCATTER|TIMELINE|PEOPLE)]"""
+        """(?is)\[(?:TREE|FLOW|WORKFLOW|SKETCH|BAR|PIE|FORMULA|STEPS|MAP|PLOT|SCATTER|TIMELINE|PEOPLE)]"""
     )
 
     fun suggest(question: String, answer: String, overview: Boolean): DocumentNextStep? {
@@ -21,7 +21,7 @@ internal object DocumentNextStepPlanner {
         if (overview) {
             return DocumentNextStep(
                 "Create a concept diagram",
-                "Summarize the key concepts in this document and create a concept map showing only relationships supported by the source. Use the full uploaded document, not unrelated general knowledge."
+                "Summarize the key concepts in this document and create a concept map showing only relationships supported by the source. Use the retrieved passages sampled across the uploaded document, not unrelated general knowledge."
             )
         }
         if (AuTeachingPolicy.plan(question).visual == AuTeachingPolicy.Visual.REQUESTED) {
