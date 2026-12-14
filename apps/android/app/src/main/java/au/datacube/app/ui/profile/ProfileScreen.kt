@@ -200,10 +200,10 @@ fun ProfileScreen(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Cloud AI", fontWeight = FontWeight.SemiBold)
+                        Text("Cloud AO", fontWeight = FontWeight.SemiBold)
                         Text("Coming soon", color = MaterialTheme.colorScheme.primary,
                             style = MaterialTheme.typography.labelMedium)
-                        Text("AU currently runs AI on your device. Cloud models and AU credits are not available yet.",
+                        Text("AO currently runs on your device. Cloud models and AO credits are not available yet.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
