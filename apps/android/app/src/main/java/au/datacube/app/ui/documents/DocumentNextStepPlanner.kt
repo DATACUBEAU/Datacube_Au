@@ -12,6 +12,13 @@ internal object DocumentNextStepPlanner {
 
     fun suggest(question: String, answer: String, overview: Boolean): DocumentNextStep? {
         if (answer.isBlank()) return null
+        if (answer.contains("requested visual could not be rendered", ignoreCase = true) ||
+            answer.contains("This visual could not be rendered", ignoreCase = true)) {
+            return DocumentNextStep(
+                "Try a simpler diagram",
+                "Create a simple native flowchart of the main process in this document. Use only relationships and steps explicitly supported by the retrieved passages. Keep it to 3–6 clear steps and use the exact native FLOW format."
+            )
+        }
         if (visualBlock.containsMatchIn(answer)) {
             return DocumentNextStep(
                 "Create practice questions",
