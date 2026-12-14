@@ -125,6 +125,12 @@ class DocumentQueryInterpreterTest {
         ).overview)
     }
 
+    @Test fun ordinaryShowRequestIsNotMistakenForAVisualOverview() {
+        assertFalse(DocumentQueryInterpreter.understand(
+            "Show me the first page of this document", "Page one contains the introduction."
+        ).overview)
+    }
+
     @Test fun specificDocumentQuestionDoesNotBecomeOverview() {
         val source = "ATP stores energy. Photosynthesis converts light energy."
         assertFalse(DocumentQueryInterpreter.understand("Explain ATP in this document", source).overview)
