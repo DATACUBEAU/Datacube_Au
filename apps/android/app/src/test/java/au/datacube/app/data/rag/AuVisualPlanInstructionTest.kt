@@ -13,7 +13,7 @@ class AuVisualPlanInstructionTest {
         val instruction = AuVisualPlan.instruction(question, selection)
         assertTrue(instruction.contains("[MAP] Short title"))
         assertTrue(instruction.contains("renderer expects [MAP] Title"))
-        assertTrue(instruction.contains("Never put the title on a separate line"))
+        assertTrue(instruction.contains("The title MUST share the opening [MAP] line"))
         assertTrue(instruction.contains("Never output a header row"))
         assertTrue(instruction.contains("NODE | n1 | Main idea"))
     }
