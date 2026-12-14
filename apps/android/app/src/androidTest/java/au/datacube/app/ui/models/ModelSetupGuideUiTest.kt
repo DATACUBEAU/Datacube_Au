@@ -7,6 +7,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import au.datacube.app.ui.theme.DataCubeTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -29,7 +31,7 @@ class ModelSetupGuideUiTest {
         composeRule.runOnIdle { assertEquals(1,skipped) }
     }
 
-    @Test fun missingSearchModelRequiresSetupBeforeImport() {
+    @Test fun missingChatModelCanBeSkippedAndSearchModelIsOptionalForImport() {
         var opened = 0
         var imported = 0
         composeRule.setContent {
@@ -38,9 +40,16 @@ class ModelSetupGuideUiTest {
                     onDismiss={},onOpenModels={opened++},onImportAnyway={imported++})
             }
         }
-        composeRule.onNodeWithText("Open Models").assertIsDisplayed().performClick()
-        composeRule.onNodeWithText("Import anyway").assertDoesNotExist()
-        composeRule.runOnIdle { assertEquals(1,opened);assertEquals(0,imported) }
+        composeRule.onNodeWithText("Search model is optional").assertIsDisplayed()
+        composeRule.onNodeWithText("Import anyway").assertIsDisplayed().performClick()
+        composeRule.runOnIdle { assertEquals(0,opened);assertEquals(1,imported) }
+    }
+
+    @Test fun missingSearchModelDoesNotBlockWhenChatModelIsInstalled() {
+        val readiness = ModelSetupGuide.Readiness(true,false,true)
+        assertFalse(readiness.needsSetup)
+        assertTrue(readiness.searchRecommended)
+        assertTrue(ModelSetupGuide.missingText(readiness).contains("Keyword search works"))
     }
 
     @Test fun communityInvitationRequiresExplicitChoice() {
