@@ -95,7 +95,7 @@ export type PublicPlanCatalogEntry = {
 export const DEFAULT_PLAN_METADATA: Record<EffectivePlanCode, PlanMetadata> = {
   free: {
     label: 'Free',
-    description: 'Core study tools with daily AI quotas and capped stored uploads.',
+    description: 'Core study tools with daily AO quotas and capped stored uploads.',
     price_display: 'NGN 0',
     monthly_amount_ngn: 0,
     monthly_compare_at_ngn: null,
