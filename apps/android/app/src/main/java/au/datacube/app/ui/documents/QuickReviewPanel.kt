@@ -129,7 +129,7 @@ internal fun QuickReviewPanel(document: LocalDocument, accountId: String?, text:
                     }
                 }
             }
-            Text("For AI explanations or generated answers, open the document chat or set up a model.",
+            Text("For AO explanations or generated answers, open the document chat or set up a model.",
                 style = MaterialTheme.typography.bodySmall)
         }
         if (!text.isNullOrBlank()) {
