@@ -325,7 +325,7 @@ class AppResponsiveUiTest {
         composeRule.onNodeWithText("Study tools").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Document options and tools").performClick()
         composeRule.onNodeWithTag("document-tool-1").performScrollTo().performClick()
-        composeRule.onNodeWithText("Generate Smart Note").assertIsDisplayed()
+        composeRule.onNodeWithText("Generate Notes and Diagram").assertIsDisplayed()
 
         composeRule.onNodeWithContentDescription("Document options and tools").performClick()
         composeRule.onNodeWithTag("document-tool-2").performScrollTo().performClick()
