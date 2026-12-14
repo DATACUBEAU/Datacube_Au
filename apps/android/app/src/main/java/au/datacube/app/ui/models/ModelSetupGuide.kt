@@ -63,7 +63,7 @@ internal fun ModelSetupTour(onDismiss:()->Unit,onOpenModels:()->Unit) {
                                 Text("Import a textbook, ask questions, create Smart Notes or study with Gist.")
                                 GuideStep("1", "Home", "Open documents and collections.")
                                 GuideStep("2", "Settings", "Tap Models whenever you need to set up or change AU.")
-                                GuideStep("3", "Models", "Choose a chat model and a search model.")
+                                GuideStep("3", "Models", "Choose a chat model. Add a search model optionally for semantic retrieval.")
                             }
                             1 -> {
                                 Text("Tap Find best models to check your phone's memory and available storage. No personal files are scanned.")
