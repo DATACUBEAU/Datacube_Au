@@ -40,7 +40,7 @@ class ModelSetupGuideUiTest {
                     onDismiss={},onOpenModels={opened++},onImportAnyway={imported++})
             }
         }
-        composeRule.onNodeWithText("Search model is optional").assertIsDisplayed()
+        composeRule.onNodeWithText("The search model is optional. You can import and search documents with keywords now, then add semantic retrieval later.").assertIsDisplayed()
         composeRule.onNodeWithText("Import anyway").assertIsDisplayed().performClick()
         composeRule.runOnIdle { assertEquals(0,opened);assertEquals(1,imported) }
     }
