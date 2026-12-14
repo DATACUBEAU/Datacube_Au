@@ -110,7 +110,9 @@ Follow-up:
 
 ### D. Indexing and deletion hardening
 
-The current complete-index persistence path is sound enough that no replacement database or broad rewrite is justified. Remaining engineering risks to verify:
+The current complete-index persistence path is sound enough that no replacement database or broad rewrite is justified. A second concrete mismatch was found and corrected in this continuation: ModelSetupGuide and DataCubeViewModel previously required EmbeddingGemma before importing documents on supported Android versions, even though the documented retrieval contract says BM25 remains usable without the semantic model. The import gate is now removed from all three import entry points, and the setup guide describes the search model as optional. Chat-model setup remains separate; document import/extraction/keyword indexing no longer depends on either generation or embedding model availability.
+
+Remaining engineering risks to verify:
 - Lexical indexing is atomic but not checkpoint-resumable; interruption restarts its transaction.
 - Deletion cleanup is split between DataCubeViewModel.delete() and LocalDocumentRepository.delete(). The repository's own delete method does not independently cancel WorkManager or remove the FTS database rows; current UI deletion relies on the ViewModel orchestration. Future callers could bypass cleanup.
 - Cancellation/deletion races need integration coverage: delete while extraction, FTS build, semantic staging and publication are active; verify no worker republishes rows or notifications after deletion.
@@ -125,7 +127,8 @@ Branch: fix/android-rag-generation-guardrails-pr229, based on PR #229's exact he
 - Hardened StudyGenerationPrompt.prepare(): student free text is explicitly bracketed as focus/preference data; the final application-enforced task contract appears after it. Practice cannot increase the selected 1–15 maximum or change the four-field schema. Fewer questions are allowed when evidence does not support the requested maximum.
 - Hardened notesFromDigest() so focus text cannot change the Notes task.
 - Hardened diagramFromSource() by delimiting source data and repeating the final TREE-only task boundary after source content.
-- Added regression tests for conflicting student instructions requesting 10,000 questions, Notes task override attempts and delimited diagram source.
+- Removed the EmbeddingGemma import prerequisite from single, batch and collection import paths. Updated ModelSetupGuide readiness/copy so semantic search is optional and keyword search remains available without it.
+- Added regression tests for conflicting student instructions requesting 10,000 questions, Notes task override attempts, delimited diagram source, and optional semantic-model setup/import UI.
 - No indexing database, Room schema, source extraction, WorkManager policy, authentication, package ID, signing, billing, ads, production data or release behavior was changed.
 - No Android CI or physical-device result is claimed in this document. CircleCI is the designated Android build/test pipeline.
 
@@ -138,6 +141,7 @@ Branch: fix/android-rag-generation-guardrails-pr229, based on PR #229's exact he
 5. Add integration tests for deletion during extraction/FTS/semantic work and startup recovery; then decide whether to centralize deletion cleanup in the repository or keep a single enforced ViewModel entry point.
 6. Evaluate semantic retrieval for Practice/Revision as a separate change; compare with whole-document overview and preserve low-RAM deterministic fallback.
 7. Add malformed native visual tests and consider bounded schema-specific repair only after evidence and device cost are measured.
+8. Confirm first-run UX with no embedding model installed: import, extraction, FTS indexing, keyword retrieval and reading must work; semantic retrieval should become available after the model is installed and its index is built.
 
 ## 7. Safety and scope
 
