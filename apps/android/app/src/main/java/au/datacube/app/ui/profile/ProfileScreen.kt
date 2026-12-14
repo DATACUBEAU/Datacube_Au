@@ -213,7 +213,7 @@ fun ProfileScreen(
             item {
                 SettingsEntry(Icons.Outlined.Memory, "Models", "Download or import models", onOpenModels, modifier=Modifier.auTourTarget(TourTarget.MODELS))
             }
-            item { SettingsEntry(Icons.Outlined.Tune, "AI performance", "Automatic or manual retrieval and generation", { showRuntime = true }) }
+            item { SettingsEntry(Icons.Outlined.Tune, "AO performance", "Automatic or manual retrieval and generation", { showRuntime = true }) }
             item { SettingsEntry(Icons.Outlined.VolumeUp, "Voice", "Read-aloud engine and voice", { showVoice = true }) }
             item { SettingsEntry(Icons.Outlined.Info, "Getting started", "Replay the quick tutorial", onShowSetupGuide) }
             item { SettingsEntry(Icons.Outlined.ChatBubbleOutline, "Community", "WhatsApp · Help and updates", onOpenCommunity, communityIcon=true) }
