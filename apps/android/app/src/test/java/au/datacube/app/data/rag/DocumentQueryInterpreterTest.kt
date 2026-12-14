@@ -104,6 +104,28 @@ class DocumentQueryInterpreterTest {
         ).overview)
     }
 
+    @Test fun fullDocumentSummaryAndVisualRequestsUseCompleteDocumentContext() {
+        val summary = DocumentQueryInterpreter.understand(
+            "Sum up this document", "A chapter about dimensionality reduction."
+        )
+        assertTrue(summary.overview)
+        assertTrue(summary.fullDocumentContext)
+        val visual = DocumentQueryInterpreter.understand(
+            "Give me a visual presentation of this document", "A chapter about neural networks."
+        )
+        assertTrue(visual.overview)
+        assertTrue(visual.fullDocumentContext)
+    }
+
+    @Test fun conversationalSumUpFollowUpKeepsFullDocumentContext() {
+        val plan = DocumentQueryInterpreter.understand(
+            "Can you sum it up?", "A chapter about dimensionality reduction.",
+            previousQuestion = "Explain the first section"
+        )
+        assertTrue(plan.overview)
+        assertTrue(plan.fullDocumentContext)
+    }
+
     @Test fun gistAndVisualPresentationRequestsUseWholeDocumentOverview() {
         assertTrue(DocumentQueryInterpreter.understand(
             "Give me the gist of this notebook", "A notebook about neural networks."
