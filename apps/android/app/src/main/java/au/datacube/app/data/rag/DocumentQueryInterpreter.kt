@@ -76,17 +76,21 @@ object DocumentQueryInterpreter {
         val introductoryOverview = Regex("""^(?:please\s+)?(?:explain|teach|simplify|summari[sz]e)\s+(?:this|the|my)\s+(?:document|book|textbook|pdf|file|notes|material)(?:\s+to me)?\s+(?:like|as if|for|in|that)\b.*$""", RegexOption.IGNORE_CASE).matches(query.trim()) &&
             Regex("""\b(?:beginner|newbie|child|three|five|simple|plain|easy|years? old|nerd)\b""",RegexOption.IGNORE_CASE).containsMatchIn(query)
         val wholeDocumentSummary = Regex(
-            """\b(?:sum\s+up(?:\s+(?:this|the|my|uploaded))?|sum\s+it\s+up|give\s+me\s+the\s+gist|recap|wrap\s+up|summari[sz]e|outline|give\s+me\s+(?:a\s+)?(?:summary|overview))\b[\s\S]{0,120}\b(?:this|the|my|uploaded)\s+(?:document|doc|file|pdf|book|notebook|notes?|material)\b""",
+            """\b(?:sum\s+up|sum\s+it\s+up|give\s+me\s+the\s+gist|recap|wrap\s+up|summari[sz]e|outline|give\s+me\s+(?:a\s+)?(?:summary|overview))\b[\s\S]{0,120}\b(?:this|the|my|uploaded)?\s*(?:document|doc|file|pdf|book|notebook|notes?|material)\b""",
             RegexOption.IGNORE_CASE
         ).containsMatchIn(query) || Regex(
-            """^\s*(?:please\s+)?(?:sum\s+it\s+up|give\s+me\s+the\s+gist|recap\s+it)\s*[.!?]*$""",
+            """^\s*(?:(?:please|can you|could you)\s+)?(?:sum\s+it\s+up|give\s+me\s+the\s+gist|recap\s+it)\s*[.!?]*$""",
             RegexOption.IGNORE_CASE
         ).matches(query.trim())
         val wholeDocumentVisual = Regex(
-            """\b(?:visual(?:ly)?\s+present(?:ation)?|show|draw|illustrate|visuali[sz]e)\b[\s\S]{0,120}\b(?:this|the|my|uploaded)\s+(?:document|doc|file|pdf|book|notebook|notes?|material)\b""",
+            """\b(?:visual(?:ly)?\s+present(?:ation)?|show|draw|illustrate|visuali[sz]e)\b[\s\S]{0,120}\b(?:this|the|my|uploaded)?\s*(?:document|doc|file|pdf|book|notebook|notes?|material)\b""",
             RegexOption.IGNORE_CASE
         ).containsMatchIn(query)
-        val overview = (wholeDocumentSummary || wholeDocumentVisual ||
+        val wholeDocumentStudy = Regex(
+            """\b(?:create|make|generate)\s+(?:some\s+)?(?:practice\s+)?(?:questions|a\s+quiz|a\s+test)\b[\s\S]{0,100}\b(?:this|the|my|uploaded)?\s*(?:document|doc|file|pdf|book|notebook|notes?|material)\b""",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(query)
+        val overview = (wholeDocumentSummary || wholeDocumentVisual || wholeDocumentStudy ||
             (asksOverview && specificTerms.isEmpty()) || wholeDocumentTeaching || introductoryOverview) &&
             contextualQuestion == null
         if (overview) return DocumentQueryPlan(query.trim(), true, emptyMap(),
