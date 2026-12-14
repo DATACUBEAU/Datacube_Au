@@ -95,6 +95,9 @@ class DocumentQueryInterpreterTest {
         assertTrue(DocumentQueryInterpreter.understand(
             "Can you sum it up?", "A chapter about dimensionality reduction."
         ).overview)
+        assertTrue(DocumentQueryInterpreter.understand(
+            "Create practice questions from this document", "A chapter about dimensionality reduction."
+        ).overview)
     }
 
     @Test fun gistAndVisualPresentationRequestsUseWholeDocumentOverview() {
