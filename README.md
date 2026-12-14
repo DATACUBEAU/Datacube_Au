@@ -6,7 +6,7 @@ Datacube AU is a comprehensive educational platform built with Next.js, designed
 
 -   **Smart Authentication**: Secure user authentication via Supabase Auth.
 -   **Document Management**: robust system for uploading, organizing, and managing study materials.
--   **AI Assistant (RAG)**: Retrieval-Augmented Generation powered chat interface for querying documents and getting intelligent answers.
+-   **AO Assistant (RAG)**: Retrieval-Augmented Generation powered chat interface for querying documents and getting intelligent answers.
 -   **Exam Tools**: Features for generating practice exams and predicting exam topics.
 -   **PWA Support**: Fully functional Progressive Web App with offline capabilities.
 -   **Responsive UI**: Modern, accessible interface built with Tailwind CSS and Shadcn UI.
