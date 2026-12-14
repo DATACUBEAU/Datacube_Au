@@ -767,7 +767,16 @@ fun DocumentChatWorkspace(
                                         }
                                     }
                                     if (llmInstalled && matches.isEmpty()) {
-                                        generalExplanation()
+                                        if (plan.overview) {
+                                            events += "No readable source passages were available for a document-wide task"
+                                            messages[resultIndex] = messages[resultIndex].copy(
+                                                steps = events.toList(),
+                                                answer = "I couldn't find enough readable text in this document to complete that request. Check that extraction finished and that the file contains selectable text.",
+                                                generating = false
+                                            )
+                                        } else {
+                                            generalExplanation()
+                                        }
                                         return@launch
                                     }
                                     if (llmInstalled && matches.isNotEmpty()) {
