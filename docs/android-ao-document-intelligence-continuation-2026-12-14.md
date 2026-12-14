@@ -25,25 +25,33 @@ Preserve the local-first Android pipeline. Android local RAG remains separate fr
 
 The interpreter now routes colloquial summary, visual-document and document-wide practice requests through the overview retrieval path, including numeric requests such as "generate 10,000 practice questions from this document". Specific topic requests such as "summarize photosynthesis" remain targeted questions rather than whole-document overviews. The grounded prompt now receives an explicit task contract: synthesize the document's main subject, sections, concepts, details and conclusions; create a source-grounded visual overview; or generate at most five practice questions in chat, returning fewer when the source cannot support five.
 
-### 2. Empty document-wide retrieval could fall back to general knowledge
+### 2. Whole-document requests need full-document evidence, not just overview sampling
+
+A second issue was found after tracing the actual chat retrieval path: even when a request was correctly classified as an overview, Android chat selected up to eight representative passages from the FTS index. That is appropriate for "what is this document about?" but insufficient for an explicit request to summarize or visually present the complete document.
+
+The query plan now distinguishes explicit full-document summary, visual/diagram and document-wide practice tasks from ordinary sampled overviews. Those tasks use the existing SequentialDocumentDigest pipeline: bounded 10,000-character source batches, ordered map/reduce, atomic resumable checkpoints keyed by source hash and selected model. Progress callbacks report real saved batch counts and current summarization/combination stages. The resulting digest is retained as a single source-evidence item through GroundedRagPlanner rather than being cut to the ordinary 1,300-character passage limit. If the extracted source is too large or unavailable for a verified full digest, the request fails clearly instead of claiming to have summarized the whole file from a small sample.
+
+This path is intentionally more thorough and can take longer on large documents than a sampled overview. It reuses the existing local model and does not create parallel inference jobs. Device latency and thermal behavior still require benchmarking.
+
+### 3. Empty document-wide retrieval could fall back to general knowledge
 
 When no passages were retrieved, document chat could use the general-knowledge fallback. That is acceptable for some ordinary questions when clearly labelled, but wrong for a whole-document summary or visual request.
 
 Document-wide tasks now return a clear extraction/readability message when no source passages are available. They do not fabricate a summary from general knowledge.
 
-### 3. Native visual schema needed clearer MAP instructions
+### 4. Native visual schema needed clearer MAP instructions
 
 The native visual renderer expects structured rows. A local model may interpret placeholder descriptions like `NODE | id | label` as a literal header row, then emit invalid IDs and edges. The MAP instruction now includes concrete row-shape examples and explicitly forbids literal placeholder headers/IDs. A second mismatch was found: the prompt had told the model to put the title on a separate line after `[MAP]`, but the native parser only recognizes `[MAP] Title` on the same line. The prompt now shows the parser-compatible line layout explicitly, and tests cover both valid same-line and invalid separate-line title placement. It still requires source-supported relationships and does not invent chart values.
 
 This is prompt hardening, not proof that every local model will always produce a valid diagram. Exact-device visual acceptance and a bounded repair path remain follow-up work.
 
-### 4. AO identity was missing from the local system instruction
+### 5. AO identity was missing from the local system instruction
 
 The local engine's system prompt did not tell the model who developed AO or why it exists. It could therefore respond with generic "I am a large language model" disclaimers.
 
 The shared local generation instruction now identifies AO as DataCube AU's assistant, developed by Fabian to help students, teachers, researchers and other document-focused users understand, summarize, analyze, organize and work with documents. It also states practical limits: AO is software, must not claim access to files not supplied to the current task, and must be honest about offline/model capabilities. The model is instructed not to use generic closing invitations because the app presents contextual next actions separately.
 
-### 5. Contextual next actions
+### 6. Contextual next actions
 
 After a completed grounded document answer, the Android document chat can show one clickable next action:
 - A document overview can suggest creating a concept diagram.
@@ -52,13 +60,13 @@ After a completed grounded document answer, the Android document chat can show o
 
 The action sends a concrete prompt into the same document conversation. A rejected visual offers a simpler-diagram retry rather than pretending it rendered. No action is shown for empty/un-grounded answers. This is deterministic app-side routing, not a claim that the model has independently planned or completed the next task.
 
-### 6. Smart Notes batching and progress
+### 7. Smart Notes batching and progress
 
 Smart Notes already uses `SequentialDocumentDigest`: it reads the extracted document in bounded 10,000-character blocks, summarizes them sequentially, combines summaries with a fan-out of five, and checkpoints progress in an atomic file. It resumes from saved section state when the document hash and selected model still match. Notes and Diagram are generated sequentially to reduce peak memory/model contention.
 
 This work changes visible progress language to report actual batches saved/resumed and active summarization/combination stages. It does not add fake percentages. The number of model calls can still be high for large documents; batch-size/token changes require measurements on representative low-/mid-range devices before changing the memory budget.
 
-### 7. AO terminology
+### 8. AO terminology
 
 User-facing product copy that called the assistant "AI" has been updated to "AO" in the Android and web copy touched by this change. Internal package names, model/provider identifiers, database/API fields and technical architecture terminology remain unchanged; broad mechanical renaming would break compatibility and is not intended.
 
@@ -76,7 +84,7 @@ User-facing product copy that called the assistant "AI" has been updated to "AO"
 
 ## Verification and current status
 
-- Added tests for colloquial document intent, visual schema instruction and next-step planning.
+- Added tests for colloquial document intent, full-document context selection, digest retention through prompt construction, visual schema instruction and next-step planning.
 - Parent PR #229 and prior child PR #231 previously failed only at the same stale Compose assertion in `AppResponsiveUiTest.kt:328`; JVM tests/build/lint had completed successfully. The assertion was corrected on all affected branches.
 - Exact-head CI reruns after that correction and this branch's changes are required before claiming success.
 - No physical-device performance, visual rendering or low-memory acceptance is claimed.
