@@ -95,12 +95,13 @@ object DocumentQueryInterpreter {
             """\b(?:create|make|generate)\s+(?:\d[\d,]*\s+)?(?:some\s+)?(?:practice\s+)?(?:questions|a\s+quiz|a\s+test)\b[\s\S]{0,100}\b(?:this|the|my|uploaded)?\s*(?:document|doc|file|pdf|book|notebook|notes?|material)\b""",
             RegexOption.IGNORE_CASE
         ).containsMatchIn(query)
-        val overview = (wholeDocumentSummary || wholeDocumentVisual || wholeDocumentDiagram || wholeDocumentStudy ||
+        val fullDocumentRequest = wholeDocumentSummary || wholeDocumentVisual || wholeDocumentDiagram
+        val overview = (wholeDocumentRequest || (wholeDocumentStudy && contextualQuestion == null) ||
             (asksOverview && specificTerms.isEmpty()) || wholeDocumentTeaching || introductoryOverview) &&
-            contextualQuestion == null
+            (contextualQuestion == null || fullDocumentRequest)
         if (overview) return DocumentQueryPlan(query.trim(), true, emptyMap(),
             contextualQuestion = contextualQuestion,
-            fullDocumentContext = wholeDocumentSummary || wholeDocumentVisual || wholeDocumentDiagram)
+            fullDocumentContext = fullDocumentRequest)
 
         // The preview is intentionally bounded; never imply that these
         // corrections cover all the vocabulary of a larger extracted document.
