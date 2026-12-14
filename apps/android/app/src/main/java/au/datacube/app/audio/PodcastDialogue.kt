@@ -42,7 +42,7 @@ object PodcastDialogue {
         val useful = result.dropWhile { it.speaker != PodcastSpeaker.HOST }
             .dropLastWhile { it.speaker != PodcastSpeaker.GUIDE }
         require(isValid(useful)) {
-            "The AI did not produce a clear two-speaker discussion. Try generating again."
+            "AO did not produce a clear two-speaker discussion. Try generating again."
         }
         return useful
     }
