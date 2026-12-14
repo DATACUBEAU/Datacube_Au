@@ -33,7 +33,7 @@ Document-wide tasks now return a clear extraction/readability message when no so
 
 ### 3. Native visual schema needed clearer MAP instructions
 
-The native visual renderer expects structured rows. A local model may interpret placeholder descriptions like `NODE | id | label` as a literal header row, then emit invalid IDs and edges. The MAP instruction now includes concrete row-shape examples and explicitly forbids literal placeholder headers/IDs. It still requires source-supported relationships and does not invent chart values.
+The native visual renderer expects structured rows. A local model may interpret placeholder descriptions like `NODE | id | label` as a literal header row, then emit invalid IDs and edges. The MAP instruction now includes concrete row-shape examples and explicitly forbids literal placeholder headers/IDs. A second mismatch was found: the prompt had told the model to put the title on a separate line after `[MAP]`, but the native parser only recognizes `[MAP] Title` on the same line. The prompt now shows the parser-compatible line layout explicitly, and tests cover both valid same-line and invalid separate-line title placement. It still requires source-supported relationships and does not invent chart values.
 
 This is prompt hardening, not proof that every local model will always produce a valid diagram. Exact-device visual acceptance and a bounded repair path remain follow-up work.
 
