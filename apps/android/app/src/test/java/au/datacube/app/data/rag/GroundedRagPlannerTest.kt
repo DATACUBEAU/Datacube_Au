@@ -52,6 +52,19 @@ class GroundedRagPlannerTest {
         assertTrue(prompt.value.contains("Do not define or discuss the phrase 'sum up'"))
     }
 
+    @Test fun fullDocumentDigestIsNotReducedToAnOrdinaryShortPassage() {
+        val digest = "Full-document digest from 14 sequential source batches:\n" +
+            "OPENING_SECTION " + "Core ideas ".repeat(60) + "FINAL_SECTION_SENTINEL"
+        val result = GroundedRagPlanner.build(
+            "Sum up this document", emptyList(),
+            listOf(RagEvidence(digest, null, "doc-1", "Lecture.pdf")),
+            documentOverview = true
+        )
+        assertTrue(result.value.contains("OPENING_SECTION"))
+        assertTrue(result.value.contains("FINAL_SECTION_SENTINEL"))
+        assertTrue(result.evidence.single().text.contains("FINAL_SECTION_SENTINEL"))
+    }
+
     @Test fun visualDocumentRequestGetsAVisualOverviewTask() {
         val prompt = GroundedRagPlanner.build(
             "Give me a visual presentation of this document", emptyList(),
