@@ -362,7 +362,7 @@ class AppResponsiveUiTest {
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
             .sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Generate Smart Note").assertIsDisplayed()
+        composeRule.onNodeWithText("Generate Notes and Diagram").assertIsDisplayed()
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
             .sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
         composeRule.waitForIdle()
