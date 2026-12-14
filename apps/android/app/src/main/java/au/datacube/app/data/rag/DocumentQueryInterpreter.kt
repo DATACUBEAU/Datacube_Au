@@ -83,7 +83,7 @@ object DocumentQueryInterpreter {
             RegexOption.IGNORE_CASE
         ).matches(query.trim())
         val wholeDocumentVisual = Regex(
-            """\b(?:visual(?:ly)?(?:\s+present(?:ation)?|\s+explanation)?|show|draw|illustrate|visuali[sz]e)\b[\s\S]{0,120}\b(?:this|the|my|uploaded)?\s*(?:document|doc|file|pdf|book|notebook|notes?|material)\b""",
+            """\b(?:visual(?:ly)?(?:\s+present(?:ation)?|\s+explanation)?|draw|illustrate|visuali[sz]e)\b[\s\S]{0,120}\b(?:this|the|my|uploaded)?\s*(?:document|doc|file|pdf|book|notebook|notes?|material)\b""",
             RegexOption.IGNORE_CASE
         ).containsMatchIn(query)
         val wholeDocumentDiagram = Regex(
