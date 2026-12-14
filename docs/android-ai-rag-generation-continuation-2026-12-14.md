@@ -130,7 +130,8 @@ Branch: fix/android-rag-generation-guardrails-pr229, based on PR #229's exact he
 - Removed the EmbeddingGemma import prerequisite from single, batch and collection import paths. Updated ModelSetupGuide readiness/copy so semantic search is optional and keyword search remains available without it.
 - Added regression tests for conflicting student instructions requesting 10,000 questions, Notes task override attempts, delimited diagram source, and optional semantic-model setup/import UI.
 - No indexing database, Room schema, source extraction, WorkManager policy, authentication, package ID, signing, billing, ads, production data or release behavior was changed.
-- No Android CI or physical-device result is claimed in this document. CircleCI is the designated Android build/test pipeline.
+- Parent PR #229's Native Android run 49156120478 failed in unit tests: 307 tests completed, one failed. The failure was a stale assertion expecting the Notes-stage prompt to include a [TREE] Concept map, while the implementation deliberately generates Notes and Diagram as separate stages and says not to include a diagram in the Notes output. The test was corrected on both the parent branch and this continuation branch. Await exact-head reruns before claiming success.
+- No physical-device result is claimed in this document. The repository's Native Android workflow is the current compile/test/emulator verification path; no redundant local Android build was run.
 
 ## 6. Next execution order
 
