@@ -23,7 +23,7 @@ Preserve the local-first Android pipeline. Android local RAG remains separate fr
 
 `DocumentQueryInterpreter` recognized "summarize the key ideas" but did not classify common requests such as "sum up this document", "give me the gist of this notebook", or "give me a visual presentation of this document" as whole-document tasks. Such wording could fall through to narrow lexical/semantic retrieval and provide irrelevant passages.
 
-The interpreter now routes colloquial summary, visual-document and document-wide practice requests through the overview retrieval path. Specific topic requests such as "summarize photosynthesis" remain targeted questions rather than whole-document overviews.
+The interpreter now routes colloquial summary, visual-document and document-wide practice requests through the overview retrieval path, including numeric requests such as "generate 10,000 practice questions from this document". Specific topic requests such as "summarize photosynthesis" remain targeted questions rather than whole-document overviews. The grounded prompt now receives an explicit task contract: synthesize the document's main subject, sections, concepts, details and conclusions; create a source-grounded visual overview; or generate at most five practice questions in chat, returning fewer when the source cannot support five.
 
 ### 2. Empty document-wide retrieval could fall back to general knowledge
 
@@ -50,7 +50,7 @@ After a completed grounded document answer, the Android document chat can show o
 - A completed visual can suggest creating practice questions.
 - A regular grounded answer can suggest a visual explanation.
 
-The action sends a concrete prompt into the same document conversation. No action is shown for empty/un-grounded answers. This is deterministic app-side routing, not a claim that the model has independently planned or completed the next task.
+The action sends a concrete prompt into the same document conversation. A rejected visual offers a simpler-diagram retry rather than pretending it rendered. No action is shown for empty/un-grounded answers. This is deterministic app-side routing, not a claim that the model has independently planned or completed the next task.
 
 ### 6. Smart Notes batching and progress
 
