@@ -801,7 +801,7 @@ fun DocumentChatWorkspace(
                                         return@launch
                                     }
                                     if (llmInstalled && matches.isNotEmpty()) {
-                                        session.searchingStage = "AU is preparing an answer"
+                                        session.searchingStage = "AO is preparing your answer"
                                         val previous = messages.take(resultIndex)
                                             .filter { !it.isUser && it.answer.isNotBlank() && !it.generating && it.generationError == null && au.datacube.app.data.rag.AuMemoryCommand.parse(it.question) == null }
                                             .takeLast(20)
@@ -820,7 +820,7 @@ fun DocumentChatWorkspace(
                                         messages[resultIndex] = messages[resultIndex].copy(matches = matches)
                                         val generated = session.streamingAnswer(resultIndex, matches.size)
                                         try {
-                                            session.searchingStage = "AU is thinking"
+                                            session.searchingStage = "AO is generating your answer"
                                             LocalGenerativeEngine.generate(context, grounded.value + personalization?.contextFor(cleanPrompt, requestEffort).orEmpty(), effort = requestEffort, question = followUp.query,
                                                  visualRequested = au.datacube.app.data.rag.AuTeachingPolicy.plan(followUp.query).visual == au.datacube.app.data.rag.AuTeachingPolicy.Visual.REQUESTED,
                                                   sourceEvidence = grounded.evidence,
