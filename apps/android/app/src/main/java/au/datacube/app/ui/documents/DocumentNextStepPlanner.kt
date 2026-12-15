@@ -28,7 +28,7 @@ internal object DocumentNextStepPlanner {
         if (overview) {
             return DocumentNextStep(
                 "Create a concept diagram",
-                "Summarize the key concepts in this document and create a concept map showing only relationships supported by the source. Use the retrieved passages sampled across the uploaded document, not unrelated general knowledge."
+                "Summarize the key concepts in this document and create a concept map showing only relationships supported by the source. Use the full uploaded document digest and only source-supported facts and relationships; do not add unrelated general knowledge."
             )
         }
         if (AuTeachingPolicy.plan(question).visual == AuTeachingPolicy.Visual.REQUESTED) {
