@@ -18,7 +18,7 @@ internal object AuVisualPlan {
     private val steps = Regex("""\b(?:step cards|step deck|guided visual tutorial)\b""", RegexOption.IGNORE_CASE)
     private val sketch = Regex("""\b(?:draw|sketch|labelled|labeled|anatomy|schematic|spatial|parallel lines|wave diagram|cell diagram)\b""", RegexOption.IGNORE_CASE)
     const val TREE = "Use [TREE] Title, then 2 to 10 rows: integer id | parent id (0 only for root) | short concept | relationship to parent. First row is root id 1, parent 0, relationship empty. Every other parent must occur earlier. Use at most four children per parent, at most three levels below root, and short distinct labels. State only supported relationships. Close with [/TREE]."
-    private const val BASE = "Answer with essential explanation and a complete native visual, not a description instead of a visual. Treat visual data as declarative only; never emit executable UI. Label conceptual sketches not to scale; use only supported numerical values. Close every block. Do not invent source facts."
+    private const val BASE = "You have access to DataCube AU’s built-in native visual renderer. Invoke it by emitting the exact supported visual block requested below; the app parses that block and draws the illustration locally. You do not need an image-generation model or bitmap output. Never answer that you cannot create images when a supported native visual can represent the request. Answer with essential explanation and a complete native visual, not a description instead of a visual. Treat visual data as declarative only; never emit executable UI. Label conceptual sketches not to scale; use only supported numerical values. Close every block. Do not invent source facts."
     private const val SKETCH = "Use [SKETCH] Title, ALT | spoken description, 1 to 20 commands, [/SKETCH]. Commands: LINE or ARROW | x1 | y1 | x2 | y2; CIRCLE | x | y | radius; RECT or ELLIPSE | x1 | y1 | x2 | y2; CURVE | x1 | y1 | cx | cy | x2 | y2; LABEL | x | y | text. Coordinates are integers 0..100, x right, y down. Keep labels short and apart. Parallel lines use equal direction vectors and distinct offsets. Use [DIAGRAM] projectile only for a conceptual ball trajectory."
     private const val FLOW = "Return a native flowchart: [FLOW] Short title on its own line, then 2 to 6 short plain step lines, then [/FLOW] on its own line. Do not use a code fence."
     private const val WORKFLOW = "Use [WORKFLOW] Title, then 2 to 6 stages with 1 to 3 cards separated by | per row. Optional title :: detail. At most 12 cards. Close [/WORKFLOW]."
@@ -57,8 +57,11 @@ internal object AuVisualPlan {
     fun optionalInstruction(question: String?): String? {
         val q = question.orEmpty()
         if (AuTeachingPolicy.plan(q).visual != AuTeachingPolicy.Visual.AUTO) return null
-        if (!Regex("""\b(?:explain|describe|teach|how does|how do|how is|how are)\b""", RegexOption.IGNORE_CASE).containsMatchIn(q)) return null
+        val explanatory = Regex("""\b(?:explain|describe|teach|how does|how do|how is|how are)\b""", RegexOption.IGNORE_CASE).containsMatchIn(q)
+        val summary = Regex("""\b(?:summari[sz]e|summary|sum up|gist|overview|recap)\b""", RegexOption.IGNORE_CASE).containsMatchIn(q)
+        if (!explanatory && !summary) return null
         val contract = when {
+            summary -> "During this summary, inspect the supplied source content and decide whether one native visual materially improves understanding. If yes, choose exactly one suitable supported format: [FLOW] for a process or cycle, [TREE] for hierarchy or classification, [MAP] for relationships, [TIMELINE] for chronological material, [FORMULA] for equations, or [SKETCH] for a labelled spatial/scientific structure. Build it only from source-supported content. If no visual adds value, return the summary without one. Do not say you cannot generate images; this app renders these native blocks locally."
             Regex("""\b(?:communication skills|classroom participation|body language|walking motion|pushing a box)\b""", RegexOption.IGNORE_CASE).containsMatchIn(q) -> PEOPLE
             Regex("""\b(?:relationship between|dependencies|interactions between|connections between)\b""", RegexOption.IGNORE_CASE).containsMatchIn(q) -> MAP
             Regex("""\b(?:process|stages|steps|cycle|sequence)\b""", RegexOption.IGNORE_CASE).containsMatchIn(q) -> FLOW
