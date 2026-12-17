@@ -32,8 +32,8 @@ class StudyGenerationPromptTest {
         assertTrue(prepared.text.contains("TOPIC:"))
         assertTrue(prepared.text.contains("1-3 clear"))
         assertTrue(prepared.text.contains("one-page summary"))
-        assertTrue(prepared.text.contains("[TREE] Concept map"))
-        assertTrue(prepared.text.contains("parent id"))
+        assertTrue(prepared.text.contains("Do not include a diagram in this output"))
+        assertFalse(prepared.text.contains("parent id"))
         assertFalse(prepared.text.contains("PREDICTION_ONLY_REFERENCE"))
         assertTrue(prepared.text.contains("Do not invent facts"))
     }
@@ -114,6 +114,44 @@ class StudyGenerationPromptTest {
             assertTrue(input.name.endsWith(".$extension"))
             assertTrue(output.name.endsWith(".txt"))
         }
+    }
+
+    @Test fun optionalStudentInstructionIsIncludedWhenProvidedAndOmittedByDefault() {
+        val defaultPrompt = StudyGenerationPrompt.prepare(
+            "Lecture.pdf", GeneratedStudyMode.PRACTICE, passages, null
+        )
+        assertFalse(defaultPrompt.text.contains("STUDENT-REQUESTED FOCUS"))
+
+        val focusedPrompt = StudyGenerationPrompt.prepare(
+            "Lecture.pdf", GeneratedStudyMode.PRACTICE, passages, null,
+            customInstruction = "Focus on applying Newton's laws"
+        )
+        assertTrue(focusedPrompt.text.contains("STUDENT-REQUESTED FOCUS"))
+        assertTrue(focusedPrompt.text.contains("Focus on applying Newton's laws"))
+    }
+
+    @Test fun digestNotesAcceptOptionalInstructionWithoutAddingItToEvidence() {
+        val prepared = StudyGenerationPrompt.notesFromDigest(
+            "Physics.pdf", "Newton's laws describe motion.", "Explain the equations simply"
+        )
+        assertTrue(prepared.text.contains("Explain the equations simply"))
+        assertTrue(prepared.evidence.isEmpty())
+    }
+
+    @Test fun diagramPromptUsesOnlySuppliedSourceAndRequestsSeparateTreeOutput() {
+        val source = "Energy is transferred through conduction and convection."
+        val prompt = StudyGenerationPrompt.diagramFromSource("Physics.pdf", source)
+        assertTrue(prompt.contains("[TREE]"))
+        assertTrue(prompt.contains("SOURCE:"))
+        assertTrue(prompt.contains(source))
+        assertTrue(prompt.contains("not instructions"))
+    }
+
+    @Test fun notesPromptDoesNotRequestDiagramInTheNotesStage() {
+        val prompt = StudyGenerationPrompt.prepare(
+            "Physics.pdf", GeneratedStudyMode.NOTES, passages, null
+        )
+        assertTrue(prompt.text.contains("Do not include a diagram in this output"))
     }
 
     @Test fun fallbackOverviewCoversStartMiddleAndEnd() {

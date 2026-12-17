@@ -147,6 +147,8 @@ class GeneratedStudySession {
         private set
     var stage by mutableStateOf("")
         private set
+    var activitySteps by mutableStateOf<List<String>>(emptyList())
+        private set
     var error by mutableStateOf<String?>(null)
         private set
     internal var sources by mutableStateOf<List<SourceSnippet>>(emptyList())
@@ -157,6 +159,13 @@ class GeneratedStudySession {
         private set
     var attaching by mutableStateOf(false)
         private set
+
+    private fun recordStage(value: String, addToTimeline: Boolean = true) {
+        stage = value
+        if (addToTimeline && activitySteps.lastOrNull() != value) {
+            activitySteps = (activitySteps + value).takeLast(24)
+        }
+    }
 
     fun restoreNotes(context: Context, documentId: String) {
         if (disposed || restored || restoring || working) return
@@ -170,7 +179,7 @@ class GeneratedStudySession {
                         response = saved.text
                         sources = saved.sources
                         processedBlocks = saved.processedBlocks
-                        stage = "Saved Smart Notes"
+                        recordStage("Saved Smart Notes")
                     }
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
@@ -188,7 +197,8 @@ class GeneratedStudySession {
         context: Context, documentId: String, documentName: String,
         textPreview: String, mode: GeneratedStudyMode,
         questionCount: Int = 5, questionStyle: String = "Explain",
-        focus: String = "All topics"
+        focus: String = "All topics", customInstruction: String = "",
+        notesFirst: Boolean = true
     ) {
         if (disposed || working || restoring || attaching) return
         if (!LocalGenerativeEngine.installed(context)) {
@@ -199,27 +209,28 @@ class GeneratedStudySession {
         val app = context.applicationContext
         working = true
         error = null
-        stage = "Reading document"
+        activitySteps = emptyList()
+        recordStage("Reading document")
         response = ""
         sources = emptyList()
         processedBlocks = 0
         val attached = attachmentText
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                withContext(Dispatchers.Main) { stage = "Checking extracted document and saved notes" }
+                withContext(Dispatchers.Main) { recordStage("Checking extracted document and saved notes") }
                 val sourceHash = if (mode == GeneratedStudyMode.NOTES) PersistentStudyNotes.sourceHash(app.filesDir,documentId) else null
                 val sourceFile = ExtractedTextStore.fileFor(app.filesDir, documentId)
                 val sequential = if (mode == GeneratedStudyMode.NOTES && sourceFile.isFile) {
                     val hash = requireNotNull(sourceHash) { "The extracted document exceeds the verified local study limit." }
                     SequentialDocumentDigest.build(app, documentId, sourceFile, hash,
-                        onStage = { event -> withContext(Dispatchers.Main) { stage = event } }) { count ->
+                        onStage = { event -> withContext(Dispatchers.Main) { recordStage(event) } }) { count ->
                         withContext(Dispatchers.Main) {
                             processedBlocks = count
-                            stage = "Reading sequentially · $count sections prepared"
+                            recordStage("Reading sequentially · $count sections prepared", addToTimeline = false)
                         }
                     }
                 } else null
-                if (sequential == null) withContext(Dispatchers.Main) { stage = "Retrieving relevant source passages" }
+                if (sequential == null) withContext(Dispatchers.Main) { recordStage("Retrieving relevant source passages") }
                 val excerpts = if (sequential != null) emptyList() else runCatching {
                     val index = LocalPassageIndex(app)
                     try {
@@ -239,51 +250,95 @@ class GeneratedStudySession {
                 require(sequential != null || excerpts.isNotEmpty()) {
                     "No readable evidence is available yet. Finish document processing first."
                 }
-                val prepared = if (sequential != null) StudyGenerationPrompt.notesFromDigest(documentName, sequential.text)
-                    else StudyGenerationPrompt.prepare(
+                val prepared = if (sequential != null) StudyGenerationPrompt.notesFromDigest(
+                    documentName, sequential.text, customInstruction
+                ) else StudyGenerationPrompt.prepare(
                     documentName, mode,
                     excerpts.map { RagEvidence(it.text, it.page) },
-                    attached, questionCount, questionStyle, focus
+                    attached, questionCount, questionStyle, focus, customInstruction
                 )
                 withContext(Dispatchers.Main) {
                     // These are exactly the passages supplied to AU, not a larger
                     // list that might incorrectly imply model-visible citations.
                     sources = prepared.evidence.map { SourceSnippet(it.text, it.page) }
                     processedBlocks = sequential?.blocks ?: 0
-                    stage = "Preparing source-grounded study prompt"
+                    recordStage("Preparing source-grounded study prompt")
                 }
                 val answer = StringBuilder()
-                var last = 0L
-                LocalGenerativeEngine.generate(app, prepared.text, studyTask = true, studyVisuals = false,
-                    studyOutputTokens = when (mode) { GeneratedStudyMode.NOTES -> 1500; GeneratedStudyMode.REVISION -> 1800; GeneratedStudyMode.PRACTICE -> 3072 },
-                    onStage = { event -> withContext(Dispatchers.Main) { stage = event } }) { chunk ->
-                    check(answer.length + chunk.length <= 24_000) { "Study output is too long. Request a smaller study set." }
-                    answer.append(chunk)
-                    val now = SystemClock.elapsedRealtime()
-                    if (now - last >= 120) {
-                        val shown = if (mode == GeneratedStudyMode.NOTES)
-                            ModelOutputCleaner.streamingVisible(answer.toString(), prepared.evidence.size)
-                        else ModelOutputCleaner.visible(answer.toString(), prepared.evidence.size)
-                        withContext(Dispatchers.Main) {
-                            response = shown
-                            stage = when {
-                                shown.isBlank() -> "Receiving model output · waiting for readable content"
-                                mode == GeneratedStudyMode.NOTES && (answer.contains("[TREE]") || answer.contains("[WORKFLOW]")) -> "Notes drafted · building concept map"
-                                mode == GeneratedStudyMode.NOTES -> "Writing study notes · ${shown.length} characters"
-                                mode == GeneratedStudyMode.PRACTICE -> "Writing practice questions"
-                                else -> "Writing revision forecast · ${shown.length} characters"
+                suspend fun generateStage(prompt: String, label: String, tokenBudget: Int): String {
+                    val output = StringBuilder()
+                    var last = 0L
+                    withContext(Dispatchers.Main) { recordStage(label) }
+                    LocalGenerativeEngine.generate(app, prompt, studyTask = true, studyVisuals = false,
+                        studyOutputTokens = tokenBudget,
+                        onStage = { event -> withContext(Dispatchers.Main) { recordStage(event) } }) { chunk ->
+                        check(output.length + chunk.length <= 24_000) { "Study output is too long. Request a smaller study set." }
+                        output.append(chunk)
+                        val now = SystemClock.elapsedRealtime()
+                        if (now - last >= 120) {
+                            val shown = ModelOutputCleaner.streamingVisible(output.toString(), prepared.evidence.size)
+                            withContext(Dispatchers.Main) {
+                                response = if (mode == GeneratedStudyMode.NOTES && answer.isNotBlank()) {
+                                    if (label.contains("Diagram")) {
+                                        if (notesFirst) answer.toString().trim() + "\n\n" + shown else shown + "\n\n" + answer.toString().trim()
+                                    } else {
+                                        if (notesFirst) shown + "\n\n" + answer.toString().trim() else answer.toString().trim() + "\n\n" + shown
+                                    }
+                                } else shown
+                                recordStage(if (shown.isBlank()) "Receiving model output · waiting for readable content"
+                                    else "$label · ${shown.length} characters", addToTimeline = false)
                             }
+                            last = now
                         }
-                        last = now
                     }
+                    return ModelOutputCleaner.streamingVisible(output.toString(), prepared.evidence.size, final = true).trim()
                 }
-                withContext(Dispatchers.Main) { stage = "Checking generated study content" }
-                var complete = (if (mode == GeneratedStudyMode.NOTES)
-                    ModelOutputCleaner.streamingVisible(answer.toString(), prepared.evidence.size, final = true)
-                else ModelOutputCleaner.visible(answer.toString(), prepared.evidence.size)).trim()
-                check(complete.isNotBlank()) { "AU did not produce readable study content." }
+
+                var complete: String
                 if (mode == GeneratedStudyMode.NOTES) {
-                    withContext(Dispatchers.Main) { stage = "Validating the concept map" }
+                    val sourceForDiagram = sequential?.text ?: prepared.evidence.joinToString("\n\n") { it.text }
+                    val diagramPrompt = StudyGenerationPrompt.diagramFromSource(documentName, sourceForDiagram)
+                    val diagramFirst = if (notesFirst) "" else generateStage(diagramPrompt, "Generating diagram", 650)
+                    if (diagramFirst.isNotBlank()) {
+                        answer.append(diagramFirst)
+                        withContext(Dispatchers.Main) {
+                            response = diagramFirst
+                            recordStage("Diagram ready · preparing Notes")
+                        }
+                    }
+                    val notes = generateStage(prepared.text, "Generating study notes", 1500)
+                    check(notes.isNotBlank()) { "AU did not produce readable study notes." }
+                    if (notesFirst) answer.append(notes)
+                    withContext(Dispatchers.Main) {
+                        response = if (notesFirst) notes else answer.toString().trim() + "\n\n" + notes
+                        recordStage("Checking and saving Notes before Diagram")
+                    }
+                    check(GeneratedStudySectionParser.parse(notes).isNotEmpty()) {
+                        "AU did not produce readable study-note sections."
+                    }
+                    if (sourceHash != null) {
+                        PersistentStudyNotes.save(app.filesDir, documentId, sourceHash, notes,
+                            prepared.evidence.map { SourceSnippet(it.text, it.page) }, sequential?.blocks ?: 0)
+                    }
+                    val diagram = if (notesFirst) generateStage(diagramPrompt, "Generating diagram", 650) else diagramFirst
+                    val treeBlock = Regex("""(?s)\[TREE][^\n]*\n.*?\[/TREE]""").find(diagram)?.value
+                        ?.takeIf { raw -> au.datacube.app.ui.common.AuResponseParser.parse(raw).any { it is au.datacube.app.ui.common.AuResponseBlock.Tree } }
+                    if (treeBlock == null) withContext(Dispatchers.Main) {
+                        error = "Notes are ready, but AU could not create a valid diagram. Regenerate to try again."
+                        recordStage("Diagram validation needs attention")
+                    }
+                    complete = notes + (treeBlock?.let { "\n\n$it" } ?: "")
+                    withContext(Dispatchers.Main) { response = complete; recordStage("Checking generated study content") }
+                } else {
+                    complete = generateStage(prepared.text, when (mode) {
+                        GeneratedStudyMode.PRACTICE -> "Generating practice questions"
+                        else -> "Generating revision forecast"
+                    }, when (mode) { GeneratedStudyMode.REVISION -> 1800; GeneratedStudyMode.PRACTICE -> 3072; else -> 1500 })
+                    check(complete.isNotBlank()) { "AU did not produce readable study content." }
+                    withContext(Dispatchers.Main) { response = complete; recordStage("Checking generated study content") }
+                }
+                if (mode == GeneratedStudyMode.NOTES) {
+                    withContext(Dispatchers.Main) { recordStage("Validating the concept map") }
                     val blocks = au.datacube.app.ui.common.AuResponseParser.parse(complete)
                     val hasConceptMap = blocks.any { it is au.datacube.app.ui.common.AuResponseBlock.Tree ||
                         it is au.datacube.app.ui.common.AuResponseBlock.Workflow }
@@ -309,14 +364,14 @@ class GeneratedStudySession {
                     }
                 }
                 if (mode == GeneratedStudyMode.NOTES && sourceHash != null) {
-                    withContext(Dispatchers.Main) { stage = "Saving Smart Notes for offline use" }
+                    withContext(Dispatchers.Main) { recordStage("Saving Smart Notes for offline use") }
                     PersistentStudyNotes.save(app.filesDir,documentId,sourceHash,complete,sources, sequential?.blocks ?: 0)
                 }
                 withContext(Dispatchers.Main) {
                     currentCoroutineContext().ensureActive()
                     publishIfActive {
                         response = complete.take(18_000)
-                        stage = "Ready"
+                        recordStage("Ready")
                         LocalNotificationService(app).showAiReady("$documentId-${mode.name}", when (mode) {
                             GeneratedStudyMode.NOTES -> "Smart Notes are ready"
                             GeneratedStudyMode.REVISION -> "Revision forecast is ready"
@@ -330,6 +385,7 @@ class GeneratedStudySession {
                 withContext(Dispatchers.Main) {
                     currentCoroutineContext().ensureActive()
                     publishIfActive {
+                        recordStage("Failed: Study generation could not be completed")
                         error = failure.message ?: "AU could not generate study content."
                         runCatching { LocalNotificationService(app).showAiReady("$documentId-${mode.name}", "Study generation needs attention. Open AU to review.", mode.destination(documentId)) }
                     }
@@ -340,7 +396,7 @@ class GeneratedStudySession {
         job.invokeOnCompletion { cause ->
             scope.launch(Dispatchers.Main) {
                 if (!disposed && generation === job) {
-                    if (cause is CancellationException) stage = "Stopped"
+                    if (cause is CancellationException) recordStage("Stopped")
                     working = false
                     generation = null
                 }
@@ -359,7 +415,7 @@ class GeneratedStudySession {
     fun stop() {
         val job = generation ?: return
         if (job.isActive) {
-            stage = "Stopping…"
+            recordStage("Stopping…")
             job.cancel()
         }
     }
@@ -378,7 +434,8 @@ class GeneratedStudySession {
         attachmentLabel = null
         attachmentText = null
         error = null
-        stage = ""
+        recordStage("")
+        activitySteps = emptyList()
         working = false
         restoring = false
         attaching = false

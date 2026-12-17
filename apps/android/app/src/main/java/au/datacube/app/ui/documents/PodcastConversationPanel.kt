@@ -106,6 +106,23 @@ fun PodcastConversationPanel(
                 )
             }
             if (turns.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Surface(color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(50.dp)) {
+                        Text("HOST", modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    }
+                    Text("asks and explores", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Surface(color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = RoundedCornerShape(50.dp)) {
+                        Text("GUIDE", modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    }
+                }
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f),
@@ -127,6 +144,18 @@ fun PodcastConversationPanel(
                         }
                         AuSpeechWaveform(session.waveform, session.positionMs, session.durationMs,
                             enabled = listening && session.durationMs > 0L, onSeek = session::seek)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text(formatPodcastTime(session.positionMs), style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(formatPodcastTime(session.durationMs), style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        LinearProgressIndicator(
+                            progress = { if (session.durationMs <= 0L) 0f else
+                                (session.positionMs.toFloat() / session.durationMs.toFloat()).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically) {
                             IconButton(enabled = listening && session.durationMs > 0,
@@ -141,6 +170,12 @@ fun PodcastConversationPanel(
                                 Icon(if (listening && !session.paused) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
                                     if (listening && !session.paused) "Pause podcast" else "Play podcast",
                                     modifier = Modifier.size(32.dp))
+                            }
+                            IconButton(
+                                enabled = turns.isNotEmpty() && (listening || session.paused || session.resumeTurn > 0),
+                                onClick = session::stopPlayback
+                            ) {
+                                Icon(Icons.Outlined.Stop, "Stop podcast")
                             }
                             IconButton(enabled = listening && session.durationMs > 0,
                                 onClick = { session.seek(session.positionMs + 15_000L) }) {
@@ -214,7 +249,6 @@ fun PodcastConversationPanel(
                     if (listening && !session.paused && activeSpeakerIndex < 0) CircularProgressIndicator(
                         Modifier.size(18.dp), strokeWidth = 2.dp)
                 }
-                if (listening) TextButton(onClick = session::stopPlayback) { Text("Stop audio") }
                 if (!listening && session.resumeTurn > 0) TextButton(onClick = session::restartPlayback) { Text("Restart") }
                 OutlinedButton(
                     onClick = {
@@ -286,3 +320,9 @@ fun PodcastConversationPanel(
     }
 }
 
+
+
+private fun formatPodcastTime(milliseconds: Long): String {
+    val totalSeconds = (milliseconds.coerceAtLeast(0L) / 1000L)
+    return "%d:%02d".format(totalSeconds / 60L, totalSeconds % 60L)
+}

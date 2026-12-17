@@ -325,7 +325,7 @@ class AppResponsiveUiTest {
         composeRule.onNodeWithText("Study tools").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Document options and tools").performClick()
         composeRule.onNodeWithTag("document-tool-1").performScrollTo().performClick()
-        composeRule.onNodeWithText("Generate Smart Note").assertIsDisplayed()
+        composeRule.onNodeWithText("Generate Notes and Diagram").assertIsDisplayed()
 
         composeRule.onNodeWithContentDescription("Document options and tools").performClick()
         composeRule.onNodeWithTag("document-tool-2").performScrollTo().performClick()
@@ -362,7 +362,7 @@ class AppResponsiveUiTest {
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
             .sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Generate Smart Note").assertIsDisplayed()
+        composeRule.onNodeWithText("Generate Notes and Diagram").assertIsDisplayed()
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
             .sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
         composeRule.waitForIdle()

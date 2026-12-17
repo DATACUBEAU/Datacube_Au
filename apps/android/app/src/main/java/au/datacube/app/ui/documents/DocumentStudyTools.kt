@@ -1201,7 +1201,30 @@ fun SmartNoteWorkspace(
         GeneratedStudySessions.get(documentId, GeneratedStudyMode.NOTES)
     }
     var conceptTree by remember(documentId) { mutableStateOf(false) }
+    var customInstruction by remember(documentId) { mutableStateOf("") }
+    val orderPreferences = remember(context) {
+        context.getSharedPreferences("datacube_smart_notes", android.content.Context.MODE_PRIVATE)
+    }
+    var preferredOrder by remember(documentId) {
+        mutableStateOf(orderPreferences.getString("first_output", null))
+    }
+    var showOrderDialog by remember(documentId) { mutableStateOf(false) }
+    var dontAskAgain by remember(documentId) { mutableStateOf(false) }
     val ready = LocalGenerativeEngine.installed(context)
+    fun startNotesGeneration(notesFirst: Boolean, fromDialog: Boolean = false) {
+        if (fromDialog && dontAskAgain) {
+            val choice = if (notesFirst) "notes" else "diagram"
+            orderPreferences.edit().putString("first_output", choice).apply()
+            preferredOrder = choice
+        } else if (fromDialog && preferredOrder != null) {
+            orderPreferences.edit().remove("first_output").apply()
+            preferredOrder = null
+        }
+        showOrderDialog = false
+        session.generate(context, documentId, documentName, textPreview.orEmpty(),
+            GeneratedStudyMode.NOTES, customInstruction = customInstruction.trim(),
+            notesFirst = notesFirst)
+    }
     val candidateConceptBlock = remember(session.response) {
         Regex("""(?s)\[TREE] [^\n]+\n.*?\[/TREE]""").find(session.response)?.value
             ?: Regex("""(?s)\[WORKFLOW] [^\n]+\n.*?\[/WORKFLOW]""").find(session.response)?.value
@@ -1219,9 +1242,29 @@ fun SmartNoteWorkspace(
     }
     val sections = remember(notesText) { GeneratedStudySectionParser.parse(notesText) }
     val notesSpeech = rememberAuReadAloud("smart-notes:$documentId")
+    LaunchedEffect(session.response) {
+        if (notesText.isBlank() && conceptBlock != null) conceptTree = true
+    }
     LaunchedEffect(documentId, textPreview) { if (!textPreview.isNullOrBlank()) session.restoreNotes(context,documentId) }
 
-    ToolPage("Smart Note", "Read structured study notes or explore a concept tree.") {
+    ToolPage("Smart Note", "Generate grounded study notes and a separate concept diagram.") {
+        if (showOrderDialog) {
+            AlertDialog(
+                onDismissRequest = { showOrderDialog = false },
+                title = { Text("Choose what AU generates first") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("AU generates the two outputs one after the other to reduce device load.")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = dontAskAgain, onCheckedChange = { dontAskAgain = it })
+                            Text("Don't ask again")
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { startNotesGeneration(true, fromDialog = true) }) { Text("Notes first") } },
+                dismissButton = { TextButton(onClick = { startNotesGeneration(false, fromDialog = true) }) { Text("Diagram first") } }
+            )
+        }
         AuReadAloudBar(notesSpeech)
         if (textPreview.isNullOrBlank()) {
             SourceUnavailableCard(previewLoading, null)
@@ -1230,25 +1273,42 @@ fun SmartNoteWorkspace(
                 if (!ready) {
                     StudyModelSetup(onOpenModels)
                 }
+                OutlinedTextField(
+                    value = customInstruction,
+                    onValueChange = { customInstruction = it.take(500) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Optional instructions") },
+                    placeholder = { Text("e.g. Focus on the core ideas of physics") },
+                    supportingText = { Text("Leave blank for the default document-grounded notes.") },
+                    minLines = 1,
+                    maxLines = 3
+                )
                 Button(
                     onClick = {
-                        session.generate(
-                            context, documentId, documentName,
-                            textPreview, GeneratedStudyMode.NOTES
-                        )
+                        when (preferredOrder) {
+                            "notes" -> startNotesGeneration(true)
+                            "diagram" -> startNotesGeneration(false)
+                            else -> showOrderDialog = true
+                        }
                     },
                     enabled = ready && !session.working && !session.restoring,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)
                 ) {
                     Icon(Icons.Outlined.Notes, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text(if (session.response.isBlank()) "Generate Smart Note" else "Regenerate notes")
+                    Text(if (session.response.isBlank()) "Generate Notes and Diagram" else "Regenerate Notes and Diagram")
+                }
+                if (preferredOrder != null && !session.working) {
+                    TextButton(onClick = { dontAskAgain = preferredOrder != null; showOrderDialog = true }) {
+                        Text("Change generation order")
+                    }
                 }
                 if (session.restoring) Text("Opening saved notes…", style = MaterialTheme.typography.bodySmall)
                 if (session.working) {
                     Spacer(Modifier.height(10.dp))
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                     Text(session.stage, style = MaterialTheme.typography.bodySmall)
+                    StudyActivityTimeline(session.activitySteps, session.working)
                     au.datacube.app.ui.common.AuElapsedFeedback(session.stage)
                     TextButton(onClick = session::stop) { Text("Stop") }
                 }
@@ -1264,20 +1324,20 @@ fun SmartNoteWorkspace(
                         modifier = Modifier.weight(1f),
                         selected = !conceptTree,
                         onClick = { conceptTree = false },
-                        label = { Text("Study notes") }
+                        label = { Text("Notes") }
                     )
                     FilterChip(
                         modifier = Modifier.weight(1f),
                         selected = conceptTree,
                         onClick = { conceptTree = true },
-                        label = { Text("Concept tree") }
+                        label = { Text("Diagram") }
                     )
                 }
                 Text(if (session.processedBlocks > 0) "Prepared from all extracted text in ${session.processedBlocks} sequential sections. The summary may omit details; consult the original." else "Based on selected source passages. Check the original document for complete coverage.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (conceptTree) {
                     if (conceptBlock != null) AuRichResponse(conceptBlock)
-                    else Text(if (session.working) "Preparing concept map…" else "No separate concept map was generated. Regenerate notes to try again.",
+                    else Text(if (session.working) "Preparing concept map…" else "No separate diagram was generated. Regenerate to try again.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     sections.forEach { section ->
@@ -1406,6 +1466,7 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
     var questionCount by remember(documentId) { mutableIntStateOf(5) }
     var questionStyle by remember(documentId) { mutableStateOf("Explain") }
     var focus by remember(documentId) { mutableStateOf("All topics") }
+    var customInstruction by remember(documentId) { mutableStateOf("") }
     var started by remember(documentId) { mutableStateOf(false) }
     var currentIndex by remember(documentId) { mutableIntStateOf(0) }
     var answers by remember(documentId) { mutableStateOf<Map<Int, String>>(emptyMap()) }
@@ -1448,11 +1509,23 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
                 Spacer(Modifier.height(10.dp))
                 Text("Focus area", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                 ChoiceDropdown(focus, listOf("All topics") + topics) { focus = it }
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = customInstruction,
+                    onValueChange = { customInstruction = it.take(500) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Optional instructions") },
+                    placeholder = { Text("e.g. Focus on applying Newton's laws") },
+                    supportingText = { Text("Leave blank to use the selected focus and document.") },
+                    minLines = 1,
+                    maxLines = 3
+                )
                 Spacer(Modifier.height(16.dp))
                 Button(onClick = {
                     requested = true
                     session.generate(context, documentId, documentName, textPreview.orEmpty(),
-                        GeneratedStudyMode.PRACTICE, questionCount, questionStyle, focus)
+                        GeneratedStudyMode.PRACTICE, questionCount, questionStyle, focus,
+                        customInstruction.trim())
                 }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     enabled = ready && !session.working) {
                     Icon(Icons.Outlined.PlayArrow, contentDescription = null); Spacer(Modifier.width(8.dp)); Text("Generate practice")
@@ -1461,6 +1534,7 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
                 if (session.working) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                     Text(session.stage.ifBlank { "Preparing practice questions" }, style = MaterialTheme.typography.bodySmall)
+                    StudyActivityTimeline(session.activitySteps, session.working)
                     au.datacube.app.ui.common.AuElapsedFeedback(session.stage)
                     TextButton(onClick = { requested = false; session.stop() }) { Text("Stop") }
                 } else if (!requested && session.error == null && questions.isNotEmpty()) {
