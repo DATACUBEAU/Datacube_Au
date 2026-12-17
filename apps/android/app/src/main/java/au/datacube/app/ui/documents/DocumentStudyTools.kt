@@ -105,7 +105,8 @@ internal data class ChatMessage(
     val audioPath: String? = null,
     val createdAtEpochMs: Long? = System.currentTimeMillis(),
     val workDurationMs: Long? = null,
-    val firstVisibleMs: Long? = null
+    val firstVisibleMs: Long? = null,
+    val imageBytes: ByteArray? = null
 )
 
 internal fun sourceSnippets(raw: String?, minChars: Int = 24): List<SourceSnippet> {
