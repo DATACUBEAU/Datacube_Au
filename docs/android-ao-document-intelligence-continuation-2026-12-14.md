@@ -208,3 +208,32 @@ Do not describe skipped checks as passed. CI success does not prove real-device 
 5. Update this continuation with the final merge SHA, exact CI run IDs, and any skipped checks.
 
 **Guardrails:** preserve `LocalGenerativeEngine` changes already integrated by #234; do not rebase or cherry-pick #165 over them. #165 was previously reconciled as superseded by mainline changes; verify its current GitHub state before claiming any additional promotion. Do not change package ID, signing, auth, billing, ads, or production data as part of this test-only fix.
+
+## Continuation update — 17 December 2026 (presentation planner and @call composer)
+
+**Base verified:** PR #233 is merged. main is 168ce790a10cfee42cd32366acf1d532d48812e5 (merge commit 168ce790a10cfee42cd32366acf1d532d48812e5). The #233 merge includes the #234 document-intelligence work. New work is isolated on branch feat/android-au-presentation-call-composer; do not merge it without exact-head Android CI and review.
+
+### Implemented on the feature branch
+
+- Shared AuComposer now exposes a muted @call control in its bottom action row. It opens an anchored dropdown above the composer rather than a center-screen modal. Choices include Auto, Flowchart, Concept tree, Relationship map, Labelled sketch, Formula breakdown, Timeline, People illustration and Motion simulation.
+- Gist and document-chat composer callers append the selected @call:<kind> token to the draft. AuTeachingPolicy treats explicit non-Auto tags as visual requests; AuVisualPlan maps them to the existing native visual contracts. Motion selection routes to a supported existing simulation when the question identifies one, otherwise to the existing people visual. No new bitmap/image-generation dependency is introduced.
+- Existing first-run tutorial text now explains @call and the Auto/manual choice.
+- Shared attachment picker now uses a Material 3 bottom sheet with separate Files, Photos and Camera rows, clear capability messaging and local-processing context. Existing file/photo preparation functions and model capability gate remain in place.
+- Added AuPresentationPlanner, a deterministic bounded outline planner over an already-created digest. It preserves source order, creates up to eight sections, records bounded source evidence, selects a supported visual hint, and records whether the caller established complete source coverage.
+- Added JVM planner tests for source order, automatic visual selection, explicit visual override, blank digest rejection and incomplete-coverage metadata. Added Compose UI coverage for @call selection.
+
+### Important incomplete work — do not claim presentation delivery yet
+
+The planner is currently a planning primitive, not a complete document-to-presentation runtime. It is not yet wired into the whole-document digest execution path; the app does not yet generate each planned section sequentially, validate every section's visual block, assemble a navigable multi-section presentation, persist/resume per-section checkpoints, or expose presentation playback/navigation UI. The current @call picker routes single-turn visual requests through the existing renderer. The motion option can only use the three existing simulations (unit circle, quadratic function, simple pendulum) when the prompt identifies one; otherwise it falls back to the existing people illustration. Do not invent a generic motion engine.
+
+### Required next steps
+
+1. Verify exact branch-head CI and fix real compile/test failures; inspect the exact diff and test outcomes.
+2. Integrate AuPresentationPlanner with full-document digest evidence, with a bounded outline that preserves source order and coverage limitations.
+3. Implement sequential section generation using the existing LocalGenerativeEngine and native renderer, never parallel local inference. Each section must carry its own source evidence and visual contract.
+4. Add atomic resumable section checkpoints keyed by source hash, selected model and planner version; cancellation, source changes and model changes must fail safely.
+5. Validate every section's native block using the actual parser/renderer; retain text when a visual is invalid. Assemble a scrollable presentation view with section navigation, not video generation.
+6. Extend tutorial/navigation with the actual presentation flow and add UI tests for tag insertion, menu dismissal, Auto/manual routing, multi-section navigation, cancellation and resume.
+7. Complete a focused UI pass on the shared attachment sheet and composer; check compact screens, keyboard/insets, accessibility labels and large font scaling.
+
+**Preservation constraints:** Android remains Kotlin/Compose + Room/WorkManager + local LiteRT inference. Reuse existing AuVisualPlan, AuVisualController, AuResponseParser, SequentialDocumentDigest, and verified LocalGenerativeEngine lifecycle. Do not modify package ID, signing, auth, billing, ads, cloud data or production settings. Do not change the settled sent-image preview behavior. No PR merge or release has been performed by this update.
