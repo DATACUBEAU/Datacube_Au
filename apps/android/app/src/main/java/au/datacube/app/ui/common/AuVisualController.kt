@@ -19,7 +19,7 @@ internal object AuVisualController {
             AuVisualPlan.Kind.BAR -> block is AuResponseBlock.BarChart
             AuVisualPlan.Kind.PIE -> block is AuResponseBlock.PieChart
             AuVisualPlan.Kind.FORMULA -> block is AuResponseBlock.Formula
-            AuVisualPlan.Kind.STEPS -> block is AuResponseBlock.Steps
+            AuVisualPlan.Kind.STEPS, AuVisualPlan.Kind.VIDEO_STORYBOARD -> block is AuResponseBlock.Steps
             AuVisualPlan.Kind.MAP -> block is AuResponseBlock.RelationshipMap
             AuVisualPlan.Kind.PLOT -> block is AuResponseBlock.NumericPlot && !block.data.scatter
             AuVisualPlan.Kind.SCATTER -> block is AuResponseBlock.NumericPlot && block.data.scatter
