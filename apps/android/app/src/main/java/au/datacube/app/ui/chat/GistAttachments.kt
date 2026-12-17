@@ -47,6 +47,7 @@ internal sealed interface GistAttachment {
 }
 
 /** The picker is explicit, local-only, and does not import attachments into the library. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun GistAttachmentMenu(
     enabled: Boolean,
@@ -160,7 +161,7 @@ private fun AttachmentChoice(
         onClick = onClick,
         enabled = enabled,
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surfaceVariant,
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(
