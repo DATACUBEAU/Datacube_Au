@@ -1,6 +1,6 @@
 # DataCube AU — Native Android
 
-Active client: Kotlin, Jetpack Compose, Coroutines, Room, WorkManager and native on-device AI adapters in `apps/android`. The Flutter directory is legacy reference material. The web app handles browser sign-in/approval and checkout, not local document inference.
+Active client: Kotlin, Jetpack Compose, Coroutines, Room, WorkManager and native on-device AU inference adapters in `apps/android`. The Flutter directory is legacy reference material. The web app handles browser sign-in/approval and checkout, not local document inference.
 
 ## Workspace and local documents
 

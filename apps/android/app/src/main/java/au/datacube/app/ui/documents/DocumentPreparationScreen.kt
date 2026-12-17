@@ -155,8 +155,8 @@ internal fun EarlyDocumentExcerpts(text: String, partial: Boolean = true) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(if (partial) "Study while we prepare the rest" else "Search your excerpts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(if (partial) "Selected readable excerpts · the rest of the PDF is still processing. No AI model required."
-                else "Selected readable excerpts · no AI model required.",
+            Text(if (partial) "Selected readable excerpts · the rest of the PDF is still processing. No AU model required."
+                else "Selected readable excerpts · no AU model required.",
                 style = MaterialTheme.typography.bodySmall)
             OutlinedTextField(value = query, onValueChange = { query = it.take(120) },
                 label = { Text("Search available excerpts") }, singleLine = true, modifier = Modifier.fillMaxWidth())

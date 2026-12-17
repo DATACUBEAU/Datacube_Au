@@ -147,7 +147,7 @@ internal class DocumentChatSession(
         if (!historyReady || searching || index != messages.lastIndex || index < 1) return null
         val answer = messages[index]
         val user = messages[index - 1]
-        if (answer.isUser || answer.generating || !user.isUser || user.audioPath != null ||
+        if (answer.isUser || answer.generating || !user.isUser || user.audioPath != null || user.imageBytes != null ||
             user.question.isBlank() || user.question.contains("\nAttachment:") ||
             au.datacube.app.data.rag.AuMemoryCommand.parse(user.question) != null ||
             au.datacube.app.schedule.AuScheduleIntent.matches(user.question)) return null

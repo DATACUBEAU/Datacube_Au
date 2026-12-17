@@ -88,6 +88,73 @@ class DocumentQueryInterpreterTest {
     }
 
 
+    @Test fun colloquialSumUpRequestUsesWholeDocumentOverview() {
+        assertTrue(DocumentQueryInterpreter.understand(
+            "Sum up this document", "A chapter about dimensionality reduction."
+        ).overview)
+        assertTrue(DocumentQueryInterpreter.understand(
+            "Can you sum it up?", "A chapter about dimensionality reduction."
+        ).overview)
+        assertTrue(DocumentQueryInterpreter.understand(
+            "Create practice questions from this document", "A chapter about dimensionality reduction."
+        ).overview)
+        val practice = DocumentQueryInterpreter.understand(
+            "Generate 10,000 practice questions from this document",
+            "A chapter about dimensionality reduction."
+        )
+        assertTrue(practice.overview)
+        assertTrue(practice.fullDocumentContext)
+    }
+
+    @Test fun fullDocumentSummaryAndVisualRequestsUseCompleteDocumentContext() {
+        val summary = DocumentQueryInterpreter.understand(
+            "Sum up this document", "A chapter about dimensionality reduction."
+        )
+        assertTrue(summary.overview)
+        assertTrue(summary.fullDocumentContext)
+        val visual = DocumentQueryInterpreter.understand(
+            "Give me a visual presentation of this document", "A chapter about neural networks."
+        )
+        assertTrue(visual.overview)
+        assertTrue(visual.fullDocumentContext)
+    }
+
+    @Test fun conversationalSumUpFollowUpKeepsFullDocumentContext() {
+        val plan = DocumentQueryInterpreter.understand(
+            "Can you sum it up?", "A chapter about dimensionality reduction.",
+            previousQuestion = "Explain the first section"
+        )
+        assertTrue(plan.overview)
+        assertTrue(plan.fullDocumentContext)
+    }
+
+    @Test fun gistAndVisualPresentationRequestsUseWholeDocumentOverview() {
+        assertTrue(DocumentQueryInterpreter.understand(
+            "Give me the gist of this notebook", "A notebook about neural networks."
+        ).overview)
+        assertTrue(DocumentQueryInterpreter.understand(
+            "Give me a visual presentation of this document",
+            "A notebook about neural networks."
+        ).overview)
+    }
+
+    @Test fun createDiagramFromDocumentUsesWholeDocumentOverview() {
+        assertTrue(DocumentQueryInterpreter.understand(
+            "Create a simple flowchart of the main process in this document",
+            "A chapter describing a multi-step process."
+        ).overview)
+        assertTrue(DocumentQueryInterpreter.understand(
+            "Create a useful native visual explanation using the uploaded document",
+            "A chapter describing a multi-step process."
+        ).overview)
+    }
+
+    @Test fun ordinaryShowRequestIsNotMistakenForAVisualOverview() {
+        assertFalse(DocumentQueryInterpreter.understand(
+            "Show me the first page of this document", "Page one contains the introduction."
+        ).overview)
+    }
+
     @Test fun specificDocumentQuestionDoesNotBecomeOverview() {
         val source = "ATP stores energy. Photosynthesis converts light energy."
         assertFalse(DocumentQueryInterpreter.understand("Explain ATP in this document", source).overview)

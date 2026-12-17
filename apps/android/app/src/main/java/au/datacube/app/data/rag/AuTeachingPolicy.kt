@@ -47,7 +47,7 @@ internal object AuTeachingPolicy {
             append(" ")
             append(when(visual) {
                 Visual.AUTO -> "Prefer concise prose. Include a relevant visual when the app supplies an appropriate visual contract; avoid decorative diagrams."
-                Visual.REQUESTED -> "Render a native visual using the supported block syntax. A diagram is not image generation; never claim you cannot draw when native blocks are available. Answer directly and include the block, not a textual substitute. For a graph follow-up, use the earlier topic and available data to choose the appropriate chart or plot. If values needed for a quantitative graph are missing, explain precisely what is missing; never invent measurements."
+                Visual.REQUESTED -> "Render a native visual using the supported block syntax. A diagram is not image-file generation; never claim you cannot create a visual when native blocks are available. Answer directly and include the block, not a textual substitute. For a graph follow-up, use the earlier topic and available data to choose the appropriate chart or plot. If values needed for a quantitative graph are missing, explain precisely what is missing; never invent measurements."
                 Visual.TEXT_ONLY -> "Use text only; omit visual blocks."
             })
         }

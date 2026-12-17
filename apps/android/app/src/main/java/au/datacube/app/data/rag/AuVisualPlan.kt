@@ -15,9 +15,9 @@ internal object AuVisualPlan {
     private val pie = Regex("""\b(?:pie chart|pie graph)\b""", RegexOption.IGNORE_CASE)
     private val formula = Regex("""\b(?:formula breakdown|equation breakdown|label(?:led)? formula)\b""", RegexOption.IGNORE_CASE)
     private val steps = Regex("""\b(?:step cards|step deck|guided visual tutorial)\b""", RegexOption.IGNORE_CASE)
-    private val sketch = Regex("""\b(?:draw|sketch|labelled|labeled|anatomy|schematic|spatial|parallel lines|wave diagram|cell diagram)\b""", RegexOption.IGNORE_CASE)
+    private val sketch = Regex("""\b(?:sketch|labelled|labeled|anatomy|schematic|spatial|parallel lines|wave diagram|cell diagram)\b""", RegexOption.IGNORE_CASE)
     const val TREE = "Use [TREE] Title, then 2 to 10 rows: integer id | parent id (0 only for root) | short concept | relationship to parent. First row is root id 1, parent 0, relationship empty. Every other parent must occur earlier. Use at most four children per parent, at most three levels below root, and short distinct labels. State only supported relationships. Close with [/TREE]."
-    private const val BASE = "Answer with essential explanation and a complete native visual, not a description instead of a visual. Treat visual data as declarative only; never emit executable UI. Label conceptual sketches not to scale; use only supported numerical values. Close every block. Do not invent source facts."
+    private const val BASE = "You have access to DataCube AU’s built-in native visual renderer. Invoke it by emitting the exact supported visual block requested below; the app parses that block and draws the illustration locally. You do not need an image-generation model or bitmap output. Never answer that you cannot create images when a supported native visual can represent the request. Answer with essential explanation and a complete native visual, not a description instead of a visual. Treat visual data as declarative only; never emit executable UI. Label conceptual sketches not to scale; use only supported numerical values. Close every block. Do not invent source facts."
     private const val SKETCH = "Use [SKETCH] Title, ALT | spoken description, 1 to 20 commands, [/SKETCH]. Commands: LINE or ARROW | x1 | y1 | x2 | y2; CIRCLE | x | y | radius; RECT or ELLIPSE | x1 | y1 | x2 | y2; CURVE | x1 | y1 | cx | cy | x2 | y2; LABEL | x | y | text. Coordinates are integers 0..100, x right, y down. Keep labels short and apart. Parallel lines use equal direction vectors and distinct offsets. Use [DIAGRAM] projectile only for a conceptual ball trajectory."
     private const val FLOW = "Return a native flowchart: [FLOW] Short title on its own line, then 2 to 6 short plain step lines, then [/FLOW] on its own line. Do not use a code fence."
     private const val WORKFLOW = "Use [WORKFLOW] Title, then 2 to 6 stages with 1 to 3 cards separated by | per row. Optional title :: detail. At most 12 cards. Close [/WORKFLOW]."
@@ -26,7 +26,7 @@ internal object AuVisualPlan {
     private const val FORMULA = "Use [FORMULA] Title, equation on one line, then 1 to 6 symbol | meaning rows, then [/FORMULA]."
     private const val PEOPLE = "Use [PEOPLE] Title, then 1 to 4 PERSON | pose | short label | one concise explanatory sentence rows, then [/PEOPLE]. Allowed poses: STAND, WALK, POINT, RAISE_HAND, SIT, PUSH (an ordinary box). Use neutral educational figures only, not a depiction of a real identifiable person. Select poses that actually demonstrate the idea. The renderer draws the people; never write coordinates. If none fits, use an appropriate other visual."
     private const val TIMELINE = "Use [TIMELINE] Title, then 2 to 10 date or period | event rows in actual chronological order, then [/TIMELINE]. Preserve dates from evidence; never invent dates. If timing is approximate, say so. Equal display spacing does not mean equal elapsed time."
-    private const val MAP = "Use [MAP] Title, then 2 to 8 NODE | id | label rows, followed by 1 to 12 EDGE | fromId | toId | relationship rows. IDs are short unique ASCII identifiers. Declare all nodes before edges. All nodes must connect; no self edges. Keep labels short. Edges are directed and must reflect actual relationships; cycles are allowed. Close [/MAP]."
+    private const val MAP = "Use this exact line layout (each row is a separate line): [MAP] Short title on the same line as the opening tag; then 2 to 8 NODE | n1 | Concept label rows; then 1 to 12 EDGE | n1 | n2 | relationship rows; then [/MAP]. Example row shapes only: NODE | n1 | Main idea; NODE | n2 | Supporting idea; EDGE | n1 | n2 | explains. Replace every example ID, label and relationship with source-supported content. The title MUST share the opening [MAP] line because the renderer expects [MAP] Title. Never output a header row such as NODE | id | label or EDGE | fromId | toId | relationship. Never use id, fromId or toId as placeholder values. Declare every node before referencing it in an edge. Every edge must connect two declared, different node IDs and express a relationship actually supported by the source. Close the block."
     private const val PLOT = "Use [PLOT] Title, AXES | horizontal axis and units | vertical axis and units, then 2 to 32 x | y rows in strictly increasing x order, then [/PLOT]. Signed finite values permitted. Use actual supplied or correctly derived values; do not invent observations. Explain if values are illustrative."
     private const val SCATTER = "Use [SCATTER] Title, AXES | horizontal axis and units | vertical axis and units, then 2 to 32 x | y rows, then [/SCATTER]. Signed finite values permitted. Use actual supplied values; do not invent observations or infer causation from correlation."
     private const val STEPS = "Use [STEPS] Title, 2 to 6 [STEP] Title lines each followed by a short explanation, then [/STEPS]. No nested step decks."
@@ -56,8 +56,11 @@ internal object AuVisualPlan {
     fun optionalInstruction(question: String?): String? {
         val q = question.orEmpty()
         if (AuTeachingPolicy.plan(q).visual != AuTeachingPolicy.Visual.AUTO) return null
-        if (!Regex("""\b(?:explain|describe|teach|how does|how do|how is|how are)\b""", RegexOption.IGNORE_CASE).containsMatchIn(q)) return null
+        val explanatory = Regex("""\b(?:explain|describe|teach|how does|how do|how is|how are)\b""", RegexOption.IGNORE_CASE).containsMatchIn(q)
+        val summary = Regex("""\b(?:summari[sz]e|summary|sum up|gist|overview|recap)\b""", RegexOption.IGNORE_CASE).containsMatchIn(q)
+        if (!explanatory && !summary) return null
         val contract = when {
+            summary -> "During this summary, inspect the supplied source content and decide whether one native visual materially improves understanding. If yes, choose exactly one suitable supported format: [FLOW] for a process or cycle, [TREE] for hierarchy or classification, [MAP] for relationships, [TIMELINE] for chronological material, [FORMULA] for equations, or [SKETCH] for a labelled spatial/scientific structure. Build it only from source-supported content. If no visual adds value, return the summary without one. Do not say you cannot generate images; this app renders these native blocks locally."
             Regex("""\b(?:communication skills|classroom participation|body language|walking motion|pushing a box)\b""", RegexOption.IGNORE_CASE).containsMatchIn(q) -> PEOPLE
             Regex("""\b(?:relationship between|dependencies|interactions between|connections between)\b""", RegexOption.IGNORE_CASE).containsMatchIn(q) -> MAP
             Regex("""\b(?:process|stages|steps|cycle|sequence)\b""", RegexOption.IGNORE_CASE).containsMatchIn(q) -> FLOW
@@ -65,7 +68,7 @@ internal object AuVisualPlan {
             Regex("""\b(?:equation|formula)\b""", RegexOption.IGNORE_CASE).containsMatchIn(q) -> FORMULA
             else -> return null
         }
-        return "If a visual materially clarifies the explanation, include one complete native block after the key idea. Avoid decoration and invented source facts. " + contract
+        return "DataCube AU has a built-in native visual renderer. Invoke it by emitting one valid supported block; the app parses and draws it locally, so no image-generation model is needed. If a visual materially clarifies the answer, include one complete native block after the key idea. Avoid decoration and invented source facts. " + contract
     }
 
     data class Selection(val kind: Kind, val template: AuScienceTemplate? = null,
