@@ -226,7 +226,7 @@ class GeneratedStudySession {
                         onStage = { event -> withContext(Dispatchers.Main) { recordStage(event) } }) { count ->
                         withContext(Dispatchers.Main) {
                             processedBlocks = count
-                            recordStage("Reading sequentially · $count sections prepared", addToTimeline = false)
+                            recordStage("Saved $count document batches · progress is resumable", addToTimeline = false)
                         }
                     }
                 } else null

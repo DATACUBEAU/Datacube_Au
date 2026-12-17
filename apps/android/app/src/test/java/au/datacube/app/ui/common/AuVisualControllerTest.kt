@@ -42,6 +42,20 @@ class AuVisualControllerTest {
         assertTrue(AuVisualController.complete("Create a scatter plot",line).answer.contains("requested visual could not be rendered"))
     }
 
+    @Test fun mapWithTitleOnOpeningTagLineIsAccepted() {
+        val raw = "[MAP] Main ideas\nNODE | n1 | Main idea\nNODE | n2 | Supporting idea\nEDGE | n1 | n2 | explains\n[/MAP]"
+        val result = AuVisualController.complete("Give me a visual presentation of this document", raw)
+        assertEquals("Validated native visual", result.event)
+        assertTrue(AuResponseParser.parse(result.answer).any { it is AuResponseBlock.RelationshipMap })
+    }
+
+    @Test fun mapWithTitleOnSeparateLineIsNotReportedAsRendered() {
+        val raw = "[MAP]\nMain ideas\nNODE | n1 | Main idea\nNODE | n2 | Supporting idea\nEDGE | n1 | n2 | explains\n[/MAP]"
+        val result = AuVisualController.complete("Give me a visual presentation of this document", raw)
+        assertTrue(result.answer.contains("requested visual could not be rendered"))
+        assertFalse(AuResponseParser.parse(result.answer).any { it is AuResponseBlock.RelationshipMap })
+    }
+
     @Test fun disconnectedMapIsNotReportedAsValidated() {
         val raw = "[MAP] Relationships\nNODE | a | A\nNODE | b | B\nNODE | c | C\nNODE | d | D\nEDGE | a | b | first\nEDGE | c | d | second\n[/MAP]"
         val result = AuVisualController.complete("Create a relationship map", raw)
@@ -54,3 +68,4 @@ class AuVisualControllerTest {
         assertEquals(raw,AuVisualController.complete("Create a flowchart",raw).answer)
     }
 }
+

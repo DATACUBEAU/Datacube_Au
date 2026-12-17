@@ -9,7 +9,8 @@ data class DocumentQueryPlan(
     val overview: Boolean,
     val correctedTerms: Map<String, String>,
     val clarification: String? = null,
-    val contextualQuestion: String? = null
+    val contextualQuestion: String? = null,
+    val fullDocumentContext: Boolean = false
 )
 
 object DocumentQueryInterpreter {
@@ -75,9 +76,31 @@ object DocumentQueryInterpreter {
             tokens(sourceReference.replace(query, " ")).all { it in generic || it in teacherWords }
         val introductoryOverview = Regex("""^(?:please\s+)?(?:explain|teach|simplify|summari[sz]e)\s+(?:this|the|my)\s+(?:document|book|textbook|pdf|file|notes|material)(?:\s+to me)?\s+(?:like|as if|for|in|that)\b.*$""", RegexOption.IGNORE_CASE).matches(query.trim()) &&
             Regex("""\b(?:beginner|newbie|child|three|five|simple|plain|easy|years? old|nerd)\b""",RegexOption.IGNORE_CASE).containsMatchIn(query)
-        val overview = ((asksOverview && specificTerms.isEmpty()) || wholeDocumentTeaching || introductoryOverview) && contextualQuestion == null
+        val wholeDocumentSummary = Regex(
+            """\b(?:sum\s+up|sum\s+it\s+up|give\s+me\s+the\s+gist|recap|wrap\s+up|summari[sz]e|outline|give\s+me\s+(?:a\s+)?(?:summary|overview))\b[\s\S]{0,120}\b(?:this|the|my|uploaded)?\s*(?:document|doc|file|pdf|book|notebook|notes?|material)\b""",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(query) || Regex(
+            """^\s*(?:(?:please|can you|could you)\s+)?(?:sum\s+it\s+up|give\s+me\s+the\s+gist|recap\s+it)\s*[.!?]*$""",
+            RegexOption.IGNORE_CASE
+        ).matches(query.trim())
+        val wholeDocumentVisual = Regex(
+            """\b(?:visual(?:ly)?(?:\s+present(?:ation)?|\s+explanation)?|draw|illustrate|visuali[sz]e)\b[\s\S]{0,120}\b(?:this|the|my|uploaded)?\s*(?:document|doc|file|pdf|book|notebook|notes?|material)\b""",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(query)
+        val wholeDocumentDiagram = Regex(
+            """\b(?:create|make|generate|draw|show|build)\s+(?:a\s+)?(?:simple\s+|native\s+)?(?:diagram|flowchart|flow\s+chart|concept\s+map|mind\s+map|chart|graph)\b[\s\S]{0,120}\b(?:this|the|my|uploaded)?\s*(?:document|doc|file|pdf|book|notebook|notes?|material)\b""",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(query)
+        val wholeDocumentStudy = Regex(
+            """\b(?:create|make|generate)\s+(?:\d[\d,]*\s+)?(?:some\s+)?(?:practice\s+)?(?:questions|a\s+quiz|a\s+test)\b[\s\S]{0,100}\b(?:this|the|my|uploaded)?\s*(?:document|doc|file|pdf|book|notebook|notes?|material)\b""",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(query)
+        val fullDocumentRequest = wholeDocumentSummary || wholeDocumentVisual || wholeDocumentDiagram || wholeDocumentStudy
+        val overview = fullDocumentRequest ||
+            ((asksOverview && specificTerms.isEmpty()) || wholeDocumentTeaching || introductoryOverview)
         if (overview) return DocumentQueryPlan(query.trim(), true, emptyMap(),
-            contextualQuestion = contextualQuestion)
+            contextualQuestion = contextualQuestion,
+            fullDocumentContext = fullDocumentRequest)
 
         // The preview is intentionally bounded; never imply that these
         // corrections cover all the vocabulary of a larger extracted document.

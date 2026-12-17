@@ -200,10 +200,10 @@ fun ProfileScreen(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Cloud AI", fontWeight = FontWeight.SemiBold)
+                        Text("Cloud AU", fontWeight = FontWeight.SemiBold)
                         Text("Coming soon", color = MaterialTheme.colorScheme.primary,
                             style = MaterialTheme.typography.labelMedium)
-                        Text("AU currently runs AI on your device. Cloud models and AU credits are not available yet.",
+                        Text("AU currently runs on your device. Cloud models and AU credits are not available yet.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -213,7 +213,7 @@ fun ProfileScreen(
             item {
                 SettingsEntry(Icons.Outlined.Memory, "Models", "Download or import models", onOpenModels, modifier=Modifier.auTourTarget(TourTarget.MODELS))
             }
-            item { SettingsEntry(Icons.Outlined.Tune, "AI performance", "Automatic or manual retrieval and generation", { showRuntime = true }) }
+            item { SettingsEntry(Icons.Outlined.Tune, "AU performance", "Automatic or manual retrieval and generation", { showRuntime = true }) }
             item { SettingsEntry(Icons.Outlined.VolumeUp, "Voice", "Read-aloud engine and voice", { showVoice = true }) }
             item { SettingsEntry(Icons.Outlined.Info, "Getting started", "Replay the quick tutorial", onShowSetupGuide) }
             item { SettingsEntry(Icons.Outlined.ChatBubbleOutline, "Community", "WhatsApp · Help and updates", onOpenCommunity, communityIcon=true) }

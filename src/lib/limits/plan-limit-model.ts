@@ -120,7 +120,7 @@ export const PLAN_LIMIT_DEFINITIONS: Record<ApprovedLimitKey, PlanLimitDefinitio
   max_tokens_total: {
     key: 'max_tokens_total',
     label: 'Tokens',
-    description: 'Model tokens consumed by new AI runs within the active quota window.',
+    description: 'Model tokens consumed by new AU runs within the active quota window.',
     unitLabel: 'tokens',
     category: 'usage_counter',
     defaultMode: 'usage',

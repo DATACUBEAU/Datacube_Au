@@ -9,7 +9,7 @@ export default function PricingPage() {
       <main className="mx-auto w-full max-w-4xl flex-1 px-6 py-16">
         <Link href="/" className="text-sm font-medium text-primary">DataCube AU</Link>
         <h1 className="mt-3 text-3xl font-bold">Study freely. Choose ad-free when available.</h1>
-        <p className="mt-4 text-muted-foreground">AU is local-first. Download compatible models and study on your Android device without relying on cloud AI.</p>
+        <p className="mt-4 text-muted-foreground">AU is local-first. Download compatible models and study on your Android device without relying on cloud AU.</p>
         <div className="mt-8 grid gap-4 sm:grid-cols-2">
           <section className="rounded-2xl border bg-card p-6">
             <h2 className="text-xl font-semibold">AU Free</h2>
@@ -25,7 +25,7 @@ export default function PricingPage() {
             <p className="mt-6 text-sm text-muted-foreground">New purchases are not available for this offering yet.</p>
           </section>
         </div>
-        <p className="mt-6 text-sm text-muted-foreground">Local features depend on your device, storage and installed models. Account services and downloads need internet access. Cloud AI and credits are not available for this launch.</p>
+        <p className="mt-6 text-sm text-muted-foreground">Local features depend on your device, storage and installed models. Account services and downloads need internet access. Cloud AU and credits are not available for this launch.</p>
         <p className="mt-4 text-sm text-muted-foreground">Existing subscription terms and account management remain available.</p>
         <Button asChild variant="outline" className="mt-4"><Link href="/login?redirectTo=%2Fdashboard%2Fsettings%2Fsubscription">Manage existing subscription</Link></Button>
       </main>
