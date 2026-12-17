@@ -237,3 +237,5 @@ The planner is currently a planning primitive, not a complete document-to-presen
 7. Complete a focused UI pass on the shared attachment sheet and composer; check compact screens, keyboard/insets, accessibility labels and large font scaling.
 
 **Preservation constraints:** Android remains Kotlin/Compose + Room/WorkManager + local LiteRT inference. Reuse existing AuVisualPlan, AuVisualController, AuResponseParser, SequentialDocumentDigest, and verified LocalGenerativeEngine lifecycle. Do not modify package ID, signing, auth, billing, ads, cloud data or production settings. Do not change the settled sent-image preview behavior. No PR merge or release has been performed by this update.
+
+**PR checkpoint:** Draft PR #235 is open against main. Its latest exact head will be the branch head after this continuation update. CI must be checked against that final SHA; earlier cancelled runs do not count as verification.
