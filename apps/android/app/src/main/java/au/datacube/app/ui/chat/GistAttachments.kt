@@ -176,7 +176,7 @@ internal fun GistAttachmentPreview(attachment: GistAttachment, onRemove: () -> U
     }
     if (bitmap != null) {
         Box(Modifier.size(112.dp).clip(RoundedCornerShape(16.dp))) {
-            GistImageMessagePreview(photo.bytes, Modifier.fillMaxSize())
+            photo?.let { GistImageMessagePreview(it.bytes, Modifier.fillMaxSize()) }
             FilledTonalIconButton(onClick = onRemove, enabled = enabled,
                 modifier = Modifier.align(Alignment.TopEnd).size(44.dp)) {
                 Icon(Icons.Outlined.Close, "Remove attachment")
