@@ -30,9 +30,21 @@ internal object AuVisualPlan {
     private const val PLOT = "Use [PLOT] Title, AXES | horizontal axis and units | vertical axis and units, then 2 to 32 x | y rows in strictly increasing x order, then [/PLOT]. Signed finite values permitted. Use actual supplied or correctly derived values; do not invent observations. Explain if values are illustrative."
     private const val SCATTER = "Use [SCATTER] Title, AXES | horizontal axis and units | vertical axis and units, then 2 to 32 x | y rows, then [/SCATTER]. Signed finite values permitted. Use actual supplied values; do not invent observations or infer causation from correlation."
     private const val STEPS = "Use [STEPS] Title, 2 to 6 [STEP] Title lines each followed by a short explanation, then [/STEPS]. No nested step decks."
+    private val callTag = Regex("""@call:(auto|flow|tree|map|sketch|formula|timeline|people|motion)\b""", RegexOption.IGNORE_CASE)
+    private fun callKind(question: String): Kind? = when (callTag.find(question)?.groupValues?.get(1)?.lowercase()) {
+        "flow" -> Kind.FLOW
+        "tree" -> Kind.TREE
+        "map" -> Kind.MAP
+        "sketch" -> Kind.SKETCH
+        "formula" -> Kind.FORMULA
+        "timeline" -> Kind.TIMELINE
+        "people" -> Kind.PEOPLE
+        "motion" -> Kind.AUTO
+        else -> null
+    }
     fun kind(question: String): Kind {
         val latest=question.substringAfter("\nCurrent request: ",question).substringBefore("\nAdapt the previous explanation")
-        val requested=classify(latest)
+        val requested=callKind(latest) ?: classify(latest)
         // Do not reuse a prior format when the learner asks for a generic new visual.
         return if(requested != Kind.AUTO || latest != question) requested else classify(question)
     }
