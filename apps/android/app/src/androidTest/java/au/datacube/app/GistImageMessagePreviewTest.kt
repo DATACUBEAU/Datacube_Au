@@ -5,10 +5,11 @@ import java.io.ByteArrayOutputStream
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.assertDoesNotExist
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -42,6 +43,6 @@ class GistImageMessagePreviewTest {
             .performClick()
         composeRule.onNodeWithContentDescription("Expanded attached image").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Close image preview").performClick()
-        composeRule.onNodeWithContentDescription("Expanded attached image").assertDoesNotExist()
+        composeRule.onAllNodesWithContentDescription("Expanded attached image").assertCountEquals(0)
     }
 }
