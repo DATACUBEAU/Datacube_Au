@@ -32,9 +32,9 @@ export type SubscriptionUsageRow = {
 };
 
 const USAGE_FALLBACK_LABELS: Record<SubscriptionUsageKey, string> = {
-  max_chats_total: 'AO chats',
+  max_chats_total: 'AU chats',
   max_uploads_total: 'Document uploads',
-  max_tokens_total: 'AO tokens',
+  max_tokens_total: 'AU tokens',
   max_file_size_mb: 'File size per upload',
   max_concurrent_jobs: 'Simultaneous processing jobs',
   max_exam_predictions: 'Exam predictions',

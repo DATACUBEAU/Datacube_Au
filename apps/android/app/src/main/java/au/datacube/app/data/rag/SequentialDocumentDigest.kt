@@ -91,7 +91,7 @@ internal object SequentialDocumentDigest {
                 check(source.isFile && source.length() == bytes && source.lastModified() == modified) {
                     "The extracted document changed. Reopen it to regenerate study content."
                 }
-                check(ActiveLocalChatModel(context).selected() == model) { "The selected AO model changed. Restart study preparation." }
+                check(ActiveLocalChatModel(context).selected() == model) { "The selected AU model changed. Restart study preparation." }
             }
 
             suspend fun summarize(input: String, merge: Boolean): String {

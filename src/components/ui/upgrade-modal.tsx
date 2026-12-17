@@ -33,7 +33,7 @@ const FEATURE_COPY: Record<string, FeatureCopy> = {
     bullets: [
       "Query any document in your workspace in one conversation",
       "Real-time cross-document context and synthesis",
-      "Collaborative AO with memory across all your files",
+      "Collaborative AU with memory across all your files",
       "Instant answers with cited sources from multiple docs",
     ],
   },
@@ -42,7 +42,7 @@ const FEATURE_COPY: Record<string, FeatureCopy> = {
     description: "Transform your documents into structured study materials in seconds.",
     icon: BrainCircuit,
     bullets: [
-      "AO-generated study notes and concept summaries",
+      "AU-generated study notes and concept summaries",
       "Interactive concept maps and topic breakdowns",
       "Auto-extracted key terms and definitions",
       "Export-ready revision materials for any subject",
@@ -65,7 +65,7 @@ const FEATURE_COPY: Record<string, FeatureCopy> = {
     icon: SquarePen,
     bullets: [
       "Generate custom practice papers from your documents",
-      "Instant AO marking with detailed feedback",
+      "Instant AU marking with detailed feedback",
       "Performance insights and weak-area identification",
       "Unlimited exam attempts with varied question sets",
     ],

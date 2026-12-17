@@ -74,7 +74,7 @@ internal fun QuickReviewPanel(document: LocalDocument, accountId: String?, text:
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("5-minute review", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Text("Selected passages, not whole-document coverage. No AO model required.",
+        Text("Selected passages, not whole-document coverage. No AU model required.",
             style = MaterialTheme.typography.bodySmall)
         message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         val current = session
@@ -86,7 +86,7 @@ internal fun QuickReviewPanel(document: LocalDocument, accountId: String?, text:
                 Text(extractionError?.takeIf { it.isNotBlank() }
                     ?: if (text.isNullOrBlank()) "No readable text is available. Image-only scans may need OCR before review."
                     else "No complete recall question found yet. Read or search the available excerpts instead.")
-                OutlinedButton(onClick = onOpenModels) { Text("Set up a model for AO practice") }
+                OutlinedButton(onClick = onOpenModels) { Text("Set up a model for AU practice") }
             }
         } else {
             Text("${current.reviewed} of ${current.cards.size} reviewed", style = MaterialTheme.typography.labelLarge)
@@ -129,7 +129,7 @@ internal fun QuickReviewPanel(document: LocalDocument, accountId: String?, text:
                     }
                 }
             }
-            Text("For AO explanations or generated answers, open the document chat or set up a model.",
+            Text("For AU explanations or generated answers, open the document chat or set up a model.",
                 style = MaterialTheme.typography.bodySmall)
         }
         if (!text.isNullOrBlank()) {

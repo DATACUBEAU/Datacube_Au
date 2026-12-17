@@ -79,7 +79,7 @@ import { trackLockedClick } from '@/lib/analytics/premium-nav-events';
  */
 const LOCKED_ITEM_TOOLTIPS: Record<string, string> = {
   global_chat: 'Chat across all your uploaded documents.',
-  knowledge_hub: 'Generate study notes and AO summaries.',
+  knowledge_hub: 'Generate study notes and AU summaries.',
   exam_prediction: 'See likely exam topics before test day.',
   practice_exam_generation: 'Generate and mark custom practice papers.',
 };

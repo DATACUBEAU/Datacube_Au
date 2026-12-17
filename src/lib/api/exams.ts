@@ -60,7 +60,7 @@ export async function generatePracticeExam(
   if (!ticketRes.ok) {
     throw toApiRequestError({
       code: 'VPS_TICKET_FAILED',
-      message: 'AO ticket request failed.',
+      message: 'AU ticket request failed.',
       status: ticketRes.status,
       retryable: ticketRes.status >= 500,
     });
@@ -138,7 +138,7 @@ export async function generatePredictions(
   if (!ticketRes.ok) {
     throw toApiRequestError({
       code: 'VPS_TICKET_FAILED',
-      message: 'AO ticket request failed.',
+      message: 'AU ticket request failed.',
       status: ticketRes.status,
       retryable: ticketRes.status >= 500,
     });

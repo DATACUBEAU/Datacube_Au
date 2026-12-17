@@ -69,7 +69,7 @@ export function AUThrottlingDialog({ open, onOpenChange, onContactSupport }: AUT
             Hey there! ✨
           </DialogTitle>
           <DialogDescription className="text-center text-lg pt-2 text-foreground/90 font-medium">
-            AO is handling a high number of requests right now, so some responses may be delayed.
+            AU is handling a high number of requests right now, so some responses may be delayed.
           </DialogDescription>
         </DialogHeader>
 

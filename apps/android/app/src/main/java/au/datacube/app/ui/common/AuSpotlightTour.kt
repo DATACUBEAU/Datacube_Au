@@ -36,8 +36,8 @@ internal enum class AuTourStep(val page:TourPage,val target:TourTarget,val title
     UPLOAD(TourPage.DOCUMENTS,TourTarget.UPLOAD,"Add a document","Use Upload Documents after installing the required search model. Existing files remain readable.","Continue"),
     GIST(TourPage.HOME,TourTarget.GIST,"Ask AU","Gist is for questions with or without a textbook.","Open Gist"),
     INPUT(TourPage.GIST,TourTarget.GIST_INPUT,"Start a conversation","Type a question here. AU can explain difficult ideas with diagrams and step-by-step cards.","Continue"),
-    SETTINGS(TourPage.HOME,TourTarget.SETTINGS,"Your preferences","Settings is where you manage AU, models and support. Automatic AO limits suit your device; advanced settings can reduce or tune the workload.","Open Settings"),
-    MODELS(TourPage.SETTINGS,TourTarget.MODELS,"Set up AO","Open Models to install the required document search model and a chat model. Voice is optional.","Open Models"),
+    SETTINGS(TourPage.HOME,TourTarget.SETTINGS,"Your preferences","Settings is where you manage AU, models and support. Automatic AU limits suit your device; advanced settings can reduce or tune the workload.","Open Settings"),
+    MODELS(TourPage.SETTINGS,TourTarget.MODELS,"Set up AU","Open Models to install the required document search model and a chat model. Voice is optional.","Open Models"),
     RECOMMEND(TourPage.MODELS,TourTarget.RECOMMEND,"Find the right models","AU checks memory and storage. Review its suggested chat, document search and optional voice models.","Continue"),
     FOLDER(TourPage.MODELS,TourTarget.FOLDER,"Prepare downloads","Choose a backup folder. Then review each model's size and confirm Wi-Fi or mobile data. Nothing downloads automatically.","Finish")
 }
