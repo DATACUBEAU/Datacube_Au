@@ -17,4 +17,15 @@ class AuVisualPlanInstructionTest {
         assertTrue(instruction.contains("Never output a header row"))
         assertTrue(instruction.contains("NODE | n1 | Main idea"))
     }
+    @Test fun videoRequestRoutesToStoryboardInsteadOfImageGenerationRefusal() {
+        val question = "Can you create a video about photosynthesis?"
+        assertEquals(AuTeachingPolicy.Visual.REQUESTED, AuTeachingPolicy.plan(question).visual)
+        val selection = AuVisualPlan.select(question)
+        assertEquals(AuVisualPlan.Kind.VIDEO_STORYBOARD, selection.kind)
+        val instruction = AuVisualPlan.instruction(question, selection)
+        assertTrue(instruction.contains("VIDEO STORYBOARD"))
+        assertTrue(instruction.contains("cannot export a playable video file"))
+        assertTrue(instruction.contains("[STEPS]"))
+    }
 }
+
