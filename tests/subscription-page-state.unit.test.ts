@@ -213,9 +213,9 @@ async function main() {
       },
     });
 
-    assert.equal(result.rows.find((row) => row.key === 'max_chats_total')?.label, 'AI chats');
+    assert.equal(result.rows.find((row) => row.key === 'max_chats_total')?.label, 'AU chats');
     assert.equal(result.rows.find((row) => row.key === 'max_uploads_total')?.label, 'Document uploads');
-    assert.equal(result.rows.find((row) => row.key === 'max_tokens_total')?.label, 'AI tokens');
+    assert.equal(result.rows.find((row) => row.key === 'max_tokens_total')?.label, 'AU tokens');
 
     const fileSizeRow = result.rows.find((row) => row.key === 'max_file_size_mb');
     assert.equal(fileSizeRow?.label, 'File size per upload');
