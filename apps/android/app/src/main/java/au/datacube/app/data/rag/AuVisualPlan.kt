@@ -30,7 +30,8 @@ internal object AuVisualPlan {
     private const val MAP = "Use this exact line layout (each row is a separate line): [MAP] Short title on the same line as the opening tag; then 2 to 8 NODE | n1 | Concept label rows; then 1 to 12 EDGE | n1 | n2 | relationship rows; then [/MAP]. Example row shapes only: NODE | n1 | Main idea; NODE | n2 | Supporting idea; EDGE | n1 | n2 | explains. Replace every example ID, label and relationship with source-supported content. The title MUST share the opening [MAP] line because the renderer expects [MAP] Title. Never output a header row such as NODE | id | label or EDGE | fromId | toId | relationship. Never use id, fromId or toId as placeholder values. Declare every node before referencing it in an edge. Every edge must connect two declared, different node IDs and express a relationship actually supported by the source. Close the block."
     private const val PLOT = "Use [PLOT] Title, AXES | horizontal axis and units | vertical axis and units, then 2 to 32 x | y rows in strictly increasing x order, then [/PLOT]. Signed finite values permitted. Use actual supplied or correctly derived values; do not invent observations. Explain if values are illustrative."
     private const val SCATTER = "Use [SCATTER] Title, AXES | horizontal axis and units | vertical axis and units, then 2 to 32 x | y rows, then [/SCATTER]. Signed finite values permitted. Use actual supplied values; do not invent observations or infer causation from correlation."
-    private const val STEPS = "Use [STEPS] Title, 2 to 6 [STEP] Title lines each followed by a short explanation, then [/STEPS]. No nested step decks."\n    private const val VIDEO_STORYBOARD = "Create a concise scene-by-scene VIDEO STORYBOARD, not a claim that a playable video has been rendered. Start with one sentence: 'I can create the storyboard here, but this app cannot export a playable video file.' Then use [STEPS] Video storyboard — title, followed by 2 to 6 [STEP] Scene lines. Each scene body must include: approximate duration, shot/framing, visible action, and narration or on-screen labels. Keep the scenes visually coherent and grounded in the topic/document. Do not say you cannot create an image as a reason to refuse; use this native storyboard card format. Close [/STEPS]."
+    private const val STEPS = "Use [STEPS] Title, 2 to 6 [STEP] Title lines each followed by a short explanation, then [/STEPS]. No nested step decks."
+    private const val VIDEO_STORYBOARD = "Create a concise scene-by-scene VIDEO STORYBOARD, not a claim that a playable video has been rendered. Start with one sentence: 'I can create the storyboard here, but this app cannot export a playable video file.' Then use [STEPS] Video storyboard — title, followed by 2 to 6 [STEP] Scene lines. Each scene body must include: approximate duration, shot/framing, visible action, and narration or on-screen labels. Keep the scenes visually coherent and grounded in the topic/document. Do not say you cannot create an image as a reason to refuse; use this native storyboard card format. Close [/STEPS]."
     fun kind(question: String): Kind {
         val latest=question.substringAfter("\nCurrent request: ",question).substringBefore("\nAdapt the previous explanation")
         val requested=classify(latest)
@@ -115,7 +116,8 @@ internal object AuVisualPlan {
             Kind.BAR -> BAR
             Kind.PIE -> PIE
             Kind.FORMULA -> FORMULA
-            Kind.STEPS -> STEPS\n            Kind.VIDEO_STORYBOARD -> VIDEO_STORYBOARD
+            Kind.STEPS -> STEPS
+            Kind.VIDEO_STORYBOARD -> VIDEO_STORYBOARD
             Kind.PEOPLE -> PEOPLE
             Kind.TIMELINE -> TIMELINE
             Kind.MAP -> MAP
