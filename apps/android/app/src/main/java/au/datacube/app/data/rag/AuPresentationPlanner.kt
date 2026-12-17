@@ -20,16 +20,16 @@ internal object AuPresentationPlanner {
         val sourceComplete: Boolean
     )
 
-    private val heading = Regex("""^#{1,4}\\s+(.{3,90})$""")
-    private val paragraphBreak = Regex("""\\n\\s*\\n""")
+    private val heading = Regex("""^#{1,4}\s+(.{3,90})$""")
+    private val paragraphBreak = Regex("""\n\s*\n""")
     private val visualHints = listOf(
-        "timeline" to Regex("""\\b(?:history|historical|chronolog|year|century|era|period)\\b""", RegexOption.IGNORE_CASE),
-        "formula" to Regex("""\\b(?:equation|formula|calculate|mathematical|algebra|velocity|force)\\b""", RegexOption.IGNORE_CASE),
-        "flow" to Regex("""\\b(?:process|cycle|stage|sequence|step|procedure|workflow)\\b""", RegexOption.IGNORE_CASE),
-        "tree" to Regex("""\\b(?:classif|category|type of|kind of|structure|hierarch|component|part of)\\b""", RegexOption.IGNORE_CASE),
-        "people" to Regex("""\\b(?:communication|behaviour|behavior|social|human|person|people|movement)\\b""", RegexOption.IGNORE_CASE),
-        "sketch" to Regex("""\\b(?:anatom|cell|organ|spatial|shape|wave|diagram|circuit|molecule)\\b""", RegexOption.IGNORE_CASE),
-        "map" to Regex("""\\b(?:relationship|interact|depend|connect|cause|effect|system|network)\\b""", RegexOption.IGNORE_CASE)
+        "timeline" to Regex("""\b(?:history|historical|chronolog|year|century|era|period)\b""", RegexOption.IGNORE_CASE),
+        "formula" to Regex("""\b(?:equation|formula|calculate|mathematical|algebra|velocity|force)\b""", RegexOption.IGNORE_CASE),
+        "flow" to Regex("""\b(?:process|cycle|stage|sequence|step|procedure|workflow)\b""", RegexOption.IGNORE_CASE),
+        "tree" to Regex("""\b(?:classif|category|type of|kind of|structure|hierarch|component|part of)\b""", RegexOption.IGNORE_CASE),
+        "people" to Regex("""\b(?:communication|behaviour|behavior|social|human|person|people|movement)\b""", RegexOption.IGNORE_CASE),
+        "sketch" to Regex("""\b(?:anatom|cell|organ|spatial|shape|wave|diagram|circuit|molecule)\b""", RegexOption.IGNORE_CASE),
+        "map" to Regex("""\b(?:relationship|interact|depend|connect|cause|effect|system|network)\b""", RegexOption.IGNORE_CASE)
     )
 
     fun plan(
