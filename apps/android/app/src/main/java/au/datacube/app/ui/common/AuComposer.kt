@@ -126,7 +126,7 @@ fun AuComposer(
                     Box {
                         TextButton(
                             onClick = { callMenuOpen = true },
-                            enabled = enabled,
+                            enabled = true,
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                             modifier = Modifier.height(40.dp).testTag("au-call-tag")
                         ) {
