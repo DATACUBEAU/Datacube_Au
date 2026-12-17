@@ -777,7 +777,10 @@ fun DiscsScreen(
                  else prompt.isNotBlank() && (AuScheduleIntent.matches(prompt) || (ready && !needsCollectionModel &&
                     userTurns < ConversationWindow.MAX_USER_TURNS))),
             sendDescription = "Send Gist message",
-            onCallVisual = { visual -> prompt = (prompt.trimEnd() + " @call:" + visual + " ").trimStart() },
+            onCallVisual = { visual ->
+                val withoutPreviousCall = prompt.replace(Regex("""\\s*@call:(auto|flow|tree|map|sketch|formula|timeline|people|motion)\\b""", RegexOption.IGNORE_CASE), "").trim()
+                prompt = listOf(withoutPreviousCall, "@call:" + visual).filter(String::isNotBlank).joinToString(" ") + " "
+            },
             effort = effort,
             onEffortChange = { effort = it },
             onStop = if (session.searching) ({ session.activeRequest?.cancel() }) else null,
