@@ -778,7 +778,7 @@ fun DiscsScreen(
                     userTurns < ConversationWindow.MAX_USER_TURNS))),
             sendDescription = "Send Gist message",
             onCallVisual = { visual ->
-                val withoutPreviousCall = prompt.replace(Regex("""\\s*@call:(auto|flow|tree|map|sketch|formula|timeline|people|motion)\\b""", RegexOption.IGNORE_CASE), "").trim()
+                val withoutPreviousCall = prompt.replace(Regex("""\s*@call:(auto|flow|tree|map|sketch|formula|timeline|people|motion)\b""", RegexOption.IGNORE_CASE), "").trim()
                 prompt = listOf(withoutPreviousCall, "@call:" + visual).filter(String::isNotBlank).joinToString(" ") + " "
             },
             effort = effort,
