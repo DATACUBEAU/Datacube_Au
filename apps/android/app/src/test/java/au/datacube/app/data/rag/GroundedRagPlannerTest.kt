@@ -54,7 +54,7 @@ class GroundedRagPlannerTest {
 
     @Test fun fullDocumentDigestIsNotReducedToAnOrdinaryShortPassage() {
         val digest = "Full-document digest from 14 sequential source batches:\n" +
-            "OPENING_SECTION " + "Core ideas ".repeat(60) + "FINAL_SECTION_SENTINEL"
+            "OPENING_SECTION " + "Core ideas and relationships ".repeat(65) + "FINAL_SECTION_SENTINEL"
         val result = GroundedRagPlanner.build(
             "Sum up this document", emptyList(),
             listOf(RagEvidence(digest, null, "doc-1", "Lecture.pdf")),
@@ -62,7 +62,9 @@ class GroundedRagPlannerTest {
         )
         assertTrue(result.value.contains("OPENING_SECTION"))
         assertTrue(result.value.contains("FINAL_SECTION_SENTINEL"))
-        assertTrue(result.evidence.single().text.contains("FINAL_SECTION_SENTINEL"))
+        assertEquals(digest, result.evidence.single().text)
+        assertTrue(result.value.contains(digest))
+        assertTrue(AuContextBudget.estimate(digest) <= AuContextBudget.inputTokens(AuEffort.BALANCED, false))
     }
 
     @Test fun visualDocumentRequestGetsAVisualOverviewTask() {
