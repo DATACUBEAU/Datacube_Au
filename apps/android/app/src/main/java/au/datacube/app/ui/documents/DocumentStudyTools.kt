@@ -76,7 +76,6 @@ import au.datacube.app.data.rag.GroundedRagPlanner
 import au.datacube.app.data.rag.RagEvidence
 import au.datacube.app.data.rag.RagTurn
 import au.datacube.app.data.rag.StudyContentQuality
-import au.datacube.app.data.rag.SequentialDocumentDigest
 import android.os.SystemClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -105,8 +104,7 @@ internal data class ChatMessage(
     val audioPath: String? = null,
     val createdAtEpochMs: Long? = System.currentTimeMillis(),
     val workDurationMs: Long? = null,
-    val firstVisibleMs: Long? = null,
-    val imageBytes: ByteArray? = null
+    val firstVisibleMs: Long? = null
 )
 
 internal fun sourceSnippets(raw: String?, minChars: Int = 24): List<SourceSnippet> {
@@ -461,12 +459,7 @@ fun DocumentChatWorkspace(
         // An attachment is independent evidence, never silently imported into the open document.
         val sources = if (selected is GistAttachment.Document)
             listOf(SourceSnippet(selected.excerpt, null, documentName = selected.label)) else emptyList()
-        messages.add(ChatMessage(
-            question = if (selected is GistAttachment.Photo) question else question + "\nAttachment: " + selected.label,
-            matches = emptyList(),
-            isUser = true,
-            imageBytes = (selected as? GistAttachment.Photo)?.bytes
-        ))
+        messages.add(ChatMessage(question + "\nAttachment: " + selected.label, emptyList(), true))
         val answerIndex = messages.size
         messages.add(ChatMessage(question, sources, false, generating = true))
         attached = null
@@ -636,48 +629,28 @@ fun DocumentChatWorkspace(
                                     var matches: List<SourceSnippet>
                                     var usedSemantic = false
                                     if (plan.overview) {
-                                        val source = ExtractedTextStore.fileFor(context.filesDir, documentId)
-                                        val fullDigest = if (plan.fullDocumentContext) {
-                                            session.searchingStage = "Preparing a full-document summary"
-                                            val hash = PersistentStudyNotes.sourceHash(context.filesDir, documentId)
-                                                ?: throw IllegalStateException("This document is too large or not fully extracted for a complete summary. Finish document processing or use a smaller file.")
-                                            SequentialDocumentDigest.build(
-                                                context, documentId, source, hash,
-                                                onStage = { stage -> withContext(Dispatchers.Main) {
-                                                    session.searchingStage = stage
-                                                    if (events.lastOrNull() != stage) events += stage
-                                                } },
-                                                onProgress = { count -> withContext(Dispatchers.Main) {
-                                                    session.searchingStage = "Summarized " + count + " document batches · progress saved"
-                                                } }
-                                            )
-                                        } else null
-                                        if (fullDigest != null) {
-                                            matches = listOf(SourceSnippet(
-                                                "Full-document digest from " + fullDigest.blocks + " sequential source batches:\n" + fullDigest.text,
-                                                null, documentId, documentName
-                                            ))
-                                            events += "Built a resumable digest from the complete extracted document"
-                                        } else {
-                                            session.searchingStage = "Collecting representative source excerpts"
-                                            val indexedOverview = withContext(Dispatchers.IO) {
-                                                runCatching {
-                                                    val index = LocalPassageIndex(context)
-                                                    try { index.overview(documentId, source, limit = 8) }
-                                                    finally { index.close() }
-                                                }.getOrElse { if (it is CancellationException) throw it; emptyList() }
-                                            }
-                                            val overviewCandidates = if (indexedOverview.isNotEmpty()) {
-                                                indexedOverview.map { RagEvidence(it.text, it.page) }
-                                            } else {
-                                                sourceSnippets(textPreview).map { RagEvidence(it.text, it.page) }
-                                            }
-                                            matches = StudyContentQuality.chooseOverview(overviewCandidates)
-                                                .map { SourceSnippet(it.text, it.page) }
-                                            events += if (indexedOverview.isNotEmpty())
-                                                "Sampled representative passages across the document index"
-                                            else "Selected source passages from the available preview"
+                                        session.searchingStage = "Collecting source excerpts"
+                                        val indexedOverview = withContext(Dispatchers.IO) {
+                                            runCatching {
+                                                val index = LocalPassageIndex(context)
+                                                try {
+                                                    val source = ExtractedTextStore.fileFor(context.filesDir, documentId)
+                                                    index.overview(documentId, source, limit = 8)
+                                                } finally {
+                                                    index.close()
+                                                }
+                                            }.getOrElse { if (it is CancellationException) throw it; emptyList() }
                                         }
+                                        val overviewCandidates = if (indexedOverview.isNotEmpty()) {
+                                            indexedOverview.map { RagEvidence(it.text, it.page) }
+                                        } else {
+                                            sourceSnippets(textPreview).map { RagEvidence(it.text, it.page) }
+                                        }
+                                        matches = StudyContentQuality.chooseOverview(overviewCandidates)
+                                            .map { SourceSnippet(it.text, it.page) }
+                                        events += if (indexedOverview.isNotEmpty())
+                                            "Sampled passages across the complete document index"
+                                        else "Selected source passages from the available preview"
                                     } else {
                                         suspend fun retrieveOne(query: String): List<SourceSnippet> {
                                         session.searchingStage = "Searching document text"
@@ -794,20 +767,11 @@ fun DocumentChatWorkspace(
                                         }
                                     }
                                     if (llmInstalled && matches.isEmpty()) {
-                                        if (plan.overview) {
-                                            events += "No readable source passages were available for a document-wide task"
-                                            messages[resultIndex] = messages[resultIndex].copy(
-                                                steps = events.toList(),
-                                                answer = "I couldn't find enough readable text in this document to complete that request. Check that extraction finished and that the file contains selectable text.",
-                                                generating = false
-                                            )
-                                        } else {
-                                            generalExplanation()
-                                        }
+                                        generalExplanation()
                                         return@launch
                                     }
                                     if (llmInstalled && matches.isNotEmpty()) {
-                                        session.searchingStage = "AU is preparing your answer"
+                                        session.searchingStage = "AU is preparing an answer"
                                         val previous = messages.take(resultIndex)
                                             .filter { !it.isUser && it.answer.isNotBlank() && !it.generating && it.generationError == null && au.datacube.app.data.rag.AuMemoryCommand.parse(it.question) == null }
                                             .takeLast(20)
@@ -817,8 +781,7 @@ fun DocumentChatWorkspace(
                                         val promptStarted = SystemClock.elapsedRealtime()
                                         val grounded = withContext(Dispatchers.Default) {
                                             GroundedRagPlanner.build(plan.contextualQuestion ?: cleanPrompt, previous,
-                                                evidence, compact = compact, effort = requestEffort,
-                                                retrievalLimit = retrievalLimit, documentOverview = plan.overview)
+                                                evidence, compact = compact, effort = requestEffort, retrievalLimit = retrievalLimit)
                                         }
                                         events += "Context preparation · ${SystemClock.elapsedRealtime() - promptStarted} ms"
                                         events += "Built context from ${grounded.evidence.size} source passages"
@@ -826,7 +789,7 @@ fun DocumentChatWorkspace(
                                         messages[resultIndex] = messages[resultIndex].copy(matches = matches)
                                         val generated = session.streamingAnswer(resultIndex, matches.size)
                                         try {
-                                            session.searchingStage = "AU is generating your answer"
+                                            session.searchingStage = "AU is thinking"
                                             LocalGenerativeEngine.generate(context, grounded.value + personalization?.contextFor(cleanPrompt, requestEffort).orEmpty(), effort = requestEffort, question = followUp.query,
                                                  visualRequested = au.datacube.app.data.rag.AuTeachingPolicy.plan(followUp.query).visual == au.datacube.app.data.rag.AuTeachingPolicy.Visual.REQUESTED,
                                                   sourceEvidence = grounded.evidence,
@@ -977,22 +940,8 @@ fun DocumentChatWorkspace(
                                 if (message.audioPath != null) {
                                     VoiceNotePlayback(message.audioPath, message.question)
                                 } else {
-                                    Column(
-                                        Modifier.padding(12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        message.imageBytes?.let { bytes ->
-                                            au.datacube.app.ui.chat.GistImageMessagePreview(
-                                                bytes,
-                                                Modifier.fillMaxWidth().heightIn(max = 220.dp)
-                                            )
-                                        }
-                                        Text(
-                                            message.question,
-                                            Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
-                                    }
+                                    Text(message.question, Modifier.padding(13.dp),
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer)
                                 }
                             }
                         }
@@ -1026,23 +975,6 @@ fun DocumentChatWorkspace(
                                 if (!message.generating && message.generationError == null) {
                                     AuMessageActions(message.answer, speech, messageIndex) {
                                         AuResponseFeedback(accountId, "$chatOwner:$threadId", messageIndex, message.createdAtEpochMs, "android_document")
-                                    }
-                                }
-                            }
-                            if (!message.generating && message.generationError == null &&
-                                message.answer.isNotBlank() && message.matches.isNotEmpty()) {
-                                DocumentNextStepPlanner.suggest(
-                                    message.question, message.answer, message.overview
-                                )?.let { nextStep ->
-                                    TextButton(
-                                        onClick = {
-                                            speech.stop()
-                                            followLatest = true
-                                            submitQuestion(nextStep.prompt, displayQuestion = nextStep.label)
-                                        },
-                                        enabled = !session.searching
-                                    ) {
-                                        Text("Next: ${nextStep.label}")
                                     }
                                 }
                             }
@@ -1401,7 +1333,7 @@ fun SmartNoteWorkspace(
                         label = { Text("Diagram") }
                     )
                 }
-                Text(if (session.processedBlocks > 0) "Prepared by processing ${session.processedBlocks} document batches in order. The summary may omit details; consult the original." else "Based on selected source passages. Check the original document for complete coverage.",
+                Text(if (session.processedBlocks > 0) "Prepared from all extracted text in ${session.processedBlocks} sequential sections. The summary may omit details; consult the original." else "Based on selected source passages. Check the original document for complete coverage.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (conceptTree) {
                     if (conceptBlock != null) AuRichResponse(conceptBlock)
