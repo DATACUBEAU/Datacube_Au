@@ -3,7 +3,7 @@ package au.datacube.app.data.rag
 /** Select a visual contract, not facts or geometry. The app owns the layout. */
 internal object AuVisualPlan {
     enum class Kind { AUTO, TREE, FLOW, WORKFLOW, SKETCH, BAR, PIE, FORMULA, STEPS, VIDEO_STORYBOARD, MAP, PLOT, SCATTER, TIMELINE, PEOPLE }
-    private val videoStoryboard = Regex("""\\b(?:create|make|generate|plan|write|produce)\\s+(?:me\\s+)?(?:a\\s+)?(?:short\\s+)?video\\b|\\bvideo\\s+(?:about|explaining|on)\\b|\\bstoryboard\\b""", RegexOption.IGNORE_CASE)\n    private val people=Regex("""\b(?:stick[ -]?figures?|human figures?|person illustration|people illustration|(?:draw|show|illustrate) (?:a |an )?(?:person|people|someone)|(?:using|with) (?:a |an )?(?:person|human figure|stick figure))\b""",RegexOption.IGNORE_CASE)
+    private val videoStoryboard = Regex("""\b(?:create|make|generate|plan|write|produce)\s+(?:me\s+)?(?:a\s+)?(?:short\s+)?video\b|\bvideo\s+(?:about|explaining|on)\b|\bstoryboard\b""", RegexOption.IGNORE_CASE)\n    private val people=Regex("""\b(?:stick[ -]?figures?|human figures?|person illustration|people illustration|(?:draw|show|illustrate) (?:a |an )?(?:person|people|someone)|(?:using|with) (?:a |an )?(?:person|human figure|stick figure))\b""",RegexOption.IGNORE_CASE)
     private val timeline=Regex("""\b(?:timeline|chronology|chronological diagram|historical timeline)\b""",RegexOption.IGNORE_CASE)
     private val map = Regex("""\b(?:data map(?:ping)?|relationship map|network diagram|entity relationship|entity-relationship|dependency graph|knowledge graph|network graph|data flow diagram|schema diagram)\b""", RegexOption.IGNORE_CASE)
     private val scatter = Regex("""\b(?:scatter plot|scatter chart|scatter graph)\b""", RegexOption.IGNORE_CASE)
@@ -37,6 +37,7 @@ internal object AuVisualPlan {
         return if(requested != Kind.AUTO || latest != question) requested else classify(question)
     }
     private fun classify(question: String): Kind = when {
+        videoStoryboard.containsMatchIn(question) -> Kind.VIDEO_STORYBOARD
         people.containsMatchIn(question) -> Kind.PEOPLE
         timeline.containsMatchIn(question) -> Kind.TIMELINE
         map.containsMatchIn(question) -> Kind.MAP
