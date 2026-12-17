@@ -1,10 +1,10 @@
 # DataCube AU — AU document intelligence continuation
 
 **Last updated:** 17 December 2026  
-**Branch:** `feat/android-au-document-intelligence`  
+**Branch:** `feat/android-ao-document-intelligence`  
 **PR:** #232 (draft)  
 **Stack:** draft PR #232 → draft PR #231 → draft PR #229  
-**Latest branch commit at this update:** `f54978ec97e0e54136d88b5d148ab08d62ddc872`  
+**Latest branch commit at this update:** `2f1ecf20b798a46bd3ea0453af029d324fb924e6`  
 **Scope:** document intent routing, full-document evidence, grounded answers, native visual reliability, AU identity, contextual next actions, Smart Notes progress.
 
 ## Required continuity
@@ -103,6 +103,22 @@ A prior CI failure was caused by an out-of-scope `contextualQuestion` reference 
 
 The next exact-head CI run then exposed one failing test, `DocumentNextStepPlannerTest.completedDocumentSummarySuggestsConceptDiagram`: its expected prompt still referred to sampled passages. The prompt was corrected to use the full uploaded document digest and source-supported facts/relationships in commit `f54978ec97e0e54136d88b5d148ab08d62ddc872`.
 
+
+### 10. Image attachments in chat
+
+The Gist and document-chat attachment flows already prepared a thumbnail before sending and passed the photo bytes to local vision inference, but the user message history stored only the prompt and attachment filename. This caused the chat bubble to display `Attachment: filename.jpg` rather than the image.
+
+The current branch now:
+- Retains the selected photo bytes on the in-memory user `ChatMessage`.
+- Renders the image above the user's message text in both Gist and document chat.
+- Reuses a shared image preview composable with rounded corners and a centered modal preview when tapped.
+- Keeps the existing image size/encoding limits and local inference path.
+- Prevents image-attachment turns from being offered as ordinary text-only regeneration actions.
+- Adds an Android emulator test for opening and dismissing the enlarged image preview.
+
+**Persistence limitation:** image bytes are currently held in the in-memory chat turn and are not yet persisted as image files in conversation history. After process death/history reload, the image itself may not be restored. Do not claim persistent attachment history until app-private file storage, history serialization, and cleanup on chat deletion are implemented and tested.
+
+
 ## Latest verification — 17 December 2026
 
 Exact-head workflow run: **[49510433423](https://github.com/DATACUBEAU/Datacube_Au/actions/runs/49510433423)**  
@@ -165,3 +181,12 @@ Do not describe skipped checks as passed. CI success does not prove real-device 
 - Update this continuation file after meaningful implementation/verification milestones so the next agent can resume without relying on chat history.
 - Do not claim device acceptance without actual device testing.
 - Do not merge or change protected product settings without explicit user approval.
+
+
+## Latest continuation update — 17 December 2026
+
+- Added sent-image rendering and tap-to-expand preview to Gist and document chat.
+- Strengthened the full-document digest regression test so the complete bounded digest, including its end sentinel, must appear in the final grounded prompt.
+- Corrected the accidental `AO` user-facing branding substitutions back to `AU` across the touched Android and web copy, and corrected the PR title/body.
+- CI for the latest image/branding commits is running; do not reuse the earlier green run as verification for these new changes.
+- Remaining: confirm exact-head CI, persist image attachments safely across process death if history restoration is required, physical-device image/visual tests, and full answer-quality evaluation.
