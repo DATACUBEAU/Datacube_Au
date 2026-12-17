@@ -69,7 +69,7 @@ internal object AuVisualPlan {
             Regex("""\b(?:equation|formula)\b""", RegexOption.IGNORE_CASE).containsMatchIn(q) -> FORMULA
             else -> return null
         }
-        return "If a visual materially clarifies the explanation, include one complete native block after the key idea. Avoid decoration and invented source facts. " + contract
+        return "DataCube AU has a built-in native visual renderer. Invoke it by emitting one valid supported block; the app parses and draws it locally, so no image-generation model is needed. If a visual materially clarifies the answer, include one complete native block after the key idea. Avoid decoration and invented source facts. " + contract
     }
 
     data class Selection(val kind: Kind, val template: AuScienceTemplate? = null,
