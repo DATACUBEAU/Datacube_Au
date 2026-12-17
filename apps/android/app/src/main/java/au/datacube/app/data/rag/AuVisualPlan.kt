@@ -91,6 +91,10 @@ internal object AuVisualPlan {
         val q = question.orEmpty()
         if (AuTeachingPolicy.plan(q).visual == AuTeachingPolicy.Visual.TEXT_ONLY) return Selection(Kind.AUTO)
         val requested = kind(q)
+        if (callTag.find(q)?.groupValues?.get(1)?.equals("motion", ignoreCase = true) == true) {
+            val simulation = AuSimulationKind.select(q)
+            return if (simulation != null) Selection(Kind.AUTO, simulation = simulation) else Selection(Kind.PEOPLE)
+        }
         // A named structured representation takes precedence over a topic template.
         val compatible = requested == Kind.AUTO || requested == Kind.SKETCH
         if (!compatible) return Selection(requested)
