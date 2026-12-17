@@ -1189,6 +1189,7 @@ fun DocumentChatWorkspace(
                     (historyReady && threadIndex != null && llmInstalled &&
                         userTurns < ConversationWindow.MAX_USER_TURNS && !textPreview.isNullOrBlank()))),
             sendDescription = "Search document",
+            onCallVisual = { visual -> prompt = (prompt.trimEnd() + " @call:" + visual + " ").trimStart() },
             effort = effort,
             onEffortChange = { effort = it },
             onStop = if (session.searching) ({ session.activeRequest?.cancel() }) else null,
