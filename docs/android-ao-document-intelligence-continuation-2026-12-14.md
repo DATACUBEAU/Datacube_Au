@@ -190,3 +190,21 @@ Do not describe skipped checks as passed. CI success does not prove real-device 
 - Corrected the accidental `AO` user-facing branding substitutions back to `AU` across the touched Android and web copy, and corrected the PR title/body.
 - CI for the latest image/branding commits is running; do not reuse the earlier green run as verification for these new changes.
 - Remaining: confirm exact-head CI, persist image attachments safely across process death if history restoration is required, physical-device image/visual tests, and full answer-quality evaluation.
+
+
+## Continuation update — 17 December 2026 (PR #233/#234 reconciliation)
+
+**Current PR topology:** PR #234 is already merged into the PR #233 head branch, not into `main`. GitHub reports PR #234 closed/merged with merge commit `a72b217a14f1c6fac65d0d169891dfb474dd0b3b`. PR #233 remains open and targets `main`; its current head includes the #234 merge. Do not attempt to merge #234 a second time. The correct promotion path is to fix and verify #233, then merge #233 to `main`; that promotion carries both the study guardrails and AU document-intelligence follow-up.
+
+**Red check diagnosed:** exact-head run `50049552875` failed in the Critical SaaS Gates job, specifically `pnpm test:subscription-page`. The stale unit test `tests/subscription-page-state.unit.test.ts` expected the fallback usage label `AI chats` while the implementation correctly displays `AU chats`. The same test also expected `AI tokens`; both assertions were stale product-copy expectations, not a runtime defect. Updated both expected labels to `AU chats` and `AU tokens` on the PR #233 branch.
+
+**Fix commit:** `db0786ad23d710443079547cb0844daf62cb02dc` — `test: align usage labels with AU product terminology`. Exact-head CI was automatically triggered by this commit. The other observed checks on the prior head included Native Android success and the PWA offline, upload retry, auth error classification, migration-chain and usage-admin safety workflows passing. The Critical SaaS Gates failure was the stale assertion above. Earlier network noise against `ci-build.invalid` was expected from the offline CI fixture and was not the terminal failure.
+
+**Next actions:**
+1. Inspect the exact-head workflow runs for `db0786ad` and confirm the previously red Critical SaaS Gates check passes.
+2. If another check fails, inspect its job log and fix the actual failing assertion/behavior; do not waive or skip it.
+3. Once all required PR #233 checks are green, merge PR #233 into `main` using the approved merge method. This also promotes the already-merged #234 changes because they are in #233's head.
+4. Verify `main` contains the resulting merge commit and that PR #233 is merged. Do not separately merge PR #234.
+5. Update this continuation with the final merge SHA, exact CI run IDs, and any skipped checks.
+
+**Guardrails:** preserve `LocalGenerativeEngine` changes already integrated by #234; do not rebase or cherry-pick #165 over them. #165 was previously reconciled as superseded by mainline changes; verify its current GitHub state before claiming any additional promotion. Do not change package ID, signing, auth, billing, ads, or production data as part of this test-only fix.
