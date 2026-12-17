@@ -12,7 +12,6 @@ import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material.icons.outlined.CloseFullscreen
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
@@ -150,7 +149,6 @@ fun AuComposer(
                             ).forEach { (key, label) ->
                                 DropdownMenuItem(
                                     text = { Text(label) },
-                                    leadingIcon = { if (key == "auto") Icon(Icons.Outlined.AutoAwesome, null) },
                                     onClick = { callMenuOpen = false; onCallVisual(key) }
                                 )
                             }
