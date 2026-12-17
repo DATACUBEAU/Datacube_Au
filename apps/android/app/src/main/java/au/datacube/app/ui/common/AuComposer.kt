@@ -12,6 +12,7 @@ import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material.icons.outlined.CloseFullscreen
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
@@ -56,7 +57,8 @@ fun AuComposer(
     actions: @Composable RowScope.() -> Unit = {},
     attachmentContent: @Composable ColumnScope.() -> Unit = {},
     voiceNote: VoiceNoteConfig? = null,
-    maxMessageChars: Int? = null
+    maxMessageChars: Int? = null,
+    onCallVisual: ((String) -> Unit)? = null
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var inputWidth by remember { mutableIntStateOf(0) }
@@ -68,6 +70,7 @@ fun AuComposer(
     }
     LaunchedEffect(canExpand) { if (!canExpand) expanded = false }
     var tuning by remember { mutableStateOf(false) }
+    var callMenuOpen by remember { mutableStateOf(false) }
     Surface(
         modifier = modifier.fillMaxWidth()
             .navigationBarsPadding()
@@ -119,6 +122,41 @@ fun AuComposer(
             ) {
                 leadingActions()
                 Spacer(Modifier.weight(1f))
+                if (onCallVisual != null) {
+                    Box {
+                        TextButton(
+                            onClick = { callMenuOpen = true },
+                            enabled = enabled,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.height(40.dp).testTag("au-call-tag")
+                        ) {
+                            Text("@call", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelLarge)
+                        }
+                        DropdownMenu(
+                            expanded = callMenuOpen,
+                            onDismissRequest = { callMenuOpen = false }
+                        ) {
+                            listOf(
+                                "auto" to "Auto · let AU choose",
+                                "flow" to "Flowchart",
+                                "tree" to "Concept tree",
+                                "map" to "Relationship map",
+                                "sketch" to "Labelled sketch",
+                                "formula" to "Formula breakdown",
+                                "timeline" to "Timeline",
+                                "people" to "People illustration",
+                                "motion" to "Motion simulation"
+                            ).forEach { (key, label) ->
+                                DropdownMenuItem(
+                                    text = { Text(label) },
+                                    leadingIcon = { if (key == "auto") Icon(Icons.Outlined.AutoAwesome, null) },
+                                    onClick = { callMenuOpen = false; onCallVisual(key) }
+                                )
+                            }
+                        }
+                    }
+                }
                 if (canExpand) IconButton(onClick = { expanded = true }, enabled = enabled, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Outlined.OpenInFull, contentDescription = "Expand composer")
                 }
