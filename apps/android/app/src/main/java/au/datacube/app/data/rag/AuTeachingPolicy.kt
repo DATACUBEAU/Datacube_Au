@@ -61,7 +61,8 @@ internal object AuTeachingPolicy {
             return if(ranked.first().second>0 && ranked.first().second>ranked[1].second) ranked.first().first else Subject.GENERAL
         }
         val subject=detect(q).let { if(it==Subject.GENERAL) detect(title.take(160)) else it }
-        val visuals=when { textOnly.containsMatchIn(request)->Visual.TEXT_ONLY; visual.containsMatchIn(request)->Visual.REQUESTED;else->Visual.AUTO }
+        val call = Regex("""@call:(auto|flow|tree|map|sketch|formula|timeline|people|motion)\\b""", RegexOption.IGNORE_CASE).find(request)?.groupValues?.get(1)?.lowercase()
+        val visuals=when { textOnly.containsMatchIn(request)->Visual.TEXT_ONLY; call != null && call != "auto" -> Visual.REQUESTED; visual.containsMatchIn(request)->Visual.REQUESTED;else->Visual.AUTO }
         return Plan(level,subject,visuals)
     }
 
