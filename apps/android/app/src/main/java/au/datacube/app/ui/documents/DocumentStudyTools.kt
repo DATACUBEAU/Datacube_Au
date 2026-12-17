@@ -1189,7 +1189,10 @@ fun DocumentChatWorkspace(
                     (historyReady && threadIndex != null && llmInstalled &&
                         userTurns < ConversationWindow.MAX_USER_TURNS && !textPreview.isNullOrBlank()))),
             sendDescription = "Search document",
-            onCallVisual = { visual -> prompt = (prompt.trimEnd() + " @call:" + visual + " ").trimStart() },
+            onCallVisual = { visual ->
+                val withoutPreviousCall = prompt.replace(Regex("""\\s*@call:(auto|flow|tree|map|sketch|formula|timeline|people|motion)\\b""", RegexOption.IGNORE_CASE), "").trim()
+                prompt = listOf(withoutPreviousCall, "@call:" + visual).filter(String::isNotBlank).joinToString(" ") + " "
+            },
             effort = effort,
             onEffortChange = { effort = it },
             onStop = if (session.searching) ({ session.activeRequest?.cancel() }) else null,
