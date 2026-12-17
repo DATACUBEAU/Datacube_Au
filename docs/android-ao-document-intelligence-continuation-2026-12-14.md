@@ -1,11 +1,11 @@
-# DataCube AU — AO document intelligence continuation
+# DataCube AU — AU document intelligence continuation
 
 **Last updated:** 17 December 2026  
-**Branch:** `feat/android-ao-document-intelligence`  
+**Branch:** `feat/android-au-document-intelligence`  
 **PR:** #232 (draft)  
 **Stack:** draft PR #232 → draft PR #231 → draft PR #229  
 **Latest branch commit at this update:** `f54978ec97e0e54136d88b5d148ab08d62ddc872`  
-**Scope:** document intent routing, full-document evidence, grounded answers, native visual reliability, AO identity, contextual next actions, Smart Notes progress.
+**Scope:** document intent routing, full-document evidence, grounded answers, native visual reliability, AU identity, contextual next actions, Smart Notes progress.
 
 ## Required continuity
 
@@ -28,7 +28,7 @@ Preserve the local-first Android pipeline. Android local RAG remains separate fr
 - Document chat combines lexical and semantic retrieval, then supplies retrieved passage text and citations to the model. It does not send raw embeddings as evidence.
 - The native local-first path must not silently depend on a cloud LLM.
 - Website/PWA uses a separate Supabase/Postgres/storage/jobs/Qdrant architecture. Do not conflate it with Android.
-- User-facing assistant/product terminology should say **AO**, not AI. Do not mechanically rename internal provider/model identifiers, package names, database/API fields or technical concepts.
+- User-facing assistant/product terminology should say **AU**, not AI. Do not mechanically rename internal provider/model identifiers, package names, database/API fields or technical concepts.
 - Brand colors remain blue/navy, white and black; no purple or stars.
 - Preserve existing cancellation, resume, cleanup and source-grounding behavior.
 
@@ -60,11 +60,11 @@ The MAP prompt now uses the parser-compatible opening format `[MAP] Title` on on
 
 This is prompt hardening, not proof that every local model produces parser-valid output. Exact-device rendering and the actual visual-block detection path still need an end-to-end audit. Verify MAP/TREE/FLOW separately and do not claim renderer success merely because the model emitted a visual-looking response.
 
-### 5. AO identity and capability boundaries
+### 5. AU identity and capability boundaries
 
-The local generation instruction identifies AO as DataCube AU's assistant, developed by Fabian to help students, teachers, researchers and other document-focused users understand, summarize, analyze, organize and work with documents.
+The local generation instruction identifies AU as DataCube AU's assistant, developed by Fabian to help students, teachers, researchers and other document-focused users understand, summarize, analyze, organize and work with documents.
 
-It also establishes capability boundaries: AO is software, must not claim access to files that were not supplied to the current task, and must be honest about offline/model capabilities. Generic identity disclaimers should not replace the concise product identity response.
+It also establishes capability boundaries: AU is software, must not claim access to files that were not supplied to the current task, and must be honest about offline/model capabilities. Generic identity disclaimers should not replace the concise product identity response.
 
 **Remaining verification:** inspect the exact system-prompt placement and precedence, then add tests for direct identity questions, purpose/capability questions, unsupported claims, and document-grounding boundaries.
 
@@ -86,9 +86,9 @@ Progress language is intended to report real saved/resumed batch counts and acti
 
 **Remaining verification:** trace progress callbacks from `SequentialDocumentDigest` through the ViewModel to the Compose UI. Confirm users see meaningful stage/batch updates, cancellation is responsive, resume is correct, and failures do not leave a misleading “in progress” state. Benchmark before changing batch size, fan-out or token budgets.
 
-### 8. AO terminology
+### 8. AU terminology
 
-Selected user-facing Android and web copy touched by this work was updated from “AI” to “AO”. Internal technical identifiers and architecture terminology remain unchanged intentionally. A complete user-facing copy sweep is still required; distinguish actual user-visible strings from developer documentation and provider/model names.
+Selected user-facing Android and web copy touched by this work was updated from “AI” to “AU”. Internal technical identifiers and architecture terminology remain unchanged intentionally. A complete user-facing copy sweep is still required; distinguish actual user-visible strings from developer documentation and provider/model names.
 
 ### 9. Tests and fixes
 
@@ -143,7 +143,7 @@ Do not describe skipped checks as passed. CI success does not prove real-device 
 1. **Full digest context retention:** inspect `GroundedRagPlanner.kt`, `AuContextBudget.kt`, and final prompt assembly. Prove that the tail of a long digest survives every truncation/budget stage. Add an integration/unit test using a unique end-of-document sentinel. If the full digest cannot fit, expose a truthful coverage limit or use a bounded hierarchical digest; never silently label partial evidence as full-document coverage.
 2. **Visual renderer path:** inspect `DocumentNextStepPlanner.kt` visual-block detection and the complete model-output → parser → Compose-renderer path. Verify MAP/TREE/FLOW output independently. Fix any regex/parser mismatch and add end-to-end tests. Confirm malformed output gets a clear fallback/retry and never a blank or misleading visual card.
 3. **Next-action UI integration:** trace planner result through ViewModel and Compose. Verify visibility rules, click submission, same-document context, loading/disabled state, duplicate-click protection, and behavior after document deletion/navigation.
-4. **AO identity tests:** verify the shared system instruction reaches all relevant local generation paths and wins over generic fallback text. Add direct identity, purpose, capabilities and limitation tests.
+4. **AU identity tests:** verify the shared system instruction reaches all relevant local generation paths and wins over generic fallback text. Add direct identity, purpose, capabilities and limitation tests.
 5. **Smart Notes progress wiring:** trace real callbacks to the visible UI. Verify batch/stage counts, cancellation, resume, error recovery and no fake percentage.
 
 ### P1 — Quality and performance
@@ -151,14 +151,14 @@ Do not describe skipped checks as passed. CI success does not prove real-device 
 6. Add end-to-end tests for whole-document summary, visual request, no-readable-text behavior, and clickable next-action submission.
 7. Benchmark small, medium and large PDFs on representative low-/mid-range Android devices: number of digest/model calls, time to first useful output, total completion time, memory pressure, thermal behavior, cancellation and resume.
 8. Review answer quality for hallucinated associations. Ensure summaries distinguish document-supported facts from inference, cite supporting sections/passages where available, and do not overstate document coverage.
-9. Audit user-visible strings for “AI” terminology that should be “AO”; preserve internal provider/model/API identifiers.
+9. Audit user-visible strings for “AI” terminology that should be “AU”; preserve internal provider/model/API identifiers.
 10. Only after measurements, consider tuning source batch size, reduction fan-out, context budget and output token limits.
 
 ## Agent execution rules
 
 - Start by reading this file and the required handoff documents above.
 - Inspect the current branch head and PR stack before editing; this continuation can become stale.
-- Work on `feat/android-ao-document-intelligence` unless the user explicitly directs otherwise.
+- Work on `feat/android-au-document-intelligence` unless the user explicitly directs otherwise.
 - Make the smallest verified change; add or update tests for each fix.
 - Run the relevant targeted tests first, then the full configured Android CI.
 - Report exact commit SHA and workflow run. Separate passed, failed and skipped checks.
