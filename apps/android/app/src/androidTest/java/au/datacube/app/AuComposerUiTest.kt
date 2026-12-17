@@ -68,6 +68,29 @@ class AuComposerUiTest {
         rule.onNodeWithContentDescription("Send to AU").performClick()
         rule.runOnIdle { assertEquals("Explain this document", sent) }
     }
+    @Test fun callPickerOffersNativeVisualChoicesAndReturnsTheSelectedContract() {
+        var selected = ""
+        rule.setContent {
+            DataCubeTheme {
+                AuComposer(
+                    value = "",
+                    onValueChange = {},
+                    onSend = {},
+                    placeholder = "Ask AU",
+                    enabled = true,
+                    sendEnabled = false,
+                    onCallVisual = { selected = it }
+                )
+            }
+        }
+        rule.onNodeWithTag("au-call-tag").assertExists().performClick()
+        rule.onNodeWithText("Auto · let AU choose").performClick()
+        rule.runOnIdle { assertEquals("auto", selected) }
+        rule.onNodeWithTag("au-call-tag").performClick()
+        rule.onNodeWithText("Motion simulation").performClick()
+        rule.runOnIdle { assertEquals("motion", selected) }
+    }
+
     @Test fun stopReplacesSendDuringGenerationEvenWhenInputDisabled() {
         var stops = 0
         var sends = 0
