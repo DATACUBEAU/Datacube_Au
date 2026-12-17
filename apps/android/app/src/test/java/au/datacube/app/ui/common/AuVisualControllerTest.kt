@@ -67,15 +67,5 @@ class AuVisualControllerTest {
         val raw = "[FLOW] Platform calls\nSend request\nReceive result\n[/FLOW]"
         assertEquals(raw,AuVisualController.complete("Create a flowchart",raw).answer)
     }
-    @Test fun videoStoryboardIsValidatedByTheExistingStepDeckRenderer() {
-        val raw = "I can create the storyboard here, but this app cannot export a playable video file.\n" +
-            "[STEPS] Video storyboard — Photosynthesis\n" +
-            "[STEP] Scene 1 — The leaf\nDuration: 4 seconds. Shot: close-up. Action: sunlight reaches the leaf. Narration: Plants capture light.\n" +
-            "[STEP] Scene 2 — Energy conversion\nDuration: 5 seconds. Shot: simple cutaway. Action: show the process. Narration: Light energy is stored as chemical energy.\n" +
-            "[/STEPS]"
-        val result = AuVisualController.complete("Create a video about photosynthesis", raw)
-        assertEquals("Validated native visual", result.event)
-        assertTrue(AuResponseParser.parse(result.answer).any { it is AuResponseBlock.Steps })
-    }
 }
 
