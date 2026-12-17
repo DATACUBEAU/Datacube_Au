@@ -41,6 +41,52 @@ class GroundedRagPlannerTest {
         assertTrue(prompt.value.contains("not evidence"))
     }
 
+    @Test fun colloquialWholeDocumentSummaryGetsAnExplicitSynthesisTask() {
+        val prompt = GroundedRagPlanner.build(
+            "Sum up this document", emptyList(),
+            listOf(RagEvidence("The document covers representation learning and autoencoders.", 1)),
+            documentOverview = true
+        )
+        assertTrue(prompt.value.contains("WHOLE-DOCUMENT SUMMARY TASK"))
+        assertTrue(prompt.value.contains("main subject, major sections, key concepts"))
+        assertTrue(prompt.value.contains("Do not define or discuss the phrase 'sum up'"))
+    }
+
+    @Test fun fullDocumentDigestIsNotReducedToAnOrdinaryShortPassage() {
+        val digest = "Full-document digest from 14 sequential source batches:\n" +
+            "OPENING_SECTION " + "Core ideas and relationships ".repeat(65) + "FINAL_SECTION_SENTINEL"
+        val result = GroundedRagPlanner.build(
+            "Sum up this document", emptyList(),
+            listOf(RagEvidence(digest, null, "doc-1", "Lecture.pdf")),
+            documentOverview = true
+        )
+        assertTrue(result.value.contains("OPENING_SECTION"))
+        assertTrue(result.value.contains("FINAL_SECTION_SENTINEL"))
+        assertEquals(digest, result.evidence.single().text)
+        assertTrue(result.value.contains(digest))
+        assertTrue(AuContextBudget.estimate(digest) <= AuContextBudget.inputTokens(AuEffort.BALANCED, false))
+    }
+
+    @Test fun visualDocumentRequestGetsAVisualOverviewTask() {
+        val prompt = GroundedRagPlanner.build(
+            "Give me a visual presentation of this document", emptyList(),
+            listOf(RagEvidence("Autoencoders learn dense representations.", 1)),
+            documentOverview = true
+        )
+        assertTrue(prompt.value.contains("WHOLE-DOCUMENT VISUAL OVERVIEW"))
+        assertTrue(prompt.value.contains("one complete native visual"))
+    }
+
+    @Test fun oversizedDocumentPracticeRequestIsCappedAtFiveQuestions() {
+        val prompt = GroundedRagPlanner.build(
+            "Generate 10,000 practice questions from this document", emptyList(),
+            listOf(RagEvidence("The document explains three main concepts.", 1)),
+            documentOverview = true
+        )
+        assertTrue(prompt.value.contains("at most 5 distinct questions"))
+        assertTrue(prompt.value.contains("Return fewer if the evidence cannot support five"))
+    }
+
     @Test fun rejectsEvidenceFreePrompt() {
         assertThrows(IllegalArgumentException::class.java) {
             GroundedRagPlanner.build("What is in this file?", emptyList(), emptyList())

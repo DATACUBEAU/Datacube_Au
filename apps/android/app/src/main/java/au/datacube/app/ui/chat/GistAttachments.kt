@@ -10,6 +10,7 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.outlined.Close
@@ -121,6 +122,46 @@ internal fun GistAttachmentMenu(
 }
 
 @Composable
+internal fun GistImageMessagePreview(bytes: ByteArray, modifier: Modifier = Modifier) {
+    var expanded by remember(bytes) { mutableStateOf(false) }
+    val bitmap = remember(bytes) {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) null else {
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1200) sample *= 2
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size,
+                BitmapFactory.Options().apply { inSampleSize = sample })
+        }
+    }
+    if (bitmap != null) {
+        Image(bitmap.asImageBitmap(), "Attached image", modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable { expanded = true },
+            contentScale = ContentScale.Fit)
+        if (expanded) {
+            androidx.compose.ui.window.Dialog(onDismissRequest = { expanded = false }) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surface
+                ) {
+                    Box(Modifier.padding(10.dp)) {
+                        Image(bitmap.asImageBitmap(), "Expanded attached image",
+                            Modifier.fillMaxWidth().heightIn(max = 620.dp),
+                            contentScale = ContentScale.Fit)
+                        IconButton(onClick = { expanded = false },
+                            modifier = Modifier.align(Alignment.TopEnd)) {
+                            Icon(Icons.Outlined.Close, "Close image preview")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun GistAttachmentPreview(attachment: GistAttachment, onRemove: () -> Unit, enabled: Boolean = true) {
     val photo = attachment as? GistAttachment.Photo
     val bitmap = remember(photo) {
@@ -135,8 +176,7 @@ internal fun GistAttachmentPreview(attachment: GistAttachment, onRemove: () -> U
     }
     if (bitmap != null) {
         Box(Modifier.size(112.dp).clip(RoundedCornerShape(16.dp))) {
-            Image(bitmap.asImageBitmap(), "Attached image preview", Modifier.fillMaxSize(),
-                contentScale = ContentScale.Fit)
+            photo?.let { GistImageMessagePreview(it.bytes, Modifier.fillMaxSize()) }
             FilledTonalIconButton(onClick = onRemove, enabled = enabled,
                 modifier = Modifier.align(Alignment.TopEnd).size(44.dp)) {
                 Icon(Icons.Outlined.Close, "Remove attachment")

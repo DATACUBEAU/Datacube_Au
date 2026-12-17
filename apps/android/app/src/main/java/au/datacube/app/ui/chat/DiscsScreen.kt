@@ -480,7 +480,12 @@ fun DiscsScreen(
         val label = selected.label
         val sources = if (selected is GistAttachment.Document)
             listOf(SourceSnippet(selected.excerpt, null, documentName = label)) else emptyList()
-        turns.add(ChatMessage("$question\nAttachment: $label", emptyList(), true))
+        turns.add(ChatMessage(
+            question = if (selected is GistAttachment.Photo) question else "$question\nAttachment: $label",
+            matches = emptyList(),
+            isUser = true,
+            imageBytes = (selected as? GistAttachment.Photo)?.bytes
+        ))
         prompt = ""
         attachment = null
         attachmentError = null
@@ -603,8 +608,22 @@ fun DiscsScreen(
                                 if (message.audioPath != null) {
                                     VoiceNotePlayback(message.audioPath, message.question)
                                 } else {
-                                    Text(message.question, Modifier.padding(15.dp),
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                    Column(
+                                        Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        message.imageBytes?.let { bytes ->
+                                            GistImageMessagePreview(
+                                                bytes,
+                                                Modifier.fillMaxWidth().heightIn(max = 220.dp)
+                                            )
+                                        }
+                                        Text(
+                                            message.question,
+                                            Modifier.padding(horizontal = 3.dp, vertical = 2.dp),
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
                                 }
                             }
                         }

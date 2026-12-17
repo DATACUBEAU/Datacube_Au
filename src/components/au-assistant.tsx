@@ -83,7 +83,7 @@ const TOUR_STEPS: Record<string, Step> = {
   },
   '/pricing': {
     title: 'Plans and Pricing',
-    content: 'Compare the available plans and choose the level that matches your document volume, AI usage, and study needs.',
+    content: 'Compare the available plans and choose the level that matches your document volume, AU usage, and study needs.',
     actions: ['Compare feature access', 'Check limits', 'Choose a plan when ready'],
   },
   '/login': {
