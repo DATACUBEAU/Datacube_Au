@@ -40,6 +40,14 @@ object DocumentQueryInterpreter {
         previousQuestion: String? = null
     ): DocumentQueryPlan {
         if (query.isNotBlank()) AuChatInputLimits.requireQuestion(query)
+        AuPresentationIntent.parse(query)?.let { request ->
+            return DocumentQueryPlan(
+                retrievalQuery = request.scope ?: query.trim(),
+                overview = request.wholeDocument,
+                correctedTerms = emptyMap(),
+                fullDocumentContext = request.wholeDocument
+            )
+        }
         val queryTokens = tokens(query)
         if (queryTokens.isEmpty()) {
             return DocumentQueryPlan(query.trim(), false, emptyMap(),

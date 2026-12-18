@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
@@ -89,6 +90,35 @@ class AuComposerUiTest {
         rule.onNodeWithTag("au-call-tag").performClick()
         rule.onNodeWithText("Motion simulation").performClick()
         rule.runOnIdle { assertEquals("motion", selected) }
+    }
+
+    @Test fun callPickerDismissesAndDisablesWhenGenerationStarts() {
+        var selected = ""
+        var generating by mutableStateOf(false)
+        rule.setContent {
+            DataCubeTheme {
+                AuComposer(
+                    value = "Keep my draft",
+                    onValueChange = {},
+                    onSend = {},
+                    placeholder = "Ask AU",
+                    enabled = !generating,
+                    sendEnabled = false,
+                    onStop = if (generating) ({}) else null,
+                    onCallVisual = { selected = it }
+                )
+            }
+        }
+        rule.onNodeWithTag("au-call-tag").performClick()
+        rule.onNodeWithText("Auto · let AU choose").assertExists()
+        rule.runOnIdle { generating = true }
+        rule.onNodeWithTag("au-call-tag").assertIsNotEnabled()
+        rule.onNodeWithText("Auto · let AU choose").assertDoesNotExist()
+        rule.runOnIdle { assertEquals("", selected) }
+        rule.runOnIdle { generating = false }
+        rule.onNodeWithTag("au-call-tag").performClick()
+        rule.onNodeWithText("Flowchart").performClick()
+        rule.runOnIdle { assertEquals("flow", selected) }
     }
 
     @Test fun stopReplacesSendDuringGenerationEvenWhenInputDisabled() {

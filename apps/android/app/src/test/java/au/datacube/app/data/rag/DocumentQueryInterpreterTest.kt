@@ -6,6 +6,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DocumentQueryInterpreterTest {
+    @Test fun presentationRoutingPreservesWholeDocumentVersusChapterScope() {
+        val whole = DocumentQueryInterpreter.understand("Create a presentation from this document", "Chapter 1")
+        org.junit.Assert.assertTrue(whole.overview)
+        org.junit.Assert.assertTrue(whole.fullDocumentContext)
+        val chapter = DocumentQueryInterpreter.understand("Create a presentation on chapter 5 of this document", "Chapter 5")
+        org.junit.Assert.assertFalse(chapter.overview)
+        org.junit.Assert.assertFalse(chapter.fullDocumentContext)
+        org.junit.Assert.assertTrue(chapter.retrievalQuery.startsWith("chapter 5"))
+    }
+
     @Test fun spellingHintsDoNotTruncateCurrentQuestion() {
         val question = "Explain the neutorn " + "with context ".repeat(40) + "and show the final example."
         val result = DocumentQueryInterpreter.understand(question, "A neutron is a neutral particle.")

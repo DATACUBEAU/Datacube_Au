@@ -106,7 +106,8 @@ internal data class ChatMessage(
     val createdAtEpochMs: Long? = System.currentTimeMillis(),
     val workDurationMs: Long? = null,
     val firstVisibleMs: Long? = null,
-    val imageBytes: ByteArray? = null
+    val imageBytes: ByteArray? = null,
+    val presentation: AuPresentationSession.Snapshot? = null
 )
 
 internal fun sourceSnippets(raw: String?, minChars: Int = 24): List<SourceSnippet> {
@@ -608,6 +609,31 @@ fun DocumentChatWorkspace(
                                         messages.add(ChatMessage(cleanPrompt,emptyList(),false,answer=it))
                                         return@launch
                                     }
+                                    val presentationRequest = au.datacube.app.data.rag.AuPresentationIntent.parse(cleanPrompt)
+                                    if (presentationRequest != null) {
+                                        val resultIndex = messages.size
+                                        messages.add(ChatMessage(cleanPrompt, emptyList(), false, generating = true))
+                                        try {
+                                            AuPresentationSession.generate(context, documentId, documentName, accountId,
+                                                cleanPrompt, presentationRequest,
+                                                onStage = { stage -> withContext(Dispatchers.Main) {
+                                                    session.searchingStage = stage
+                                                } },
+                                                onSnapshot = { snapshot -> withContext(Dispatchers.Main) {
+                                                    messages[resultIndex] = messages[resultIndex].copy(
+                                                        presentation = snapshot,
+                                                        answer = "Presentation · saved ${snapshot.completed.size} of ${snapshot.plan.sections.size} sections. Open or resume this request to restore saved sections.")
+                                                } })
+                                            messages[resultIndex] = messages[resultIndex].copy(generating = false)
+                                        } catch (cancelled: CancellationException) {
+                                            throw cancelled
+                                        } catch (failure: Exception) {
+                                            messages[resultIndex] = messages[resultIndex].copy(generating = false,
+                                                generationError = (failure as? AuPresentationSession.Unavailable)?.message
+                                                    ?: "AU could not finish this presentation. Check document preparation and the selected model, then open or resume it.")
+                                        }
+                                        return@launch
+                                    }
                                     val retrievalStarted = SystemClock.elapsedRealtime()
                                     val plan = withContext(Dispatchers.Default) {
                                         val understood = DocumentQueryInterpreter.understand(
@@ -641,16 +667,20 @@ fun DocumentChatWorkspace(
                                             session.searchingStage = "Preparing a full-document summary"
                                             val hash = PersistentStudyNotes.sourceHash(context.filesDir, documentId)
                                                 ?: throw IllegalStateException("This document is too large or not fully extracted for a complete summary. Finish document processing or use a smaller file.")
-                                            SequentialDocumentDigest.build(
-                                                context, documentId, source, hash,
-                                                onStage = { stage -> withContext(Dispatchers.Main) {
-                                                    session.searchingStage = stage
-                                                    if (events.lastOrNull() != stage) events += stage
-                                                } },
-                                                onProgress = { count -> withContext(Dispatchers.Main) {
-                                                    session.searchingStage = "Summarized " + count + " document batches · progress saved"
-                                                } }
-                                            )
+                                            // Digest work may already be held by Smart Notes. Do not reserve
+                                            // foreground demand while waiting for its background owner.
+                                            au.datacube.app.data.rag.LocalComputeGate.outsideInteractiveReservation {
+                                                SequentialDocumentDigest.build(
+                                                    context, documentId, source, hash, interactive = true,
+                                                    onStage = { stage -> withContext(Dispatchers.Main) {
+                                                        session.searchingStage = stage
+                                                        if (events.lastOrNull() != stage) events += stage
+                                                    } },
+                                                    onProgress = { count -> withContext(Dispatchers.Main) {
+                                                        session.searchingStage = "Summarized " + count + " document batches · progress saved"
+                                                    } }
+                                                )
+                                            }
                                         } else null
                                         if (fullDigest != null) {
                                             matches = listOf(SourceSnippet(
@@ -1021,7 +1051,10 @@ fun DocumentChatWorkspace(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     style = MaterialTheme.typography.labelSmall)
                             }
-                            if (message.answer.isNotBlank()) {
+                            val presentation = message.presentation?.takeIf { it.owner == accountId }
+                            if (presentation != null) {
+                                AuPresentationCard(presentation)
+                            } else if (message.answer.isNotBlank()) {
                                 AuRichResponse(message.answer, streaming = message.generating, sourceCount = message.matches.size)
                                 if (!message.generating && message.generationError == null) {
                                     AuMessageActions(message.answer, speech, messageIndex) {
@@ -1063,7 +1096,8 @@ fun DocumentChatWorkspace(
                                 }) {
                                     Icon(Icons.Outlined.Refresh, null, Modifier.size(17.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text(if (message.generationError != null) "Retry response" else "Regenerate")
+                                    Text(if (au.datacube.app.data.rag.AuPresentationIntent.parse(retryQuestion) != null)
+                                        "Open or resume presentation" else if (message.generationError != null) "Retry response" else "Regenerate")
                                 }
                             }
                             if (session.hasAlternate(messageIndex)) {

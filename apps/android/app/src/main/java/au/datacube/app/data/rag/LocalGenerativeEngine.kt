@@ -185,6 +185,8 @@ object LocalGenerativeEngine {
         onStage: suspend (String) -> Unit = {},
         sourceEvidence: List<RagEvidence> = emptyList(),
         reviewTask: Boolean = false,
+        interactiveStudy: Boolean = false,
+        expectedStudyModel: String? = null,
         onText: suspend (String) -> Unit
     ) {
         val submittedAt = android.os.SystemClock.elapsedRealtime()
@@ -194,14 +196,17 @@ object LocalGenerativeEngine {
         require(groundedPrompt.isNotBlank() && groundedPrompt.length <= 18_000) {
             "The document context is empty or too long."
         }
-        LocalComputeGate.admit(interactive = !studyTask) {
+        LocalComputeGate.admit(interactive = !studyTask || interactiveStudy) {
             onStage("Checking available device memory")
             val priorPriority = android.os.Process.getThreadPriority(android.os.Process.myTid())
             try {
-            runCatching { android.os.Process.setThreadPriority(if (studyTask) android.os.Process.THREAD_PRIORITY_BACKGROUND else android.os.Process.THREAD_PRIORITY_DEFAULT) }
+            runCatching { android.os.Process.setThreadPriority(if (studyTask && !interactiveStudy) android.os.Process.THREAD_PRIORITY_BACKGROUND else android.os.Process.THREAD_PRIORITY_DEFAULT) }
             val acquiredAt = android.os.SystemClock.elapsedRealtime()
             val modelId = requireNotNull(ActiveLocalChatModel(context).selected()) {
                 "Download and select a compatible chat model in Models."
+            }
+            check(expectedStudyModel == null || modelId == expectedStudyModel) {
+                "The selected AU model changed. Restart study generation."
             }
             val artifact = requireNotNull(VerifiedModelDownloads.find(modelId))
             val file = File(File(context.filesDir, "models/installed/$modelId"), artifact.fileName)

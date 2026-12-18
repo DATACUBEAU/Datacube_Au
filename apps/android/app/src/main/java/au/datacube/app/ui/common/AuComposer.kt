@@ -70,6 +70,10 @@ fun AuComposer(
     LaunchedEffect(canExpand) { if (!canExpand) expanded = false }
     var tuning by remember { mutableStateOf(false) }
     var callMenuOpen by remember { mutableStateOf(false) }
+    // Model readiness affects sending, not drafting. But disabled input or
+    // active generation must not permit a stale dropdown to mutate the draft.
+    val callEnabled = enabled && onStop == null
+    LaunchedEffect(callEnabled) { if (!callEnabled) callMenuOpen = false }
     Surface(
         modifier = modifier.fillMaxWidth()
             .navigationBarsPadding()
@@ -125,7 +129,7 @@ fun AuComposer(
                     Box {
                         TextButton(
                             onClick = { callMenuOpen = true },
-                            enabled = true,
+                            enabled = callEnabled,
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                             modifier = Modifier.height(40.dp).testTag("au-call-tag")
                         ) {
@@ -133,7 +137,7 @@ fun AuComposer(
                                 style = MaterialTheme.typography.labelLarge)
                         }
                         DropdownMenu(
-                            expanded = callMenuOpen,
+                            expanded = callMenuOpen && callEnabled,
                             onDismissRequest = { callMenuOpen = false }
                         ) {
                             listOf(
@@ -155,7 +159,11 @@ fun AuComposer(
                             ).forEach { (key, label) ->
                                 DropdownMenuItem(
                                     text = { Text(label) },
-                                    onClick = { callMenuOpen = false; onCallVisual(key) }
+                                    enabled = callEnabled,
+                                    onClick = {
+                                        callMenuOpen = false
+                                        if (callEnabled) onCallVisual(key)
+                                    }
                                 )
                             }
                         }
