@@ -6,6 +6,9 @@ import au.datacube.app.data.ExtractedTextStore
 import au.datacube.app.data.rag.*
 import au.datacube.app.models.ActiveLocalChatModel
 import au.datacube.app.models.VerifiedModelDownloads
+import java.io.File
+import java.security.MessageDigest
+import java.security.DigestOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -20,7 +23,8 @@ internal object AuPresentationSession {
         val title: String,
         val scope: String,
         val plan: AuPresentationPlanner.Plan,
-        val completed: List<AuPresentationRuntime.SectionResult>
+        val completed: List<AuPresentationRuntime.SectionResult>,
+        val indexedScopePassages: Int? = null
     )
 
     suspend fun generate(
@@ -60,55 +64,34 @@ internal object AuPresentationSession {
 
         AuPresentationCheckpoint.exclusive(app.filesDir, documentId) {
             checkCurrent()
+            val heading = request.scope?.let {
+                try { AuPresentationScope.heading(it) }
+                catch (failure: AuPresentationScope.Unavailable) { throw Unavailable(failure.message.orEmpty()) }
+            }
+            var indexedScopePassages: Int? = null
             val evidence = if (request.wholeDocument) {
                 onStage("Preparing the document digest")
                 SequentialDocumentDigest.build(app, documentId, source, sourceHash,
-                    interactive = true, onStage = onStage,
+                    interactive = true, expectedModelId = modelId, checkExternal = { checkCurrent() }, onStage = onStage,
                     onProgress = { onStage("Saved $it document batches") }).text
+            } else if (heading != null) {
+                val scoped = scopedDigest(app, documentId, source, sourceHash, identity, heading,
+                    checkCurrent = { checkCurrent() }, onStage = onStage)
+                indexedScopePassages = scoped.second
+                scoped.first
             } else {
-                onStage("Finding source passages for the requested scope")
+                onStage("Finding source passages for the requested topic")
                 withContext(Dispatchers.IO) {
                     val index = LocalPassageIndex(app)
                     try {
                         val snapshot = index.snapshot(documentId, source)
-                        if (snapshot?.sourceHash != sourceHash)
-                            throw Unavailable("The document search index is not ready. Finish preparation before generating a chapter presentation.")
-                        val target = requireNotNull(request.scope)
-                        val chapter = Regex("""^(?:chapter|unit|section|part|lesson|appendix)\s+[\p{L}\p{N}.]+""", RegexOption.IGNORE_CASE)
-                            .find(target)?.value
-                        val selected = if (chapter != null) {
-                            // The existing structural index tracks chapter paths.
-                            // Scan in bounded pages; keep first and last passages,
-                            // never silently substitute the whole document.
-                            val begin = mutableListOf<IndexedPassage>()
-                            val end = ArrayDeque<IndexedPassage>()
-                            val heading = Regex("""(?:^| > )#{0,4}\s*""" + Regex.escape(chapter) +
-                                """(?=\s|[.:]|$)""", RegexOption.IGNORE_CASE)
-                            var after = 0L
-                            while (true) {
-                                currentCoroutineContext().ensureActive()
-                                val batch = index.batchAfter(documentId, after)
-                                if (batch.isEmpty()) break
-                                for (row in batch) {
-                                    if (heading.containsMatchIn(row.passage.sectionPath)) {
-                                        if (begin.size < 4) begin += row.passage
-                                        else {
-                                            if (end.size == 4) end.removeFirst()
-                                            end.addLast(row.passage)
-                                        }
-                                    }
-                                }
-                                after = batch.last().rowId
-                            }
-                            begin + end
-                        } else index.search(documentId, target, source, limit = 8).sortedBy { it.ordinal }
+                        if (snapshot == null || snapshot.sourceHash != sourceHash)
+                            throw Unavailable("The document search index is not ready. Finish document preparation first.")
+                        val selected = index.search(documentId, requireNotNull(request.scope), source, limit = 8).sortedBy { it.ordinal }
                         if (selected.isEmpty())
-                            throw Unavailable("No readable indexed evidence matched the requested scope. Try an explicit chapter heading or topic.")
+                            throw Unavailable("No readable indexed evidence matched the requested topic.")
                         check(index.snapshot(documentId, source) == snapshot) { "The search index changed. Try again." }
-                        selected.joinToString("\n\n") { passage ->
-                            val reference = passage.page?.let { "Page $it" } ?: "Passage ${passage.ordinal + 1}"
-                            "$reference\n${passage.text}"
-                        }
+                        selected.joinToString("\n\n") { passageEvidence(it) }
                     } finally { index.close() }
                 }
             }
@@ -116,11 +99,11 @@ internal object AuPresentationSession {
             check(PersistentStudyNotes.sourceHash(app.filesDir, documentId) == sourceHash) {
                 "The extracted source changed during presentation preparation."
             }
-            val plan = AuPresentationPlanner.plan(evidence, request.visual, sourceComplete = request.wholeDocument)
+            val plan = AuPresentationPlanner.plan(evidence, request.visual, sourceComplete = request.wholeDocument || indexedScopePassages != null)
             // The document title and scope are application-owned, not produced by the model.
             val title = documentName.take(160).ifBlank { "Document presentation" }
             var completed = AuPresentationCheckpoint.load(app.filesDir, identity, plan)
-            onSnapshot(Snapshot(owner, title, scope, plan, completed))
+            onSnapshot(Snapshot(owner, title, scope, plan, completed, indexedScopePassages))
             AuPresentationRuntime.generate(plan, completed,
                 checkCurrent = { checkCurrent() },
                 generateSection = { section, input ->
@@ -136,9 +119,72 @@ internal object AuPresentationSession {
                     }
                     AuPresentationCheckpoint.save(app.filesDir, identity, plan, next)
                     completed = next
-                    onSnapshot(Snapshot(owner, title, scope, plan, completed))
+                    onSnapshot(Snapshot(owner, title, scope, plan, completed, indexedScopePassages))
                 },
                 onProgress = { done, total -> onStage("Saved $done of $total presentation sections") })
+        }
+    }
+
+    private fun passageEvidence(passage: IndexedPassage): String {
+        val reference = passage.page?.let { "Page $it" } ?: "Passage ${passage.ordinal + 1}"
+        return "$reference\n${passage.text}"
+    }
+
+    /** Stream the complete matched indexed range to a temporary private input
+     * for the existing resumable digest. This is derived index evidence (with
+     * overlaps and heading recognition limits), not a claim of original chapter
+     * extraction completeness. The staged input is deleted on exit; its SHA
+     * and the account-scoped digest checkpoint allow exact resume. */
+    private suspend fun scopedDigest(
+        app: Context, documentId: String, source: File, sourceHash: String,
+        identity: AuPresentationCheckpoint.Identity, heading: AuPresentationScope.Heading,
+        checkCurrent: suspend () -> Unit, onStage: suspend (String) -> Unit
+    ): Pair<String, Int> = withContext(Dispatchers.IO) {
+        onStage("Reading the requested indexed heading")
+        val root = AuPresentationCheckpoint.scopedDigestRoot(app.filesDir, identity)
+        check(root.isDirectory || root.mkdirs()) { "Presentation storage is unavailable." }
+        // Fixed staging name under this request's exclusive document lock:
+        // a process-death remnant is replaced, not read as committed input.
+        val staged = File(root, "source.txt")
+        try {
+            val hash = MessageDigest.getInstance("SHA-256")
+            val index = LocalPassageIndex(app)
+            val count = try {
+                val snapshot = index.snapshot(documentId, source)
+                if (snapshot == null || snapshot.sourceHash != sourceHash)
+                    throw Unavailable("The document search index is not ready. Finish document preparation first.")
+                var totalBytes = 0L
+                val matched = DigestOutputStream(staged.outputStream().buffered(), hash).use { output ->
+                    try {
+                        AuPresentationScope.visit(heading, snapshot.count, { after ->
+                            checkCurrent()
+                            index.batchAfter(documentId, after)
+                        }) { passage ->
+                            val bytes = (passageEvidence(passage) + "\n\n").toByteArray(Charsets.UTF_8)
+                            totalBytes += bytes.size
+                            if (totalBytes > 128L * 1024 * 1024)
+                                throw Unavailable("The indexed heading exceeds the local presentation preparation limit.")
+                            output.write(bytes)
+                        }
+                    } catch (failure: AuPresentationScope.Unavailable) { throw Unavailable(failure.message.orEmpty()) }
+                }
+                check(index.snapshot(documentId, source) == snapshot) { "The search index changed. Try again." }
+                matched
+            } finally { index.close() }
+            checkCurrent()
+            check(PersistentStudyNotes.sourceHash(app.filesDir, documentId) == sourceHash) {
+                "The extracted document changed during heading preparation."
+            }
+            val digestHash = hash.digest().joinToString("") { "%02x".format(it) }
+            onStage("Preparing digest from $count matched indexed passages")
+            val result = SequentialDocumentDigest.build(app, identity.key, staged, digestHash,
+                interactive = true, checkpointRoot = root, expectedModelId = identity.modelId,
+                checkExternal = checkCurrent, onStage = onStage,
+                onProgress = { onStage("Saved $it heading digest batches") })
+            checkCurrent()
+            result.text to count
+        } finally {
+            staged.delete()
         }
     }
 }

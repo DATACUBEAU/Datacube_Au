@@ -21,9 +21,13 @@ internal fun AuPresentationCard(snapshot: AuPresentationSession.Snapshot) {
         Text(snapshot.scope, style = MaterialTheme.typography.titleSmall)
         Text("Saved $count of ${snapshot.plan.sections.size} planned sections",
             style = MaterialTheme.typography.labelMedium)
-        Text(if (snapshot.plan.digestProcessingComplete)
-            "Based on a condensed document digest; not every original detail is included."
-            else "Based on selected indexed passages, not complete chapter coverage.",
+        Text(when {
+            snapshot.indexedScopePassages != null ->
+                "Digest of ${snapshot.indexedScopePassages} matched indexed passages; heading recognition and condensation may omit original details."
+            snapshot.plan.digestProcessingComplete ->
+                "Based on a condensed document digest; not every original detail is included."
+            else -> "Based on selected indexed topic passages, not complete chapter coverage."
+        },
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (!snapshot.plan.digestEvidenceComplete) Text(
             "Retained ${snapshot.plan.retainedEvidenceChunks} of ${snapshot.plan.totalEvidenceChunks} bounded digest groups.",

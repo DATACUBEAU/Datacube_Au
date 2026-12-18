@@ -30,8 +30,15 @@ class AuPresentationCheckpointTest {
             assertTrue(checkpoint.isFile)
             checkpoint.writeText("{broken")
             assertTrue(AuPresentationCheckpoint.load(root, identity, plan).isEmpty())
+            val scoped = AuPresentationCheckpoint.scopedDigestRoot(root, identity)
+            assertTrue(scoped.mkdirs())
+            File(scoped, "source.txt").writeText("interrupted scoped input")
+            assertNotEquals(scoped, AuPresentationCheckpoint.scopedDigestRoot(root, identity.copy(accountId = "different")))
+            assertNotEquals(scoped, AuPresentationCheckpoint.scopedDigestRoot(root, identity.copy(sourceHash = "c".repeat(64))))
+            assertNotEquals(scoped, AuPresentationCheckpoint.scopedDigestRoot(root, identity.copy(modelVersion = "d".repeat(64))))
             AuPresentationCheckpoint.deleteDocument(root, identity.documentId)
             assertFalse(checkpoint.exists())
+            assertFalse(scoped.exists())
         } finally { root.deleteRecursively() }
     }
 }

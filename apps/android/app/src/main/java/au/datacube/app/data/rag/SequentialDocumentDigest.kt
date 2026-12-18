@@ -75,15 +75,22 @@ internal object SequentialDocumentDigest {
     suspend fun build(context: Context, documentId: String, source: File, sourceHash: String,
         onStage: suspend (String) -> Unit = {},
         interactive: Boolean = false,
+        checkpointRoot: File = context.filesDir,
+        expectedModelId: String? = null,
+        checkExternal: suspend () -> Unit = {},
         onProgress: suspend (Int) -> Unit): Result = withContext(Dispatchers.IO) {
-        lock(context.filesDir, documentId).withLock {
+        lock(checkpointRoot, documentId).withLock {
+            checkExternal()
             require(source.isFile && source.length() > 0)
             val model = requireNotNull(ActiveLocalChatModel(context).selected()) { "Choose an installed AU model." }
+            check(expectedModelId == null || model == expectedModelId) {
+                "The selected AU model changed. Restart study preparation."
+            }
             val artifact = requireNotNull(VerifiedModelDownloads.find(model)) { "Choose a verified AU model." }
             val modelVersion = "$model:${artifact.sha256}"
             val bytes = source.length()
             val modified = source.lastModified()
-            val target = checkpoint(context.filesDir, documentId)
+            val target = checkpoint(checkpointRoot, documentId)
             val state = load(target, sourceHash, modelVersion) ?: State()
             state.finalText?.let {
                 onStage("Reusing verified document digest · ${state.blocks} batches")
@@ -91,7 +98,8 @@ internal object SequentialDocumentDigest {
                 return@withLock Result(it, state.blocks)
             }
 
-            fun unchanged() {
+            suspend fun unchanged() {
+                checkExternal()
                 check(source.isFile && source.length() == bytes && source.lastModified() == modified) {
                     "The extracted document changed. Reopen it to regenerate study content."
                 }

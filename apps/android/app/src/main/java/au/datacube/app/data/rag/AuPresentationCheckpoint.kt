@@ -59,6 +59,11 @@ internal object AuPresentationCheckpoint {
         return File(root, "study-presentations/$documentId")
     }
 
+    // Scoped digest checkpoints and temporary inputs follow the same per-document
+    // deletion and exclusive-generation rules as the presentation itself.
+    internal fun scopedDigestRoot(root: File, identity: Identity): File =
+        File(directory(root, identity.documentId), "scoped-digests/${identity.key}")
+
     private fun file(root: File, identity: Identity) =
         AtomicFile(File(directory(root, identity.documentId), "${identity.key}.json"))
 

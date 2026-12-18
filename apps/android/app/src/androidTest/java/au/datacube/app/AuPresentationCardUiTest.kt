@@ -17,14 +17,15 @@ class AuPresentationCardUiTest {
     @get:Rule val rule = createComposeRule()
 
     @Test fun movesThroughSavedSectionsAndShowsRealEvidence() {
-        val plan = AuPresentationPlanner.plan("Source first.\n\nSource second.")
+        val plan = AuPresentationPlanner.plan("Source first.\n\nSource second.", sourceComplete = true)
         val results = plan.sections.map { AuPresentationRuntime.validate(it, "Explanation ${it.index}") }
         rule.setContent {
             DataCubeTheme {
                 AuPresentationCard(AuPresentationSession.Snapshot("owner", "Document title",
-                    "Chapter scope", plan, results))
+                    "Chapter scope", plan, results, indexedScopePassages = 42))
             }
         }
+        rule.onNodeWithText("Digest of 42 matched indexed passages; heading recognition and condensation may omit original details.").assertExists()
         rule.onNodeWithText("Explanation 1").assertExists()
         rule.onNodeWithTag("au-presentation-previous").assertIsNotEnabled()
         rule.onNodeWithTag("au-presentation-next").performClick()
