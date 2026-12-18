@@ -737,8 +737,8 @@ fun DocumentChatWorkspace(
                                         val vectorMatches = if (retrievalMode != au.datacube.app.data.rag.AuRetrievalMode.KEYWORD && semanticSupported && !indexing && !lexicalFastPath) {
                                             session.searchingStage = "Checking semantic matches"
                                             try {
-                                                val semanticQuery = if (query == plan.retrievalQuery) (plan.contextualQuestion ?: followUp.query) else query
-                                                 val hits = semanticSearch.search(documentId, semanticQuery, retrievalLimit)
+                                                val semanticQuery = if (query == plan.retrievalQuery) plan.semanticQuery else query
+                                                val hits = semanticSearch.search(documentId, semanticQuery, retrievalLimit)
                                                 events += "Semantic retrieval returned ${hits.size} passages"
                                                 hits
                                             } catch (cancelled: CancellationException) {
@@ -770,7 +770,8 @@ fun DocumentChatWorkspace(
                                     if (collectionId != null && !plan.overview) {
                                         session.searchingStage = "Searching collection"
                                         val other = au.datacube.app.data.rag.CrossDocumentSearch(context).search(
-                                            collectionDocuments.filter { it.id != documentId }, plan.retrievalQuery, retrievalLimit, effort = requestEffort)
+                                            collectionDocuments.filter { it.id != documentId }, plan.retrievalQuery, retrievalLimit, effort = requestEffort,
+                                            semanticQuery = plan.semanticQuery)
                                         val local = matches.map { it.copy(documentId = documentId, documentName = documentName) }
                                         val related = other.map { SourceSnippet(it.text,it.page,it.documentId,it.documentName) }
                                         // Interleave so neither the open file nor its collection peers crowd out all evidence.

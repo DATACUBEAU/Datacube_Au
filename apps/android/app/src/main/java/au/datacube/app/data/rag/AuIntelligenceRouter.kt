@@ -25,12 +25,12 @@ internal object AuIntelligenceRouter {
         val route = when {
             !grounded -> Route.DIRECT
             overview -> Route.OVERVIEW
-            effort != AuEffort.FAST && complex.containsMatchIn(question) -> Route.MULTI_HOP
+            effort != AuEffort.FAST && complex.containsMatchIn(AuVisualProtocol.stripCall(AuVisualProtocol.latestRequest(question))) -> Route.MULTI_HOP
             else -> Route.SINGLE_SHOT
         }
-        val queries = mutableListOf(retrievalQuery)
+        val queries = mutableListOf(AuVisualProtocol.retrievalText(retrievalQuery))
         if (route == Route.MULTI_HOP) {
-            comparison.matchEntire(question.trim())?.groupValues?.getOrNull(1)
+            comparison.matchEntire(AuVisualProtocol.stripCall(AuVisualProtocol.latestRequest(question)))?.groupValues?.getOrNull(1)
                 ?.split(split, limit = 2)?.map { it.trim() }?.takeIf { it.size == 2 && it.all { s -> s.length >= 2 } }
                 ?.forEach { queries.add(it) }
         }

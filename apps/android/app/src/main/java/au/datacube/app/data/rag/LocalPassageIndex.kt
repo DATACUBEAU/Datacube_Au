@@ -369,7 +369,7 @@ class LocalPassageIndex(context: Context) :
         private const val OVERLAP_CHARS = 120
         private const val MAX_PASSAGES = 400_000
         private const val MAX_SOURCE_BYTES = 100L * 1024 * 1024
-        private val termRegex = Regex("""[\p{L}\p{N}]{2,}""")
+        private val termRegex = Regex("""[\p{L}\p{N}]{2,}|\p{N}+""")
         private val stopWords = setOf(
             "this", "that", "the", "and", "for", "from", "with", "what", "where",
             "does", "could", "would", "should", "your", "about", "please",

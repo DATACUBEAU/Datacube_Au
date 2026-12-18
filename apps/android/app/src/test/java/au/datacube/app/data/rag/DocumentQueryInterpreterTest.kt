@@ -171,4 +171,44 @@ class DocumentQueryInterpreterTest {
         assertFalse(DocumentQueryInterpreter.understand("Summarize photosynthesis", source).overview)
         assertTrue(DocumentQueryInterpreter.understand("Summarize the key ideas", source).overview)
     }
+
+    @Test fun chapterAndTopicRequestsDoNotTriggerWholeDocumentDigest() {
+        val source = "Chapter 4: Photosynthesis. Chapter 5: Respiration."
+        listOf(
+            "Summarize chapter 4 of this document",
+            "Summarize photosynthesis in this document",
+            "Create a flowchart of photosynthesis in this document",
+            "Summarize this document focusing on photosynthesis",
+            "Generate 5 questions about photosynthesis from this document"
+        ).forEach { question ->
+            val plan = DocumentQueryInterpreter.understand(question, source)
+            assertFalse(question, plan.overview)
+            assertFalse(question, plan.fullDocumentContext)
+        }
+        val chapter = DocumentQueryInterpreter.understand("Summarize chapter 4 of this document", source)
+        assertTrue(chapter.retrievalQuery.split(" ").contains("4"))
+        assertTrue(LocalPassageIndex.keywords(chapter.retrievalQuery).contains("4"))
+    }
+
+    @Test fun wholeDocumentSummaryWithFormattingKeepsFullSource() {
+        val plan = DocumentQueryInterpreter.understand(
+            "Summarize this document in 5 bullet points", "Chapter 1. Chapter 2."
+        )
+        assertTrue(plan.overview)
+        assertTrue(plan.fullDocumentContext)
+    }
+
+    @Test fun semanticSearchUsesNaturalWordingWithoutVisualTokensOrWrapper() {
+        val question = "Explain photosynthesis in chapter 4"
+        val follow = AuFollowUp.resolve("Show me @call:tree",
+            listOf(RagTurn(question + " @call:flow", "Plants convert light into chemical energy.")), true)
+        val plan = DocumentQueryInterpreter.understand(follow.query, "Chapter 4: Photosynthesis.")
+        assertFalse(plan.overview)
+        assertTrue(plan.semanticQuery.contains(question))
+        assertFalse(plan.semanticQuery.contains("@call"))
+        assertFalse(plan.semanticQuery.contains("Current request:"))
+        assertFalse(plan.semanticQuery.contains("Adapt the previous explanation"))
+        assertFalse(plan.retrievalQuery.contains("call"))
+    }
+
 }

@@ -21,4 +21,20 @@ class AuCallVisualRoutingTest {
         assertEquals(AuSimulationKind.PENDULUM, AuVisualPlan.select("Explain simple pendulum motion @call:motion").simulation)
         assertEquals(AuTeachingPolicy.Visual.AUTO, AuTeachingPolicy.plan("Explain a process @call:auto").visual)
     }
+
+    @Test fun currentPickerOverridesStaleMotionFromPriorTopic() {
+        val question = "Previous topic: Explain simple pendulum motion @call:motion" +
+            "\nCurrent request: Show me @call:tree" +
+            "\nAdapt the previous explanation to the current request."
+        val result = AuVisualPlan.select(question)
+        assertEquals(AuVisualPlan.Kind.TREE, result.kind)
+        assertEquals(null, result.simulation)
+        assertEquals(AuTeachingPolicy.Visual.REQUESTED, AuTeachingPolicy.plan(question).visual)
+    }
+
+    @Test fun latestExplicitPickerWinsAndDoesNotTurnAutoIntoForcedVisual() {
+        assertEquals(AuVisualPlan.Kind.TREE, AuVisualPlan.select("Explain cells @call:flow @call:tree").kind)
+        assertEquals(AuTeachingPolicy.Visual.AUTO, AuTeachingPolicy.plan("Explain cells @call:workflow @call:auto").visual)
+    }
+
 }

@@ -35,7 +35,8 @@ class CrossDocumentSearch(
         documents: List<LocalDocument>,
         query: String,
         limit: Int = 5,
-        effort: AuEffort = AuEffort.BALANCED
+        effort: AuEffort = AuEffort.BALANCED,
+        semanticQuery: String = query
     ): List<CrossDocumentEvidence> = withContext(Dispatchers.IO) {
         if (query.isBlank() || documents.isEmpty()) return@withContext emptyList()
         require(limit in 1..8)
@@ -109,14 +110,14 @@ class CrossDocumentSearch(
         val semantic = LocalSemanticSearch(context)
         val vector = try {
             if (!semantic.supported() || documents.none { semantic.hasIndexed(it.id) }) null
-            else LocalEmbeddingRuntime.embed(context, query.take(6_000), cacheQuery = true)
+            else LocalEmbeddingRuntime.embed(context, semanticQuery.take(6_000), cacheQuery = true)
         } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         if (vector == null) return@withContext keyword
         val vectorHits = mutableListOf<Pair<CrossDocumentEvidence, Double>>()
         for (document in documents) {
             currentCoroutineContext().ensureActive()
             val hits = try {
-                semantic.search(document.id, query, maxResults = limit, preparedQuery = vector)
+                semantic.search(document.id, semanticQuery, maxResults = limit, preparedQuery = vector)
             } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
             hits.forEach { hit ->
                 vectorHits += CrossDocumentEvidence(document.id, document.name, hit.page, hit.text, 0) to hit.score

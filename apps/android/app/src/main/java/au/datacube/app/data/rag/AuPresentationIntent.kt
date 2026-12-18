@@ -7,7 +7,6 @@ internal object AuPresentationIntent {
         val wholeDocument: Boolean get() = scope == null
     }
 
-    private val tag = Regex("""@call:(auto|flow|tree|map|workflow|sketch|bar|pie|formula|steps|plot|scatter|timeline|people|motion)\b""", RegexOption.IGNORE_CASE)
     private val action = Regex(
         """^(?:(?:please|can you|could you|would you)\s+)*(?:(?:create|make|generate|build|prepare|give me|turn .+? into)\s+(?:me\s+)?(?:a\s+|an\s+|some\s+)?(?:visual\s+)?(?:presentation|slide deck|slideshow|slides)\b|(?:visually teach|teach me visually|present visually)\b)""",
         RegexOption.IGNORE_CASE
@@ -19,8 +18,8 @@ internal object AuPresentationIntent {
     private val scopePrefix = Regex("""^(?:of|from|about|on|using|for|based on)\s+""", RegexOption.IGNORE_CASE)
 
     fun parse(question: String): Request? {
-        val selected = tag.findAll(question).lastOrNull()?.groupValues?.get(1)?.lowercase(java.util.Locale.ROOT) ?: "auto"
-        val text = tag.replace(question, "").trim()
+        val selected = AuVisualProtocol.selectedCall(question) ?: "auto"
+        val text = AuVisualProtocol.stripCall(question)
         val match = action.find(text) ?: return null
         val tail = text.substring(match.range.last + 1).trim().trimEnd('.', '!', '?').trim()
         // "Turn chapter 4 into a presentation" embeds scope in the verb phrase.

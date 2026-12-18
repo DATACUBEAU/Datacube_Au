@@ -10,11 +10,12 @@ data class DocumentQueryPlan(
     val correctedTerms: Map<String, String>,
     val clarification: String? = null,
     val contextualQuestion: String? = null,
-    val fullDocumentContext: Boolean = false
+    val fullDocumentContext: Boolean = false,
+    val semanticQuery: String = retrievalQuery
 )
 
 object DocumentQueryInterpreter {
-    private val words = Regex("""[\p{L}\p{N}]{2,}""")
+    private val words = Regex("""[\p{L}\p{N}]{2,}|\p{N}+""")
     private val overviewTerms = setOf(
         "document", "doc", "file", "pdf", "book", "chapter", "content", "notes", "text"
     )
@@ -48,12 +49,14 @@ object DocumentQueryInterpreter {
                 fullDocumentContext = request.wholeDocument
             )
         }
-        val queryTokens = tokens(query)
+        val latest = AuVisualProtocol.stripCall(AuVisualProtocol.latestRequest(query))
+        val searchText = AuVisualProtocol.retrievalText(query)
+        val queryTokens = tokens(searchText)
         if (queryTokens.isEmpty()) {
             return DocumentQueryPlan(query.trim(), false, emptyMap(),
                 clarification = "What would you like to know about this document?")
         }
-        val referential = isReferentialFollowUp(query, queryTokens)
+        val referential = isReferentialFollowUp(searchText, queryTokens)
         val previous = previousQuestion?.takeIf { it.isNotBlank() && it != query }
         if (referential && previous == null) {
             return DocumentQueryPlan(query.trim(), false, emptyMap(),
@@ -63,7 +66,7 @@ object DocumentQueryInterpreter {
             "Earlier question: ${previous.take(220)}. Follow-up: ${query.trim()}"
         else null
         val searchTerms = if (contextualQuestion != null) {
-            queryTokens + tokens(previous.orEmpty())
+            queryTokens + tokens(AuVisualProtocol.retrievalText(previous.orEmpty()))
         } else queryTokens
 
         // A targeted question ("explain ATP in this document") must retrieve
@@ -79,33 +82,65 @@ object DocumentQueryInterpreter {
                 queryTokens.any { it in setOf("summarize", "summary", "overview") })
         val sourceReference = Regex("""\b(?:this|the|my)\s+(?:[\p{L}\p{N}]+\s+){0,3}?(?:document|notes?|lecture notes?|pdf|file|material)\b""", RegexOption.IGNORE_CASE)
         val teacherWords = setOf("teach", "teaching", "students", "student", "class", "lesson", "plan", "prepare", "using", "use", "lecture", "want", "help", "make", "for", "based", "on", "to", "how", "can", "do", "would", "my", "our")
-        val wholeDocumentTeaching = Regex("""\b(?:teach|teaching|lesson plan|prepare a lesson)\b""", RegexOption.IGNORE_CASE).containsMatchIn(query) &&
-            sourceReference.containsMatchIn(query) &&
-            tokens(sourceReference.replace(query, " ")).all { it in generic || it in teacherWords }
-        val introductoryOverview = Regex("""^(?:please\s+)?(?:explain|teach|simplify|summari[sz]e)\s+(?:this|the|my)\s+(?:document|book|textbook|pdf|file|notes|material)(?:\s+to me)?\s+(?:like|as if|for|in|that)\b.*$""", RegexOption.IGNORE_CASE).matches(query.trim()) &&
-            Regex("""\b(?:beginner|newbie|child|three|five|simple|plain|easy|years? old|nerd)\b""",RegexOption.IGNORE_CASE).containsMatchIn(query)
+        val wholeDocumentTeaching = Regex("""\b(?:teach|teaching|lesson plan|prepare a lesson)\b""", RegexOption.IGNORE_CASE).containsMatchIn(latest) &&
+            sourceReference.containsMatchIn(latest) &&
+            tokens(sourceReference.replace(latest, " ")).all { it in generic || it in teacherWords }
+        val introductoryOverview = Regex("""^(?:please\s+)?(?:explain|teach|simplify|summari[sz]e)\s+(?:this|the|my)\s+(?:document|book|textbook|pdf|file|notes|material)(?:\s+to me)?\s+(?:like|as if|for|in|that)\b.*$""", RegexOption.IGNORE_CASE).matches(latest.trim()) &&
+            Regex("""\b(?:beginner|newbie|child|three|five|simple|plain|easy|years? old|nerd)\b""",RegexOption.IGNORE_CASE).containsMatchIn(latest)
         val wholeDocumentSummary = Regex(
             """\b(?:sum\s+up|sum\s+it\s+up|give\s+me\s+the\s+gist|recap|wrap\s+up|summari[sz]e|outline|give\s+me\s+(?:a\s+)?(?:summary|overview))\b[\s\S]{0,120}\b(?:this|the|my|uploaded)?\s*(?:document|doc|file|pdf|book|notebook|notes?|material)\b""",
             RegexOption.IGNORE_CASE
-        ).containsMatchIn(query) || Regex(
+        ).containsMatchIn(latest) || Regex(
             """^\s*(?:(?:please|can you|could you)\s+)?(?:sum\s+it\s+up|give\s+me\s+the\s+gist|recap\s+it)\s*[.!?]*$""",
             RegexOption.IGNORE_CASE
-        ).matches(query.trim())
+        ).matches(latest.trim())
         val wholeDocumentVisual = Regex(
             """\b(?:visual(?:ly)?(?:\s+present(?:ation)?|\s+explanation)?|draw|illustrate|visuali[sz]e)\b[\s\S]{0,120}\b(?:this|the|my|uploaded)?\s*(?:document|doc|file|pdf|book|notebook|notes?|material)\b""",
             RegexOption.IGNORE_CASE
-        ).containsMatchIn(query)
+        ).containsMatchIn(latest)
         val wholeDocumentDiagram = Regex(
             """\b(?:create|make|generate|draw|show|build)\s+(?:a\s+)?(?:simple\s+|native\s+)?(?:diagram|flowchart|flow\s+chart|concept\s+map|mind\s+map|chart|graph)\b[\s\S]{0,120}\b(?:this|the|my|uploaded)?\s*(?:document|doc|file|pdf|book|notebook|notes?|material)\b""",
             RegexOption.IGNORE_CASE
-        ).containsMatchIn(query)
+        ).containsMatchIn(latest)
         val wholeDocumentStudy = Regex(
             """\b(?:create|make|generate)\s+(?:\d[\d,]*\s+)?(?:some\s+)?(?:practice\s+)?(?:questions|a\s+quiz|a\s+test)\b[\s\S]{0,100}\b(?:this|the|my|uploaded)?\s*(?:document|doc|file|pdf|book|notebook|notes?|material)\b""",
             RegexOption.IGNORE_CASE
-        ).containsMatchIn(query)
-        val fullDocumentRequest = wholeDocumentSummary || wholeDocumentVisual || wholeDocumentDiagram || wholeDocumentStudy
-        val overview = fullDocumentRequest ||
-            ((asksOverview && specificTerms.isEmpty()) || wholeDocumentTeaching || introductoryOverview)
+        ).containsMatchIn(latest)
+        // A whole-source operation is expensive. Words between the requested action
+        // and the source reference must describe the task or the entire source,
+        // not a named topic or chapter. Keep explicit structure and focus local.
+        val scopeWords = (generic - "chapter") + setOf(
+            "sum", "up", "gist", "recap", "wrap", "summarise", "summary", "outline", "overview",
+            "create", "make", "generate", "draw", "show", "build", "visual", "visually", "visualize",
+            "visualise", "presentation", "explanation", "illustrate", "diagram", "flowchart", "flow",
+            "chart", "concept", "map", "mind", "graph", "main", "process", "simple", "useful",
+            "native", "using", "based", "uploaded", "current", "my", "notebook", "material",
+            "textbook", "lecture", "note", "notes", "practice", "questions", "quiz", "test",
+            "important", "takeaways", "core", "overall", "complete", "contents", "sections",
+            "points", "bullet", "bullets", "include", "visuals", "beginner", "terms",
+            "for", "on", "by", "as", "short", "concise", "detailed", "plain", "english", "list", "format", "words", "paragraphs", "without", "diagrams"
+        )
+        val structuralTarget = Regex(
+            """\b(?:chapter|section|unit|page|part|lesson|appendix)\s+(?:\d+|[ivxlcdm]+|one|two|three|four|five|six|seven|eight|nine|ten)\b|\b(?:first|second|third|fourth|fifth|last|next|previous)\s+(?:chapter|section|unit|page|part|lesson|appendix)\b""",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(latest)
+        val focusedSuffix = Regex(
+            """\b(?:document|doc|pdf|file|book|notebook|notes?|material)\b[\s\S]{0,120}\b(?:focusing on|focus on|specifically|only covering)\b|\b(?:document|doc|pdf|file|book|notebook|notes?|material)\s+(?:about|on|of)\b""",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(latest)
+        // Digits in a requested question count are not a chapter identifier.
+        val sourceEnd = Regex("""\b(?:document|doc|pdf|file|book|notebook|notes?|material)\b""", RegexOption.IGNORE_CASE)
+            .find(latest)?.range?.last
+        val prefix = sourceEnd?.let { latest.substring(0, it + 1) } ?: latest
+        val suffix = sourceEnd?.let { latest.substring(it + 1) }.orEmpty()
+        val onlyWholeSourceWords = tokens(prefix).all { it in scopeWords ||
+            (wholeDocumentStudy && it.all(Char::isDigit)) } &&
+            tokens(suffix).all { it in scopeWords || it.all(Char::isDigit) }
+        val explicitWhole = !structuralTarget && !focusedSuffix && onlyWholeSourceWords
+        val fullDocumentRequest = explicitWhole &&
+            (wholeDocumentSummary || wholeDocumentVisual || wholeDocumentDiagram || wholeDocumentStudy)
+        val overview = !structuralTarget && !focusedSuffix && (fullDocumentRequest ||
+            ((asksOverview && specificTerms.isEmpty()) || wholeDocumentTeaching || introductoryOverview))
         if (overview) return DocumentQueryPlan(query.trim(), true, emptyMap(),
             contextualQuestion = contextualQuestion,
             fullDocumentContext = fullDocumentRequest)
@@ -142,6 +177,13 @@ object DocumentQueryInterpreter {
                 }
             }
         val retrievalQuery = searchTerms.flatMap { term -> listOfNotNull(term, corrected[term]) }.distinct().joinToString(" ")
+        // Keep the natural wording for semantic search and share the same text
+        // across the open document and collection peers. Never embed prompt boilerplate.
+        val semanticQuery = listOf(
+            if (contextualQuestion != null) AuVisualProtocol.retrievalText(previous.orEmpty()) else "",
+            searchText,
+            corrected.values.distinct().joinToString(" ")
+        ).filter { it.isNotBlank() }.distinct().joinToString("\n")
         val clarifiedQuestion = if (contextualQuestion == null && corrected.isEmpty()) null
             else buildString {
                 if (contextualQuestion != null) appendLine(contextualQuestion)
@@ -160,11 +202,12 @@ object DocumentQueryInterpreter {
                 // Ask only on very short prompts where guessing would mislead.
                 queryTokens.size <= 4
             },
-            contextualQuestion = clarifiedQuestion
+            contextualQuestion = clarifiedQuestion,
+            semanticQuery = semanticQuery
         )
     }
 
-    fun isReferentialFollowUp(query: String): Boolean = isReferentialFollowUp(query, tokens(query))
+    fun isReferentialFollowUp(query: String): Boolean = AuVisualProtocol.stripCall(query).let { isReferentialFollowUp(it, tokens(it)) }
 
     private fun isReferentialFollowUp(query: String, terms: List<String>): Boolean {
         if (terms.size > 6) return false

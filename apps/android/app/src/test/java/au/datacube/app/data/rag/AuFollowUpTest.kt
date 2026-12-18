@@ -55,4 +55,26 @@ class AuFollowUpTest {
         val plan = DocumentQueryInterpreter.understand("Explain this document like I'm a beginner","Biology covers cells and genetics.")
         assertTrue(plan.overview)
     }
+
+    @Test fun pickerOnlyFollowUpInheritsTopicButNeverStalePicker() {
+        val turns = listOf(RagTurn("Explain simple pendulum motion @call:motion", "A pendulum oscillates."))
+        val next = AuFollowUp.resolve("@call:flow", turns, true)
+        assertTrue(next.contextual)
+        assertNull(next.reply)
+        assertTrue(next.query.contains("pendulum"))
+        assertFalse(next.query.contains("@call:motion"))
+        assertEquals(AuVisualPlan.Kind.FLOW, AuVisualPlan.select(next.query).kind)
+        assertNotNull(AuFollowUp.resolve("@call:flow", emptyList(), true).reply)
+        assertEquals("Explain cells @call:tree", AuFollowUp.resolve("Explain cells @call:tree", turns, true).query)
+    }
+
+    @Test fun continueWithPickerRemainsContextual() {
+        val turns = listOf(RagTurn("Explain photosynthesis @call:flow", "Plants use light."))
+        val next = AuFollowUp.resolve("Continue @call:tree", turns, true)
+        assertTrue(next.contextual)
+        assertTrue(next.query.contains("photosynthesis"))
+        assertEquals("tree", AuVisualProtocol.selectedCall(next.query))
+        assertFalse(next.query.contains("@call:flow"))
+    }
+
 }
