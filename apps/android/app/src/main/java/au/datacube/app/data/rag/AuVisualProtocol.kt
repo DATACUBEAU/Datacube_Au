@@ -4,6 +4,8 @@ package au.datacube.app.data.rag
 internal object AuVisualProtocol {
     private val callTag = Regex("""@call:(auto|flow|tree|map|workflow|sketch|bar|pie|formula|steps|plot|scatter|timeline|people|motion)\b""", RegexOption.IGNORE_CASE)
 
+    fun callRanges(text: String): List<IntRange> = callTag.findAll(text).map { it.range }.toList()
+
     fun latestRequest(question: String): String =
         question.substringAfter("\nCurrent request: ", question).substringBefore("\nAdapt the previous explanation")
 

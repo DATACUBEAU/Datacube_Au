@@ -77,4 +77,21 @@ class AuFollowUpTest {
         assertFalse(next.query.contains("@call:flow"))
     }
 
+
+    @Test fun shorthandRequestsKeepThePriorTopic() {
+        val turns = listOf(RagTurn("Explain the water cycle", "Water evaporates."))
+        val diagram = AuFollowUp.resolve("diagram", turns, true)
+        assertTrue(diagram.contextual)
+        assertTrue(diagram.query.contains("water cycle"))
+        assertEquals(AuTeachingPolicy.Visual.REQUESTED, AuTeachingPolicy.plan(diagram.query).visual)
+        val simpler = AuFollowUp.resolve("simpler", turns, true)
+        assertEquals(AuTeachingPolicy.Level.SIMPLE, AuTeachingPolicy.plan(simpler.query).level)
+        assertNotNull(AuFollowUp.resolve("diagram", emptyList(), true).reply)
+        assertEquals("Explain gravity", AuFollowUp.resolve("Explain gravity", turns, true).query)
+    }
+
+    @Test fun highlightRangesOnlyRecognizeSupportedTokens() {
+        val text = "Explain @call:flow and @call:unknown"
+        assertEquals(listOf("@call:flow"), AuVisualProtocol.callRanges(text).map { text.substring(it) })
+    }
 }

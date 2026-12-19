@@ -32,6 +32,12 @@ import au.datacube.app.data.rag.AuEffort
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import au.datacube.app.data.rag.AuVisualProtocol
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 
@@ -63,6 +69,18 @@ fun AuComposer(
     var inputWidth by remember { mutableIntStateOf(0) }
     val measurer = rememberTextMeasurer()
     val style = MaterialTheme.typography.bodyLarge
+    val callColor = MaterialTheme.colorScheme.primary
+    val callHighlight = remember(callColor) {
+        VisualTransformation { text ->
+            val annotated = buildAnnotatedString {
+                append(text)
+                AuVisualProtocol.callRanges(text.text).forEach { range ->
+                    addStyle(SpanStyle(color = callColor), range.first, range.last + 1)
+                }
+            }
+            TransformedText(annotated, OffsetMapping.Identity)
+        }
+    }
     val canExpand = remember(value, inputWidth, style, measurer) {
         inputWidth > 0 && value.isNotBlank() && measurer.measure(value.take(4000), style = style, maxLines = 4,
             constraints = Constraints(maxWidth = inputWidth)).hasVisualOverflow
@@ -100,6 +118,7 @@ fun AuComposer(
                     color = MaterialTheme.colorScheme.onSurface
                 ),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                visualTransformation = callHighlight,
                 maxLines = 4,
                 decorationBox = { inner ->
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
@@ -208,7 +227,7 @@ fun AuComposer(
                 BasicTextField(value, onValueChange,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 80.dp, max = 280.dp).testTag("au-expanded-input"),
                     enabled = enabled, textStyle = style.copy(color = MaterialTheme.colorScheme.onSurface),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary))
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), visualTransformation = callHighlight)
             }, confirmButton = { TextButton(onClick = { expanded = false }) { Text("Done") } })
     }
     if (tuning && onEffortChange != null) {

@@ -23,7 +23,13 @@ object AuFollowUp {
         val q = normalized(question)
         val call = AuVisualProtocol.selectedCall(question)
         val formatOnly = call != null && call != "auto" && q in setOf("", "show me", "show it", "explain it", "explain this", "explain that", "draw it", "illustrate it", "use this", "use that")
-        val revisionRequest = revision.matches(q) || formatOnly
+        val shorthand = when (q) {
+            "diagram", "visual" -> "Show me a diagram"
+            "simpler", "simplify" -> "Explain it simply"
+            "shorter" -> "Make it shorter"
+            else -> null
+        }
+        val revisionRequest = revision.matches(q) || formatOnly || shorthand != null
         fun withCurrentCall(task: String): String =
             AuVisualProtocol.stripCall(task) + if (call == null) "" else " @call:" + call
         fun anchoredTopic(turn: RagTurn): String = AuVisualProtocol.stripCall(
@@ -31,7 +37,7 @@ object AuFollowUp {
         ).take(1600)
         fun contextualize(turn: RagTurn): Resolution = Resolution(
             "Previous topic: " + anchoredTopic(turn) +
-                "\nCurrent request: " + question.trim() +
+                "\nCurrent request: " + (shorthand?.let(::withCurrentCall) ?: question.trim()) +
                 "\nAdapt the previous explanation to the current request; do not repeat unrelated material.", true)
         val last = previous.lastOrNull { it.answer.isNotBlank() && it.question.isNotBlank() }
         val options = choices(last?.answer.orEmpty())
