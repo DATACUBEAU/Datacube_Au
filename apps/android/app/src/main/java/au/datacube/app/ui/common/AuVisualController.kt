@@ -28,6 +28,11 @@ internal object AuVisualController {
             AuVisualPlan.Kind.AUTO -> false
         }
     }
+    /** Strict one-block validation for callers that separate prose and payload.
+     * This establishes renderer compatibility, not factual grounding. */
+    fun validates(selection: AuVisualPlan.Selection, payload: String): Boolean =
+        AuResponseParser.parse(payload).singleOrNull()?.let { matches(it, selection) } == true
+
     private val numbered = Regex("""^\s*(\d{1,2})[.)]\s+(.+)$""")
     private val refusal = Regex("""\b(?:not enough (?:information|data|evidence)|insufficient (?:information|data|evidence)|could not verify|cannot verify|cannot (?:create|provide)|unable to)\b""", RegexOption.IGNORE_CASE)
     fun complete(question: String, answer: String): Result {

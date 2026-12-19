@@ -32,6 +32,12 @@ import au.datacube.app.data.rag.AuEffort
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import au.datacube.app.data.rag.AuVisualProtocol
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 
@@ -56,18 +62,36 @@ fun AuComposer(
     actions: @Composable RowScope.() -> Unit = {},
     attachmentContent: @Composable ColumnScope.() -> Unit = {},
     voiceNote: VoiceNoteConfig? = null,
-    maxMessageChars: Int? = null
+    maxMessageChars: Int? = null,
+    onCallVisual: ((String) -> Unit)? = null
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var inputWidth by remember { mutableIntStateOf(0) }
     val measurer = rememberTextMeasurer()
     val style = MaterialTheme.typography.bodyLarge
+    val callColor = MaterialTheme.colorScheme.primary
+    val callHighlight = remember(callColor) {
+        VisualTransformation { text ->
+            val annotated = buildAnnotatedString {
+                append(text)
+                AuVisualProtocol.callRanges(text.text).forEach { range ->
+                    addStyle(SpanStyle(color = callColor), range.first, range.last + 1)
+                }
+            }
+            TransformedText(annotated, OffsetMapping.Identity)
+        }
+    }
     val canExpand = remember(value, inputWidth, style, measurer) {
         inputWidth > 0 && value.isNotBlank() && measurer.measure(value.take(4000), style = style, maxLines = 4,
             constraints = Constraints(maxWidth = inputWidth)).hasVisualOverflow
     }
     LaunchedEffect(canExpand) { if (!canExpand) expanded = false }
     var tuning by remember { mutableStateOf(false) }
+    var callMenuOpen by remember { mutableStateOf(false) }
+    // Model readiness affects sending, not drafting. But disabled input or
+    // active generation must not permit a stale dropdown to mutate the draft.
+    val callEnabled = enabled && onStop == null
+    LaunchedEffect(callEnabled) { if (!callEnabled) callMenuOpen = false }
     Surface(
         modifier = modifier.fillMaxWidth()
             .navigationBarsPadding()
@@ -94,6 +118,7 @@ fun AuComposer(
                     color = MaterialTheme.colorScheme.onSurface
                 ),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                visualTransformation = callHighlight,
                 maxLines = 4,
                 decorationBox = { inner ->
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
@@ -119,6 +144,50 @@ fun AuComposer(
             ) {
                 leadingActions()
                 Spacer(Modifier.weight(1f))
+                if (onCallVisual != null) {
+                    Box {
+                        TextButton(
+                            onClick = { callMenuOpen = true },
+                            enabled = callEnabled,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.height(40.dp).testTag("au-call-tag")
+                        ) {
+                            Text("@call", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelLarge)
+                        }
+                        DropdownMenu(
+                            expanded = callMenuOpen && callEnabled,
+                            onDismissRequest = { callMenuOpen = false }
+                        ) {
+                            listOf(
+                                "auto" to "Auto · let AU choose",
+                                "flow" to "Flowchart",
+                                "tree" to "Concept tree",
+                                "map" to "Relationship map",
+                                "workflow" to "Workflow",
+                                "sketch" to "Labelled sketch",
+                                "bar" to "Bar chart · source data",
+                                "pie" to "Pie chart · source data",
+                                "formula" to "Formula breakdown",
+                                "steps" to "Step-by-step cards",
+                                "plot" to "Line plot · source data",
+                                "scatter" to "Scatter plot · source data",
+                                "timeline" to "Timeline",
+                                "people" to "People illustration",
+                                "motion" to "Motion simulation"
+                            ).forEach { (key, label) ->
+                                DropdownMenuItem(
+                                    text = { Text(label) },
+                                    enabled = callEnabled,
+                                    onClick = {
+                                        callMenuOpen = false
+                                        if (callEnabled) onCallVisual(key)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
                 if (canExpand) IconButton(onClick = { expanded = true }, enabled = enabled, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Outlined.OpenInFull, contentDescription = "Expand composer")
                 }
@@ -158,7 +227,7 @@ fun AuComposer(
                 BasicTextField(value, onValueChange,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 80.dp, max = 280.dp).testTag("au-expanded-input"),
                     enabled = enabled, textStyle = style.copy(color = MaterialTheme.colorScheme.onSurface),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary))
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), visualTransformation = callHighlight)
             }, confirmButton = { TextButton(onClick = { expanded = false }) { Text("Done") } })
     }
     if (tuning && onEffortChange != null) {

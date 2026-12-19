@@ -38,6 +38,7 @@ import au.datacube.app.ui.auth.AuthLogo
 import au.datacube.app.ui.documents.CollectionWorkspaceScreen
 import au.datacube.app.ui.documents.DocumentWorkspaceScreen
 import au.datacube.app.ui.documents.PracticeWorkspace
+import au.datacube.app.ui.documents.StudyActivityTimeline
 import au.datacube.app.ui.documents.DocumentsScreen
 import au.datacube.app.ui.home.HomeScreen
 import au.datacube.app.ui.profile.ProfileScreen
@@ -283,6 +284,22 @@ class AppResponsiveUiTest {
             }
         }
         composeRule.onNodeWithText("No readable passages found").assertIsDisplayed()
+    }
+
+    @Test
+    fun studyActivityDetailsStayCollapsedUntilRequested() {
+        composeRule.setContent {
+            DataCubeTheme {
+                StudyActivityTimeline(listOf("Reading document", "Preparing source passages"), working = false)
+            }
+        }
+        composeRule.onNodeWithText("Activity details").assertIsDisplayed()
+        composeRule.onNodeWithText("Reading document").assertDoesNotExist()
+        composeRule.onNodeWithText("Activity details").performClick()
+        composeRule.onNodeWithText("Reading document").assertIsDisplayed()
+        composeRule.onNodeWithText("Preparing source passages").assertIsDisplayed()
+        composeRule.onNodeWithText("Hide activity details").performClick()
+        composeRule.onNodeWithText("Reading document").assertDoesNotExist()
     }
 
     @Test

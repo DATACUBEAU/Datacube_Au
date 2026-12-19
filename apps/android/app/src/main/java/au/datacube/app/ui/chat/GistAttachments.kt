@@ -47,6 +47,7 @@ internal sealed interface GistAttachment {
 }
 
 /** The picker is explicit, local-only, and does not import attachments into the library. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun GistAttachmentMenu(
     enabled: Boolean,
@@ -95,27 +96,85 @@ internal fun GistAttachmentMenu(
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
         if (bitmap != null) prepare(image = true) { GistAttachment.Photo("Camera photo", encodePhoto(bitmap)) }
     }
-    Box {
-        IconButton(onClick = { expanded = true }, enabled = enabled && !busy) {
-            Icon(Icons.Outlined.Add, contentDescription = "Add attachment")
+    IconButton(onClick = { expanded = true }, enabled = enabled && !busy) {
+        Icon(Icons.Outlined.Add, contentDescription = "Add attachment")
+    }
+    if (expanded) {
+        ModalBottomSheet(
+            onDismissRequest = { expanded = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            dragHandle = { BottomSheetDefaults.DragHandle() }
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Add to your message", style = MaterialTheme.typography.titleLarge)
+                Text("Choose a file or image. Attachments are processed on this device.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                AttachmentChoice(
+                    icon = { Icon(Icons.Outlined.AttachFile, null) },
+                    title = "Files",
+                    detail = "PDF, TXT or Markdown",
+                    enabled = true,
+                    onClick = {
+                        expanded = false
+                        try { document.launch(arrayOf("application/pdf", "text/plain", "text/markdown")) }
+                        catch (_: Exception) { latestError("No file picker available.") }
+                    }
+                )
+                AttachmentChoice(
+                    icon = { Icon(Icons.Outlined.Image, null) },
+                    title = "Photos",
+                    detail = if (supportsImages) "Choose an image from your device" else "Requires an installed Gemma 4 E2B or E4B model",
+                    enabled = supportsImages,
+                    onClick = {
+                        expanded = false
+                        try { image.launch("image/*") } catch (_: Exception) { latestError("No image picker available.") }
+                    }
+                )
+                AttachmentChoice(
+                    icon = { Icon(Icons.Outlined.PhotoCamera, null) },
+                    title = "Camera",
+                    detail = if (supportsImages) "Take a new photo" else "Requires an installed Gemma 4 E2B or E4B model",
+                    enabled = supportsImages,
+                    onClick = {
+                        expanded = false
+                        try { camera.launch(null) } catch (_: Exception) { latestError("Camera unavailable. Choose an image instead.") }
+                    }
+                )
+            }
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(text = { Text("Files") }, leadingIcon = { Icon(Icons.Outlined.AttachFile, null) }, onClick = {
-                expanded = false
-                try { document.launch(arrayOf("application/pdf", "text/plain", "text/markdown")) }
-                catch (_: Exception) { latestError("No file picker available.") }
-            })
-            DropdownMenuItem(text = { Text("Photos") }, leadingIcon = { Icon(Icons.Outlined.Image, null) }, enabled = supportsImages, onClick = {
-                expanded = false
-                try { image.launch("image/*") } catch (_: Exception) { latestError("No image picker available.") }
-            })
-            DropdownMenuItem(text = { Text("Camera") }, leadingIcon = { Icon(Icons.Outlined.PhotoCamera, null) }, enabled = supportsImages, onClick = {
-                expanded = false
-                try { camera.launch(null) } catch (_: Exception) { latestError("Camera unavailable. Choose an image instead.") }
-            })
-            if (!supportsImages) {
-                Text("Images require Gemma 4 E2B or E4B", style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.padding(12.dp))
+    }
+}
+
+@Composable
+private fun AttachmentChoice(
+    icon: @Composable () -> Unit,
+    title: String,
+    detail: String,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { icon() }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

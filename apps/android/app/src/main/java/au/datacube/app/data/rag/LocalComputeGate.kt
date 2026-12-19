@@ -2,6 +2,10 @@ package au.datacube.app.data.rag
 
 import android.app.ActivityManager
 import android.content.Context
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -56,12 +60,33 @@ internal object LocalComputeGate {
         } finally { mutex.unlock() }
     }
 
+    // An interactive reservation may be inherited by a nested suspend call.
+    // Record depth so a shared study checkpoint lock can safely wait for a
+    // background owner without keeping that owner blocked by our own demand.
+    private class Reservation(val depth: Int) : AbstractCoroutineContextElement(Key) {
+        companion object Key : CoroutineContext.Key<Reservation>
+    }
+
     /** Reserve interactive demand across retrieval, transcription and generation.
      * This is not a lock: nested interactive native admissions remain legal. */
     suspend fun <T> interactiveRequest(operation: suspend () -> T): T {
+        val depth = currentCoroutineContext()[Reservation]?.depth ?: 0
         demand.update { it.copy(foreground = it.foreground + 1) }
-        try { return operation() }
+        try { return withContext(Reservation(depth + 1)) { operation() } }
         finally { demand.update { it.copy(foreground = it.foreground - 1) } }
+    }
+
+    /**
+     * Yield only this coroutine's reservation while waiting on a digest that
+     * may currently be held by a background study task. Never call while
+     * holding the native mutex, or from concurrent children of the reservation.
+     */
+    suspend fun <T> outsideInteractiveReservation(operation: suspend () -> T): T {
+        val depth = currentCoroutineContext()[Reservation]?.depth ?: 0
+        if (depth == 0) return operation()
+        demand.update { it.copy(foreground = it.foreground - depth) }
+        try { return withContext(Reservation(0)) { operation() } }
+        finally { demand.update { it.copy(foreground = it.foreground + depth) } }
     }
 
     /** Interactive requests take precedence at native operation boundaries.
