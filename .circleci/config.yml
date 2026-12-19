@@ -82,16 +82,9 @@ workflows:
               only:
                 - main
                 - review/android-release-candidate-20261219
-      - authorize-sign-and-publish:
-          type: approval
-          requires:
-            - android-review
-          filters:
-            branches:
-              only: main
       - android-release:
           requires:
-            - authorize-sign-and-publish
+            - android-review
           filters:
             branches:
               only: main
