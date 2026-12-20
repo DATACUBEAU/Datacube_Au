@@ -1,7 +1,6 @@
 package au.datacube.app.monetization
 
-/** Provider boundary for future independently reviewed SDK integrations.
- * No production implementation, SDK initialization, IDs or network calls exist. */
+/** Provider implementations live in separate distribution source sets. */
 internal interface NativeAdAdapter {
     val provider: String
     suspend fun request(placement: NativeAdPlacement): NativeAdRequestResult

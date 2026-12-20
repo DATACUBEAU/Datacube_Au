@@ -189,6 +189,8 @@ fun ProfileScreen(
                     }
                 }
             }
+            if (au.datacube.app.BuildConfig.NATIVE_APP_ID.isNotBlank() && user != null)
+                item { NativeAdPrivacy(user.id) }
             if (nativeAd != null) item(key = NativeAdPlacement.SETTINGS) {
                 NativeAdCard(nativeAd, onDismiss = { adDismissed = true })
             }

@@ -18,16 +18,20 @@ export async function GET(req: NextRequest) {
     }
     const snapshot = await getEffectiveEntitlementsSnapshot(createSupabaseAdminClient(), auth.userId);
     if (snapshot.userId !== auth.userId) throw new Error('account_mismatch');
+    const policy = resolveDistributionPolicy(req.nextUrl.searchParams.getAll('channel'));
+    // Only the new native client understands ad eligibility. Preserve the legacy response.
+    const native = req.nextUrl.searchParams.get('native') === '1';
+    const adsEnabled = native && snapshot.plan === 'free' && policy.provider !== null;
     return NextResponse.json({
       userId: auth.userId,
       plan: snapshot.plan,
       entitlementEndsAt: snapshot.entitlementEndsAt,
       checkedAt: new Date().toISOString(),
       checkoutEnabled: AU_LAUNCH_POLICY.checkoutEnabled,
-      adsEnabled: AU_LAUNCH_POLICY.adsEnabled,
+      adsEnabled: native ? adsEnabled : AU_LAUNCH_POLICY.adsEnabled,
       rewardsEnabled: AU_LAUNCH_POLICY.rewardsEnabled,
       cloudEnabled: AU_LAUNCH_POLICY.cloudEnabled,
-      distribution: resolveDistributionPolicy(req.nextUrl.searchParams.getAll('channel')),
+      distribution: native ? { ...policy, adsEnabled } : policy,
     }, { headers });
   } catch {
     return NextResponse.json({ error: 'membership_unavailable' }, { status: 503, headers });

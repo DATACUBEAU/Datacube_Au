@@ -41,7 +41,7 @@ val supabaseUrl = configuredValue("SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL") ?:
 val supabaseAnonKey = configuredValue("SUPABASE_ANON_KEY", "NEXT_PUBLIC_SUPABASE_ANON_KEY") ?: ""
 val authWebsiteUrl = configuredValue("AUTH_WEBSITE_URL") ?: "https://datacube.fabianodev.xyz"
 // Select at build time, never infer the ad provider from installer metadata.
-// Unconfigured builds are ad-free. The channel alone does not enable an SDK.
+// Registered identifiers are public. CI may override them per channel.
 val distributionChannel = providers.gradleProperty("datacubeDistribution").orNull ?: "development"
 val providerContractTests = providers.gradleProperty("datacubeProviderContracts").orNull == "true"
 val unsignedWebsiteReview = providers.gradleProperty("datacubeUnsignedWebsiteReview").orNull == "true"
@@ -50,6 +50,23 @@ if (unsignedOppoReview) {
     require(distributionChannel == "oppo") { "Unsigned OPPO review requires the OPPO channel." }
 }
 val unsignedDistributionReview = unsignedWebsiteReview || unsignedOppoReview
+// Provider identifiers are public APK configuration, never API secrets.
+val adCompileCheck = providers.gradleProperty("nativeAdCompileCheck").orNull == "true"
+require(!adCompileCheck || unsignedDistributionReview)
+val adAppId = when (distributionChannel) {
+    "website" -> configuredValue("STARTIO_APP_ID") ?: "211445413"
+    "oppo" -> configuredValue("ADMOB_APP_ID") ?: "ca-app-pub-7327532205557721~8270420292"
+    else -> null
+}.orEmpty()
+val nativeUnit = if (distributionChannel == "oppo") (configuredValue("ADMOB_NATIVE_AD_UNIT_ID") ?: "ca-app-pub-7327532205557721/1256263264") else ""
+val withNativeSdk = adCompileCheck || (!unsignedDistributionReview && (adAppId.isNotEmpty() || nativeUnit.isNotEmpty()))
+if (withNativeSdk) {
+    if (distributionChannel == "website") require(adAppId.matches(Regex("[0-9]{6,16}"))) { "Invalid STARTIO_APP_ID" }
+    else require(adAppId.matches(Regex("ca-app-pub-[0-9]{16}~[0-9]{10}")) &&
+        nativeUnit.matches(Regex("ca-app-pub-[0-9]{16}/[0-9]{10}")) &&
+        adAppId.substringBefore('~') == nativeUnit.substringBefore('/') &&
+        !adAppId.startsWith("ca-app-pub-3940256099942544")) { "Set matching production ADMOB_APP_ID and ADMOB_NATIVE_AD_UNIT_ID" }
+}
 if (unsignedWebsiteReview) {
     require(distributionChannel == "website") { "Unsigned website review requires the website channel." }
     require(providers.environmentVariable("ANDROID_PERSONAL_DEBUG_KEYSTORE_PATH").orNull.isNullOrBlank()) {
@@ -101,6 +118,9 @@ android {
      buildConfigField("String", "SUPABASE_URL", buildConfigLiteral(supabaseUrl))
      buildConfigField("String", "SUPABASE_ANON_KEY", buildConfigLiteral(supabaseAnonKey))
      buildConfigField("String", "AUTH_WEBSITE_URL", buildConfigLiteral(authWebsiteUrl))
+     buildConfigField("String", "NATIVE_APP_ID", buildConfigLiteral(if (withNativeSdk) adAppId else ""))
+     buildConfigField("String", "NATIVE_UNIT", buildConfigLiteral(if (withNativeSdk) nativeUnit else ""))
+     manifestPlaceholders["nativeAdMobAppId"] = adAppId
      buildConfigField("String", "DISTRIBUTION_CHANNEL", buildConfigLiteral(distributionChannel))
  }
  providers.environmentVariable("ANDROID_PERSONAL_DEBUG_KEYSTORE_PATH").orNull?.let { keystorePath ->
@@ -122,6 +142,14 @@ android {
  if (distributionChannel == "website") {
      sourceSets.getByName("debug").manifest.srcFile("src/website/AndroidManifest.xml")
      sourceSets.getByName("release").manifest.srcFile("src/website/AndroidManifest.xml")
+ }
+ sourceSets.getByName("debug").java.srcDir("src/noAds/java")
+ sourceSets.getByName("release").apply {
+     if (withNativeSdk) {
+         java.srcDir("src/nativeCommon/java")
+         java.srcDir("src/${distributionChannel}Ads/java")
+         manifest.srcFile("src/${distributionChannel}Ads/AndroidManifest.xml")
+     } else java.srcDir("src/noAds/java")
  }
  if (providerContractTests) {
      sourceSets.getByName("test").java.srcDir("src/providerContractTest/java")
@@ -187,6 +215,11 @@ dependencies {
  implementation(libs.litert.lm)
  ksp(libs.room.compiler)
  testImplementation(libs.junit)
+ if (withNativeSdk && distributionChannel == "website") releaseImplementation("com.startapp:inapp-sdk:5.3.1")
+ if (withNativeSdk && distributionChannel == "oppo") {
+     releaseImplementation("com.google.android.gms:play-services-ads:25.5.0")
+     releaseImplementation("com.google.android.ump:user-messaging-platform:3.2.0")
+ }
  // Only opt-in compatibility jobs resolve external SDKs; ordinary CI stays independent.
  if (providerContractTests) {
      testImplementation("com.google.android.gms:play-services-ads:25.5.0")
