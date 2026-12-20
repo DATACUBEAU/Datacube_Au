@@ -30,11 +30,28 @@ internal object AuVisualPlan {
     private const val PLOT = "Use [PLOT] Title, AXES | horizontal axis and units | vertical axis and units, then 2 to 32 x | y rows in strictly increasing x order, then [/PLOT]. Signed finite values permitted. Use actual supplied or correctly derived values; do not invent observations. Explain if values are illustrative."
     private const val SCATTER = "Use [SCATTER] Title, AXES | horizontal axis and units | vertical axis and units, then 2 to 32 x | y rows, then [/SCATTER]. Signed finite values permitted. Use actual supplied values; do not invent observations or infer causation from correlation."
     private const val STEPS = "Use [STEPS] Title, 2 to 6 [STEP] Title lines each followed by a short explanation, then [/STEPS]. No nested step decks."
+    private fun callKind(question: String): Kind? = when (AuVisualProtocol.selectedCall(question)) {
+        "flow" -> Kind.FLOW
+        "tree" -> Kind.TREE
+        "map" -> Kind.MAP
+        "workflow" -> Kind.WORKFLOW
+        "bar" -> Kind.BAR
+        "pie" -> Kind.PIE
+        "steps" -> Kind.STEPS
+        "plot" -> Kind.PLOT
+        "scatter" -> Kind.SCATTER
+        "sketch" -> Kind.SKETCH
+        "formula" -> Kind.FORMULA
+        "timeline" -> Kind.TIMELINE
+        "people" -> Kind.PEOPLE
+        "motion" -> Kind.AUTO
+        else -> null
+    }
     fun kind(question: String): Kind {
-        val latest=question.substringAfter("\nCurrent request: ",question).substringBefore("\nAdapt the previous explanation")
-        val requested=classify(latest)
+        val latest=AuVisualProtocol.latestRequest(question)
+        val requested=callKind(latest) ?: classify(AuVisualProtocol.stripCall(latest))
         // Do not reuse a prior format when the learner asks for a generic new visual.
-        return if(requested != Kind.AUTO || latest != question) requested else classify(question)
+        return if(requested != Kind.AUTO || latest != question) requested else classify(AuVisualProtocol.stripCall(question))
     }
     private fun classify(question: String): Kind = when {
         people.containsMatchIn(question) -> Kind.PEOPLE
@@ -79,6 +96,10 @@ internal object AuVisualPlan {
         val q = question.orEmpty()
         if (AuTeachingPolicy.plan(q).visual == AuTeachingPolicy.Visual.TEXT_ONLY) return Selection(Kind.AUTO)
         val requested = kind(q)
+        if (AuVisualProtocol.selectedCall(q) == "motion") {
+            val simulation = AuSimulationKind.select(q)
+            return if (simulation != null) Selection(Kind.AUTO, simulation = simulation) else Selection(Kind.PEOPLE)
+        }
         // A named structured representation takes precedence over a topic template.
         val compatible = requested == Kind.AUTO || requested == Kind.SKETCH
         if (!compatible) return Selection(requested)

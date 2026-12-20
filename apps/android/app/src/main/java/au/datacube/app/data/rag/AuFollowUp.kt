@@ -11,7 +11,7 @@ object AuFollowUp {
     private val completeness = setOf("is that it","is that all","anything else","is there more")
     private val choiceLine = Regex("""^\s*(?:#{1,6}\s+)?(?:[-*]\s+)?(?:\*\*)?(?:(?:section|option|part)\s+)?([A-Da-d]|[1-4])[.)\s:–-]+(.{3,100})$""")
     private val selection = Regex("""^(?:(?:okay|ok|yes)\s+)?(?:(?:go on with|continue with|explain|choose)\s+)?(?:section|option|part)\s+([a-d1-4])$""")
-    private fun normalized(text: String) = text.trim().lowercase(Locale.ROOT).replace(Regex("""[?!.,]+""")," ").replace(Regex("""\s+""")," ").trim()
+    private fun normalized(text: String) = AuVisualProtocol.stripCall(text).lowercase(Locale.ROOT).replace(Regex("""[?!.,]+""")," ").replace(Regex("""\s+""")," ").trim()
 
     internal fun choices(answer: String): List<Pair<String,String>> =
         answer.takeLast(4000).lineSequence().mapNotNull { line ->
@@ -21,6 +21,24 @@ object AuFollowUp {
 
     fun resolve(question: String, previous: List<RagTurn>, documentScope: Boolean): Resolution {
         val q = normalized(question)
+        val call = AuVisualProtocol.selectedCall(question)
+        val formatOnly = call != null && call != "auto" && q in setOf("", "show me", "show it", "explain it", "explain this", "explain that", "draw it", "illustrate it", "use this", "use that")
+        val shorthand = when (q) {
+            "diagram", "visual" -> "Show me a diagram"
+            "simpler", "simplify" -> "Explain it simply"
+            "shorter" -> "Make it shorter"
+            else -> null
+        }
+        val revisionRequest = revision.matches(q) || formatOnly || shorthand != null
+        fun withCurrentCall(task: String): String =
+            AuVisualProtocol.stripCall(task) + if (call == null) "" else " @call:" + call
+        fun anchoredTopic(turn: RagTurn): String = AuVisualProtocol.stripCall(
+            turn.question.substringBefore("\nCurrent request: ").removePrefix("Previous topic: ")
+        ).take(1600)
+        fun contextualize(turn: RagTurn): Resolution = Resolution(
+            "Previous topic: " + anchoredTopic(turn) +
+                "\nCurrent request: " + (shorthand?.let(::withCurrentCall) ?: question.trim()) +
+                "\nAdapt the previous explanation to the current request; do not repeat unrelated material.", true)
         val last = previous.lastOrNull { it.answer.isNotBlank() && it.question.isNotBlank() }
         val options = choices(last?.answer.orEmpty())
         val requested = selection.matchEntire(q)?.groupValues?.get(1)?.uppercase(Locale.ROOT)
@@ -35,24 +53,18 @@ object AuFollowUp {
             } else "Explain " + chosen.second + " for " + previous.asReversed().firstOrNull {
                 normalized(it.question) !in continuation && normalized(it.question) !in completeness && !delegated.matches(normalized(it.question))
             }?.question.orEmpty().take(240)
-            return Resolution(if (delegate) task + ". Choose this as the next step and briefly explain why." else task,true)
+            return Resolution(withCurrentCall(if (delegate) task + ". Choose this as the next step and briefly explain why." else task), true)
         }
         if (requested != null) return Resolution(question)
         if (delegate) {
             if (last == null) return Resolution(question,reply="What topic would you like help with?")
-            return Resolution("Recommend and explain one useful next step for: " + last.question.take(300) + ". Use the previous answer to avoid repeating completed material.",true)
+            return Resolution(withCurrentCall("Recommend and explain one useful next step for: " + anchoredTopic(last).take(300) + ". Use the previous answer to avoid repeating completed material."),true)
         }
         if (q in completeness && last != null) return Resolution(question,true,reply=if (documentScope)
             "There may be more to explore. What would help you most?\nA. Key concepts\nB. Section-by-section explanation\nC. Practice questions"
             else "We can explore this further. What would help you most?\nA. Examples\nB. A deeper explanation\nC. Practical applications")
-        if (last == null && revision.matches(q)) return Resolution(question,reply="What topic would you like me to explain or illustrate?")
-        if (last != null && revision.matches(q)) {
-            // The saved assistant turn already carries the contextualized question.
-            // Bound older context, but always retain the user's latest instruction.
-            return Resolution("Previous topic: " + last.question.substringBefore("\nCurrent request: ").removePrefix("Previous topic: ").take(1600) +
-                "\nCurrent request: " + question.trim() +
-                "\nAdapt the previous explanation to the current request; do not repeat unrelated material.",true)
-        }
+        if (last == null && revisionRequest) return Resolution(question,reply="What topic would you like me to explain or illustrate?")
+        if (last != null && revisionRequest) return contextualize(last)
         if (q !in continuation) return Resolution(question)
         if (last == null) return Resolution(question,reply="What would you like me to continue with?")
         if (options.size > 1 && (last.answer.contains('?') || last.answer.contains("choose",true) || last.answer.contains("would you like",true))) {
@@ -63,6 +75,6 @@ object AuFollowUp {
             return Resolution(question,true,reply="Which part would you like me to continue with?")
         }
         val anchor = previous.asReversed().firstOrNull { normalized(it.question) !in continuation && normalized(it.question) !in completeness } ?: last
-        return Resolution("Continue from the previous reply about: "+anchor.question.take(350)+". Do not repeat completed material; give the next useful explanation or guided step.",true)
+        return contextualize(anchor)
     }
 }

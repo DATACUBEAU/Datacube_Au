@@ -103,6 +103,55 @@ class LocalComputeGateTest {
         assertEquals(listOf("foreground", "background"), order)
     }
 
+    @Test fun foregroundDigestCanWaitForBackgroundCheckpointOwner() = runBlocking {
+        val owner = kotlinx.coroutines.sync.Mutex()
+        val acquired = CompletableDeferred<Unit>()
+        val continueBackground = CompletableDeferred<Unit>()
+        val order = mutableListOf<String>()
+        val background = launch(start = CoroutineStart.UNDISPATCHED) {
+            owner.withLock {
+                acquired.complete(Unit)
+                continueBackground.await()
+                LocalComputeGate.admit(interactive = false) { order += "saved digest" }
+            }
+        }
+        acquired.await()
+        kotlinx.coroutines.withTimeout(1000) {
+            LocalComputeGate.interactiveRequest {
+                continueBackground.complete(Unit)
+                LocalComputeGate.outsideInteractiveReservation {
+                    owner.withLock {
+                        LocalComputeGate.admit(interactive = true) { order += "foreground digest" }
+                    }
+                }
+                assertEquals(true, LocalComputeGate.interactivePending())
+            }
+        }
+        background.join()
+        assertEquals(listOf("saved digest", "foreground digest"), order)
+        assertEquals(false, LocalComputeGate.interactivePending())
+    }
+
+    @Test fun cancellationWhileYieldedRestoresReservationExactlyOnce() = runBlocking {
+        val yielded = CompletableDeferred<Unit>()
+        val request = launch(start = CoroutineStart.UNDISPATCHED) {
+            LocalComputeGate.interactiveRequest {
+                LocalComputeGate.outsideInteractiveReservation {
+                    yielded.complete(Unit)
+                    kotlinx.coroutines.awaitCancellation()
+                }
+            }
+        }
+        yielded.await()
+        assertEquals(false, LocalComputeGate.interactivePending())
+        request.cancel()
+        request.join()
+        assertEquals(false, LocalComputeGate.interactivePending())
+        assertEquals("available", kotlinx.coroutines.withTimeout(1000) {
+            LocalComputeGate.admit(interactive = false) { "available" }
+        })
+    }
+
     @Test fun heavyweightJobsNeverOverlap() = runBlocking {
         val active = AtomicInteger(0)
         val peak = AtomicInteger(0)

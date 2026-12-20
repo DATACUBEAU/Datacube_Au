@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import au.datacube.app.data.ExtractedTextStore
 import au.datacube.app.data.PdfDocumentTextExtractor
 import au.datacube.app.data.PlainTextDocumentExtractor
+import au.datacube.app.models.ActiveLocalChatModel
 import au.datacube.app.data.rag.LocalGenerativeEngine
 import au.datacube.app.data.rag.SequentialDocumentDigest
 import au.datacube.app.data.rag.LocalPassageIndex
@@ -217,12 +218,14 @@ class GeneratedStudySession {
         val attached = attachmentText
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
+                val modelId = requireNotNull(ActiveLocalChatModel(app).selected()) { "Choose an installed AU model." }
                 withContext(Dispatchers.Main) { recordStage("Checking extracted document and saved notes") }
                 val sourceHash = if (mode == GeneratedStudyMode.NOTES) PersistentStudyNotes.sourceHash(app.filesDir,documentId) else null
                 val sourceFile = ExtractedTextStore.fileFor(app.filesDir, documentId)
                 val sequential = if (mode == GeneratedStudyMode.NOTES && sourceFile.isFile) {
                     val hash = requireNotNull(sourceHash) { "The extracted document exceeds the verified local study limit." }
                     SequentialDocumentDigest.build(app, documentId, sourceFile, hash,
+                        interactive = true, expectedModelId = modelId,
                         onStage = { event -> withContext(Dispatchers.Main) { recordStage(event) } }) { count ->
                         withContext(Dispatchers.Main) {
                             processedBlocks = count
@@ -270,7 +273,7 @@ class GeneratedStudySession {
                     var last = 0L
                     withContext(Dispatchers.Main) { recordStage(label) }
                     LocalGenerativeEngine.generate(app, prompt, studyTask = true, studyVisuals = false,
-                        studyOutputTokens = tokenBudget,
+                        studyOutputTokens = tokenBudget, interactiveStudy = true, expectedStudyModel = modelId,
                         onStage = { event -> withContext(Dispatchers.Main) { recordStage(event) } }) { chunk ->
                         check(output.length + chunk.length <= 24_000) { "Study output is too long. Request a smaller study set." }
                         output.append(chunk)

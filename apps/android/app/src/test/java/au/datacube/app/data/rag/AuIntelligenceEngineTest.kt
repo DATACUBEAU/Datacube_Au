@@ -74,4 +74,16 @@ class AuIntelligenceEngineTest {
         assertFalse(AuConditionalReview.needsReview("Compare mitosis and meiosis",draft,2,AuEffort.FAST))
         assertFalse(AuConditionalReview.needsReview("Define mitosis",draft,2,AuEffort.DEEP))
     }
+
+    @Test fun formatOnlyFollowUpDoesNotRepeatPriorComparisonSearchPlan() {
+        val follow = AuFollowUp.resolve("Show me @call:tree",
+            listOf(RagTurn("Compare mitosis and meiosis @call:flow", "Two types of division.")), true)
+        val plan = AuIntelligenceRouter.plan(follow.query, follow.query, true, effort = AuEffort.DEEP)
+        assertEquals(AuIntelligenceRouter.Route.SINGLE_SHOT, plan.route)
+        assertEquals(1, plan.queries.size)
+        assertTrue(plan.queries.single().contains("mitosis and meiosis"))
+        assertFalse(plan.queries.single().contains("@call:"))
+        assertFalse(plan.queries.single().contains("Current request:"))
+    }
+
 }

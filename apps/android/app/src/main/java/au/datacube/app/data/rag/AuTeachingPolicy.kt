@@ -54,14 +54,16 @@ internal object AuTeachingPolicy {
     }
     fun plan(question:String,title:String=""):Plan {
         val q=question.take(AuChatInputLimits.MAX_CONTEXTUAL_QUESTION_CHARS)
-        val request=q.substringAfter("\nCurrent request: ",q).substringBefore("\nAdapt the previous explanation")
+        val latest=AuVisualProtocol.latestRequest(q)
+        val request=AuVisualProtocol.stripCall(latest)
         val level=when { brief.containsMatchIn(request)->Level.BRIEF; simple.containsMatchIn(request)->Level.SIMPLE; advanced.containsMatchIn(request)->Level.ADVANCED;else->Level.AUTO }
         fun detect(s:String):Subject {
             val ranked=subjectWords.map { (subject,regex)->subject to regex.findAll(s).map { it.value.lowercase() }.distinct().count() }.sortedByDescending { it.second }
             return if(ranked.first().second>0 && ranked.first().second>ranked[1].second) ranked.first().first else Subject.GENERAL
         }
         val subject=detect(q).let { if(it==Subject.GENERAL) detect(title.take(160)) else it }
-        val visuals=when { textOnly.containsMatchIn(request)->Visual.TEXT_ONLY; visual.containsMatchIn(request)->Visual.REQUESTED;else->Visual.AUTO }
+        val call = AuVisualProtocol.selectedCall(latest)
+        val visuals=when { textOnly.containsMatchIn(request)->Visual.TEXT_ONLY; call != null && call != "auto" -> Visual.REQUESTED; visual.containsMatchIn(request)->Visual.REQUESTED;else->Visual.AUTO }
         return Plan(level,subject,visuals)
     }
 

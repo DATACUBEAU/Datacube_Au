@@ -35,7 +35,7 @@ internal enum class AuTourStep(val page:TourPage,val target:TourTarget,val title
     DOCUMENTS(TourPage.HOME,TourTarget.DOCUMENTS,"Your library","Keep textbooks and related files together.","Open Documents"),
     UPLOAD(TourPage.DOCUMENTS,TourTarget.UPLOAD,"Add a document","Use Upload Documents after installing the required search model. Existing files remain readable.","Continue"),
     GIST(TourPage.HOME,TourTarget.GIST,"Ask AU","Gist is for questions with or without a textbook.","Open Gist"),
-    INPUT(TourPage.GIST,TourTarget.GIST_INPUT,"Start a conversation","Type a question here. AU can explain difficult ideas with diagrams and step-by-step cards.","Continue"),
+    INPUT(TourPage.GIST,TourTarget.GIST_INPUT,"Start a conversation","Type a question here. Tap the grey @call tag above the keyboard to choose Auto, a flowchart, concept tree, relationship map, workflow, sketch, formula, step cards, timeline, people illustration, or chart/plot when the source has real numeric data. Motion simulations are available for supported topics. Leave it on Auto and AU will choose when a visual helps.","Continue"),
     SETTINGS(TourPage.HOME,TourTarget.SETTINGS,"Your preferences","Settings is where you manage AU, models and support. Automatic AU limits suit your device; advanced settings can reduce or tune the workload.","Open Settings"),
     MODELS(TourPage.SETTINGS,TourTarget.MODELS,"Set up AU","Open Models to install the required document search model and a chat model. Voice is optional.","Open Models"),
     RECOMMEND(TourPage.MODELS,TourTarget.RECOMMEND,"Find the right models","AU checks memory and storage. Review its suggested chat, document search and optional voice models.","Continue"),
