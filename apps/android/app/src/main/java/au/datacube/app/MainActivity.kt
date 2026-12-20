@@ -679,6 +679,7 @@ private fun AuthenticatedWorkspace(
             }
             composable(Screen.Documents.route) {
                 DocumentsScreen(
+                    accountId = accountId,
                     documents = documents,
                     collections = collections,
                     onImport = { requestImport() },

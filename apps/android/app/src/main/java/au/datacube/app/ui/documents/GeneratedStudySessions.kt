@@ -199,7 +199,7 @@ class GeneratedStudySession {
         textPreview: String, mode: GeneratedStudyMode,
         questionCount: Int = 5, questionStyle: String = "Explain",
         focus: String = "All topics", customInstruction: String = "",
-        notesFirst: Boolean = true
+        notesFirst: Boolean = true, quickNotes: Boolean = false
     ) {
         if (disposed || working || restoring || attaching) return
         if (!LocalGenerativeEngine.installed(context)) {
@@ -220,9 +220,11 @@ class GeneratedStudySession {
             try {
                 val modelId = requireNotNull(ActiveLocalChatModel(app).selected()) { "Choose an installed AU model." }
                 withContext(Dispatchers.Main) { recordStage("Checking extracted document and saved notes") }
-                val sourceHash = if (mode == GeneratedStudyMode.NOTES) PersistentStudyNotes.sourceHash(app.filesDir,documentId) else null
+                // A quick preview must never overwrite saved full-document notes.
+                val quick = mode == GeneratedStudyMode.NOTES && quickNotes
+                val sourceHash = if (mode == GeneratedStudyMode.NOTES && !quick) PersistentStudyNotes.sourceHash(app.filesDir,documentId) else null
                 val sourceFile = ExtractedTextStore.fileFor(app.filesDir, documentId)
-                val sequential = if (mode == GeneratedStudyMode.NOTES && sourceFile.isFile) {
+                val sequential = if (mode == GeneratedStudyMode.NOTES && !quick && sourceFile.isFile) {
                     val hash = requireNotNull(sourceHash) { "The extracted document exceeds the verified local study limit." }
                     SequentialDocumentDigest.build(app, documentId, sourceFile, hash,
                         interactive = true, expectedModelId = modelId,
@@ -258,7 +260,7 @@ class GeneratedStudySession {
                 ) else StudyGenerationPrompt.prepare(
                     documentName, mode,
                     excerpts.map { RagEvidence(it.text, it.page) },
-                    attached, questionCount, questionStyle, focus, customInstruction
+                    attached, questionCount, questionStyle, focus, customInstruction, quickNotes = quick
                 )
                 withContext(Dispatchers.Main) {
                     // These are exactly the passages supplied to AU, not a larger
@@ -301,7 +303,7 @@ class GeneratedStudySession {
                 if (mode == GeneratedStudyMode.NOTES) {
                     val sourceForDiagram = sequential?.text ?: prepared.evidence.joinToString("\n\n") { it.text }
                     val diagramPrompt = StudyGenerationPrompt.diagramFromSource(documentName, sourceForDiagram)
-                    val diagramFirst = if (notesFirst) "" else generateStage(diagramPrompt, "Generating diagram", 650)
+                    val diagramFirst = if (notesFirst || quick) "" else generateStage(diagramPrompt, "Generating diagram", 650)
                     if (diagramFirst.isNotBlank()) {
                         answer.append(diagramFirst)
                         withContext(Dispatchers.Main) {
@@ -309,12 +311,15 @@ class GeneratedStudySession {
                             recordStage("Diagram ready · preparing Notes")
                         }
                     }
-                    val notes = generateStage(prepared.text, "Generating study notes", 1500)
+                    val notes = if (quick) generateStage(
+                        prepared.text,
+                        "Writing quick notes from selected passages", 640
+                    ) else generateStage(prepared.text, "Generating study notes", 1500)
                     check(notes.isNotBlank()) { "AU did not produce readable study notes." }
                     if (notesFirst) answer.append(notes)
                     withContext(Dispatchers.Main) {
                         response = if (notesFirst) notes else answer.toString().trim() + "\n\n" + notes
-                        recordStage("Checking and saving Notes before Diagram")
+                        recordStage(if (quick) "Preparing a topic map" else "Checking and saving Notes before Diagram")
                     }
                     check(GeneratedStudySectionParser.parse(notes).isNotEmpty()) {
                         "AU did not produce readable study-note sections."
@@ -323,10 +328,10 @@ class GeneratedStudySession {
                         PersistentStudyNotes.save(app.filesDir, documentId, sourceHash, notes,
                             prepared.evidence.map { SourceSnippet(it.text, it.page) }, sequential?.blocks ?: 0)
                     }
-                    val diagram = if (notesFirst) generateStage(diagramPrompt, "Generating diagram", 650) else diagramFirst
+                    val diagram = if (quick) "" else if (notesFirst) generateStage(diagramPrompt, "Generating diagram", 650) else diagramFirst
                     val treeBlock = Regex("""(?s)\[TREE][^\n]*\n.*?\[/TREE]""").find(diagram)?.value
                         ?.takeIf { raw -> au.datacube.app.ui.common.AuResponseParser.parse(raw).any { it is au.datacube.app.ui.common.AuResponseBlock.Tree } }
-                    if (treeBlock == null) withContext(Dispatchers.Main) {
+                    if (treeBlock == null && !quick) withContext(Dispatchers.Main) {
                         error = "Notes are ready, but AU could not create a valid diagram. Regenerate to try again."
                         recordStage("Diagram validation needs attention")
                     }
@@ -376,7 +381,7 @@ class GeneratedStudySession {
                         response = complete.take(18_000)
                         recordStage("Ready")
                         LocalNotificationService(app).showAiReady("$documentId-${mode.name}", when (mode) {
-                            GeneratedStudyMode.NOTES -> "Smart Notes are ready"
+                            GeneratedStudyMode.NOTES -> if (quick) "Quick notes are ready" else "Smart Notes are ready"
                             GeneratedStudyMode.REVISION -> "Revision forecast is ready"
                             GeneratedStudyMode.PRACTICE -> "Practice questions are ready"
                         }, mode.destination(documentId))

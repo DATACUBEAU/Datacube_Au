@@ -566,6 +566,37 @@ internal fun AuVoiceSettings(onDismiss: () -> Unit) {
                         Text(label)
                     }
                 }
+                if (engine != "kokoro") {
+                    var selected by remember { mutableStateOf(prefs.voiceName) }
+                    val choices by produceState<List<android.speech.tts.Voice>?>(null, context) {
+                        value = try { SmoothOfflineNarration.voiceChoices(context) }
+                        catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { emptyList() }
+                    }
+                    HorizontalDivider()
+                    Text("Android voices", style = MaterialTheme.typography.titleMedium)
+                    Text(when {
+                        choices == null -> "Checking installed voices…"
+                        choices.isNullOrEmpty() -> "No voices available. Check Android text-to-speech settings."
+                        else -> "Up to five offline voices, ranked by language, quality and speed."
+                    }, style = MaterialTheme.typography.bodySmall)
+                    val voices = choices.orEmpty()
+                    val activeName = selected.takeIf { name -> voices.any { it.name == name } }
+                        ?: voices.firstOrNull()?.name
+                    voices.forEachIndexed { index, option ->
+                        val checked = activeName == option.name
+                        Row(Modifier.fillMaxWidth().selectable(selected = checked, role = Role.RadioButton,
+                            onClick = { selected = option.name; prefs.voiceName = selected }),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = checked, onClick = null, modifier = Modifier.padding(12.dp))
+                            Column(Modifier.padding(vertical = 6.dp)) {
+                                Text("${option.locale.displayName} · ${index + 1}")
+                                Text(option.name, style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
                 if (available) {
                     HorizontalDivider()
                     Text("Kokoro voice", style = MaterialTheme.typography.labelMedium)

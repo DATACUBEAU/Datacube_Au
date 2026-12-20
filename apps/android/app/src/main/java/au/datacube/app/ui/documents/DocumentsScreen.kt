@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import au.datacube.app.monetization.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
@@ -41,8 +42,11 @@ fun DocumentsScreen(
     onOpenCollection: (String) -> Unit,
     onDeleteCollection: (String) -> Unit,
     onOpenDocument: (String) -> Unit,
+    accountId: String? = null,
     onDelete: (String) -> Unit
 ) {
+    var adDismissed by remember(accountId) { mutableStateOf(false) }
+    val nativeAd = if (adDismissed) null else rememberNativeAd(NativeAdPlacement.DOCUMENT_OVERVIEW, accountId)
     var createDialog by remember { mutableStateOf(false) }
     var collectionName by remember { mutableStateOf("") }
     var creating by remember { mutableStateOf(false) }
@@ -138,6 +142,9 @@ fun DocumentsScreen(
                     Column { Text("Create Collection", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis); Text("Group related files", style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                 }
             }
+        }
+        if (nativeAd != null) item(key = NativeAdPlacement.DOCUMENT_OVERVIEW) {
+            NativeAdCard(nativeAd, onDismiss = { adDismissed = true })
         }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {

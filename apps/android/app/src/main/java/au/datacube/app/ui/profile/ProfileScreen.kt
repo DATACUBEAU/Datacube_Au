@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import au.datacube.app.monetization.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -43,6 +44,8 @@ fun ProfileScreen(
     onShowSetupGuide: () -> Unit = {},
     onOpenCommunity: () -> Unit = {}
 ) {
+    var adDismissed by remember(user?.id) { mutableStateOf(false) }
+    val nativeAd = if (adDismissed) null else rememberNativeAd(NativeAdPlacement.SETTINGS, user?.id)
     val email = user?.email ?: "—"
     val listState=rememberLazyListState()
     val tourTarget=LocalAuSpotlight.current?.activeTarget
@@ -185,6 +188,9 @@ fun ProfileScreen(
                         }
                     }
                 }
+            }
+            if (nativeAd != null) item(key = NativeAdPlacement.SETTINGS) {
+                NativeAdCard(nativeAd, onDismiss = { adDismissed = true })
             }
             item { SettingsSection("Membership") }
             item {

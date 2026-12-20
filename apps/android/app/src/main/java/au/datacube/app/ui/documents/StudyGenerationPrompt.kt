@@ -27,16 +27,19 @@ internal object StudyGenerationPrompt {
         questionCount: Int = 5,
         questionStyle: String = "Explain",
         focus: String = "All topics",
-        customInstruction: String = ""
+        customInstruction: String = "",
+        quickNotes: Boolean = false
     ): PreparedStudyPrompt {
-        val evidence = spreadAcross(passages.filter { it.text.isNotBlank() }, MAX_PASSAGES)
+        val preview = mode == GeneratedStudyMode.NOTES && quickNotes
+        val words = if (preview) "150-220" else "350-550"
+        val evidence = spreadAcross(passages.filter { it.text.isNotBlank() }, if (preview) 4 else MAX_PASSAGES)
             .map { it.copy(text = it.text.trim().take(MAX_CHARS_PER_PASSAGE)) }
         require(evidence.isNotEmpty()) { "No readable document passages are available." }
         val includeExtra = mode == GeneratedStudyMode.REVISION && !attachmentText.isNullOrBlank()
         val boundedQuestionCount = questionCount.coerceIn(1, 15)
         val instructions = when (mode) {
             GeneratedStudyMode.NOTES ->
-                "Write a concise one-page summary (about 350-550 words). Use 3-6 meaningful sections " +
+                "Write a concise one-page summary (about $words words). Use 3-6 meaningful sections " +
                     "only when the evidence supports that many distinct topics. " +
                     "Start each section with TOPIC: followed by a precise name. " +
                     "After each heading explain the concept in 1-3 clear, useful " +
