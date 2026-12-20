@@ -1,21 +1,7 @@
 name: Native Android
 
 on:
-  pull_request:
-    paths:
-      - "apps/android/**"
-      - ".github/workflows/android-native.yml"
-      - ".github/workflows/android-direct-apk.yml"
-      - "tests/mobile-auth-handoff.unit.test.ts"
-      - "public/.well-known/assetlinks.json"
-  push:
-    branches: ["**"]
-    paths:
-      - "apps/android/**"
-      - ".github/workflows/android-native.yml"
-      - ".github/workflows/android-direct-apk.yml"
-      - "tests/mobile-auth-handoff.unit.test.ts"
-      - "public/.well-known/assetlinks.json"
+  # Production signing and publication run on CircleCI main. Review builds are opt-in.
   workflow_dispatch:
     inputs:
       personal_test_signer:

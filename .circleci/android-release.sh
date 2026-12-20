@@ -43,6 +43,16 @@ for edition in website oppo; do
     test "$observed_sha256" = "$expected_sha256"
     "$sdk_tools/zipalign" -c -P 16 4 "$apk"
 
+    python3 ../../.circleci/verify_native_alignment.py "$apk" > "$report/native-elf-alignment.txt"
+    "$aapt" dump permissions "$apk" > "$report/merged-permissions.txt"
+    "$aapt" dump xmltree "$apk" AndroidManifest.xml > "$report/merged-manifest.txt"
+    if [[ "$edition" == website ]]; then
+        grep -Fq 'android.permission.REQUEST_INSTALL_PACKAGES' "$report/merged-permissions.txt"
+        grep -Fq 'au.datacube.app.updates' "$report/merged-manifest.txt"
+    elif grep -Fq 'android.permission.REQUEST_INSTALL_PACKAGES' "$report/merged-permissions.txt" || grep -Fq 'au.datacube.app.updates' "$report/merged-manifest.txt"; then
+        echo 'Store build must not contain the direct updater' >&2
+        exit 1
+    fi
     "$aapt" dump badging "$apk" > "$report/apk-badging.txt"
     grep -q "^package: name='au.datacube.app' versionCode='$version' versionName='$version_name' " "$report/apk-badging.txt"
     if grep -q '^application-debuggable' "$report/apk-badging.txt"; then
@@ -63,6 +73,8 @@ for edition in website oppo; do
     (cd "$report" && sha256sum "DataCube-AU-$edition-arm64.apk" > apk-sha256.txt)
     printf '%s\n' "$source_commit" > "$report/source-commit.txt"
 done
+
+python3 scripts/audit_android_dependencies.py "$staging/oppo/runtime-modules.txt" "$staging/website/runtime-modules.txt" | tee "$staging/dependency-audit.txt"
 
 website_apk="$staging/website/DataCube-AU-website-arm64.apk"
 oppo_apk="$staging/oppo/DataCube-AU-oppo-arm64.apk"
