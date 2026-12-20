@@ -58,7 +58,8 @@ for edition in website oppo; do
         echo "assetlinks.json does not contain the APK signing certificate" >&2
         exit 1
     fi
-    cp "app/build/$edition-review/runtime-modules.txt" "$report/runtime-modules.txt" 2>/dev/null || true
+    cp "app/build/$edition-review/runtime-modules.txt" "$report/runtime-modules.txt"
+    bash ../../.circleci/check-native-provider.sh "$edition" "$report/runtime-modules.txt"
     (cd "$report" && sha256sum "DataCube-AU-$edition-arm64.apk" > apk-sha256.txt)
     printf '%s\n' "$source_commit" > "$report/source-commit.txt"
 done

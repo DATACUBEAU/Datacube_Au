@@ -48,7 +48,24 @@ object NeuralNarration {
         "af_heart" to "Heart · US",
         "af_bella" to "Bella · US",
         "am_adam" to "Adam · US",
-        "bm_george" to "George · UK"
+        "bm_george" to "George · UK",
+        "af_nicole" to "Nicole · US",
+        "af_alloy" to "Alloy · US",
+        "af_aoede" to "Aoede · US",
+        "af_jessica" to "Jessica · US",
+        "af_kore" to "Kore · US",
+        "af_nova" to "Nova · US",
+        "af_river" to "River · US",
+        "af_sarah" to "Sarah · US",
+        "af_sky" to "Sky · US",
+        "am_echo" to "Echo · US",
+        "am_eric" to "Eric · US",
+        "am_fenrir" to "Fenrir · US",
+        "am_liam" to "Liam · US",
+        "am_michael" to "Michael · US",
+        "am_onyx" to "Onyx · US",
+        "am_puck" to "Puck · US",
+        "am_santa" to "Santa · US"
     )
 
     // GPU task construction, inference and disposal stay on the same thread.

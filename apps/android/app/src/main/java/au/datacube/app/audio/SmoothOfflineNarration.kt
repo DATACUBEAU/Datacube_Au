@@ -71,7 +71,7 @@ object SmoothOfflineNarration {
 
     internal suspend fun voiceChoices(context: Context): List<android.speech.tts.Voice> =
         withContext(Dispatchers.IO) {
-            mutex.withLock { rankedOffline(engine(context.applicationContext, null)).take(5) }
+            mutex.withLock { rankedOffline(engine(context.applicationContext, null)) }
         }
 
     /** Preconnect only, never synthesize or play unrequested speech. */

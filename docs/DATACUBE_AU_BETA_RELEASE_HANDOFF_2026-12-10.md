@@ -237,3 +237,11 @@ Verified main `168ce790a10cfee42cd32366acf1d532d48812e5`; PR #235 is open/draft 
 AdMob public demo instrumentation [attempt 3](https://github.com/DATACUBEAU/Datacube_Au/actions/runs/48131839319/attempts/3) again failed on the provider load callback with code 0 after compilation; provider contract tests passed. This does not prove commercial delivery or a rendering failure. Both production SDKs remain excluded from reviewed release APKs. Do not ship with a claim of live ads; owner must explicitly accept an ad-free launch or complete provider integration and delivery gates first. Keep the 16+ audience and conservative eligibility rules, and retain verified-only rewards.
 
 Latest published GitHub prerelease observed on 19 December: `android-test-9f1bcfe5c65e`, version `1.0.2275`, published 11 December. The review gate rejects version codes at or below 2275. Recheck the latest published version immediately before any future signing/publication. Local verification: four native ELF fixture tests passed; Bash syntax and parsed YAML branch/approval/unsigned gate assertions passed. CircleCI CLI and hosted execution are not established by these checks.
+
+## 20 December 2026 — Android integration candidate
+
+The combined review includes #237, #238, #239 and #240. Start.io lists DataCube AU for Android with a missing store URL. AdMob lists the Android app with limited serving pending store review. The approved account and active native unit alone do not establish app approval or impressions. The app identifiers are public Gradle defaults. Keep any overrides consistent with the registrations. No OPPO store submission has been authorized.
+
+CircleCI review and signing must agree on the sole native provider in each runtime inventory. The optional native membership response must be deployed with the privacy disclosure before expecting requests. No requests for unknown or non-free plans, or before affirmative adult opt-in. Verify consent, revocation, actual provider rendering on an authorized device and reporting before claiming activation. No reward integration. See ledger #164 for exact candidate checks.
+
+Quick Notes and podcast use a bounded sample. Full scans checkpoint and pause. Android and Kokoro voice choices require installed voices. Validate timing, IME and audio on hardware.

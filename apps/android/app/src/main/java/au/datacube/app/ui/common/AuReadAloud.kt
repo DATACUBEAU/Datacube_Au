@@ -578,12 +578,17 @@ internal fun AuVoiceSettings(onDismiss: () -> Unit) {
                     Text(when {
                         choices == null -> "Checking installed voices…"
                         choices.isNullOrEmpty() -> "No voices available. Check Android text-to-speech settings."
-                        else -> "Up to five offline voices, ranked by language, quality and speed."
+                        else -> "Installed offline voices, ranked by language, quality and speed."
                     }, style = MaterialTheme.typography.bodySmall)
                     val voices = choices.orEmpty()
                     val activeName = selected.takeIf { name -> voices.any { it.name == name } }
                         ?: voices.firstOrNull()?.name
+                    var expandedAndroid by remember { mutableStateOf(false) }
+                    if (voices.size > 5) TextButton(onClick = { expandedAndroid = !expandedAndroid }) {
+                        Text(if (expandedAndroid) "Show fewer voices" else "Show all ${voices.size} Android voices")
+                    }
                     voices.forEachIndexed { index, option ->
+                        if (!expandedAndroid && index >= 5 && activeName != option.name) return@forEachIndexed
                         val checked = activeName == option.name
                         Row(Modifier.fillMaxWidth().selectable(selected = checked, role = Role.RadioButton,
                             onClick = { selected = option.name; prefs.voiceName = selected }),
@@ -600,7 +605,12 @@ internal fun AuVoiceSettings(onDismiss: () -> Unit) {
                 if (available) {
                     HorizontalDivider()
                     Text("Kokoro voice", style = MaterialTheme.typography.labelMedium)
-                    NeuralNarration.presetVoices.forEach { (id, label) ->
+                    var expandedKokoro by remember { mutableStateOf(false) }
+                    TextButton(onClick = { expandedKokoro = !expandedKokoro }) {
+                        Text(if (expandedKokoro) "Show fewer voices" else "Show all ${NeuralNarration.presetVoices.size} Kokoro voices")
+                    }
+                    NeuralNarration.presetVoices.entries.forEachIndexed { index, (id, label) ->
+                        if (!expandedKokoro && index >= 5 && voice != id) return@forEachIndexed
                         Row(Modifier.fillMaxWidth().selectable(selected = voice == id, role = Role.RadioButton,
                             onClick = { voice = id; prefs.neuralVoice = id }), verticalAlignment = Alignment.CenterVertically) {
                             RadioButton(selected = voice == id, onClick = null, modifier = Modifier.padding(12.dp))

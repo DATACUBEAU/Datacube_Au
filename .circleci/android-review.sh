@@ -20,7 +20,7 @@ trap 'rm -rf -- "$output"' EXIT
 for edition in oppo website; do
     report="$output/$edition"
     mkdir -p "$report"
-    args=(-PdatacubeArm64Only=true "-PdatacubeDistribution=$edition" "-PdatacubeVersionCode=$version" "-PdatacubeVersionName=1.0.$version")
+    args=(-PnativeAdCompileCheck=true -PdatacubeArm64Only=true "-PdatacubeDistribution=$edition" "-PdatacubeVersionCode=$version" "-PdatacubeVersionName=1.0.$version")
     if [[ "$edition" == website ]]; then
         args+=(-PdatacubeUnsignedWebsiteReview=true)
     else
@@ -32,10 +32,7 @@ for edition in oppo website; do
     apk="$report/DataCube-AU-$edition-unsigned-review.apk"
     cp app/build/outputs/apk/release/app-release-unsigned.apk "$apk"
     cp "app/build/$edition-review/runtime-modules.txt" "$report/"
-    if grep -Eq '^com\.(startapp:inapp-sdk|google\.android\.gms:play-services-ads)' "$report/runtime-modules.txt"; then
-        echo "Unexpected advertising SDK in $edition release" >&2
-        exit 1
-    fi
+    bash ../../.circleci/check-native-provider.sh "$edition" "$report/runtime-modules.txt"
     "$sdk_tools/aapt" dump badging "$apk" > "$report/apk-badging.txt"
     "$sdk_tools/aapt" dump permissions "$apk" > "$report/merged-permissions.txt"
     "$sdk_tools/aapt" dump xmltree "$apk" AndroidManifest.xml > "$report/merged-manifest.txt"

@@ -113,6 +113,19 @@ export default function PolicyPage() {
           <p className="text-muted-foreground">
             Datacube AU is owned and operated by Zahed Investment Ltd.
           </p>
+          <h2 className="font-headline text-xl font-semibold">Optional Android advertising</h2>
+          <p className="text-muted-foreground">
+            Free-plan users aged 18 or older can opt in to native ads on Home, Documents and Settings.
+            The website and Uptodown edition uses Start.io. The OPPO edition uses Google AdMob.
+            You can decline and continue studying or withdraw permission under Settings.
+          </p>
+          <p className="text-muted-foreground">
+            These providers may process your IP address, device identifiers, device details and ad interactions
+            to deliver and measure ads and prevent fraud. AU does not supply your documents, messages,
+            recordings or study notes as ad targeting data. For provider controls and retention details,
+            see the <a href="https://www.start.io/policy/privacy-policy/" className="underline">Start.io privacy policy</a> and
+            the <a href="https://policies.google.com/technologies/partner-sites" className="underline">Google partner policy</a>.
+          </p>
           <h2 className="font-headline text-xl font-semibold">Data We Process</h2>
           <ul className="list-disc space-y-2 pl-6 text-muted-foreground">
             <li>Account details (for authenticated users) such as email and profile metadata.</li>
