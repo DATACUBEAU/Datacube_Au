@@ -1269,6 +1269,17 @@ fun SmartNoteWorkspace(
                 )
                 Button(
                     onClick = {
+                        conceptTree = false
+                        session.generate(context, documentId, documentName, textPreview.orEmpty(),
+                            GeneratedStudyMode.NOTES, customInstruction = customInstruction.trim(), quickNotes = true)
+                    },
+                    enabled = ready && !session.working && !session.restoring,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)
+                ) { Text("Quick notes") }
+                Text("One pass over selected passages. This preview leaves saved notes unchanged.",
+                    style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(
+                    onClick = {
                         when (preferredOrder) {
                             "notes" -> startNotesGeneration(true)
                             "diagram" -> startNotesGeneration(false)
@@ -1280,8 +1291,10 @@ fun SmartNoteWorkspace(
                 ) {
                     Icon(Icons.Outlined.Notes, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text(if (session.response.isBlank()) "Generate Notes and Diagram" else "Regenerate Notes and Diagram")
+                    Text("Full notes and diagram")
                 }
+                Text("Reads every batch in sequence and saves progress. Large books can take a long time.",
+                    style = MaterialTheme.typography.bodySmall)
                 if (preferredOrder != null && !session.working) {
                     TextButton(onClick = { dontAskAgain = preferredOrder != null; showOrderDialog = true }) {
                         Text("Change generation order")

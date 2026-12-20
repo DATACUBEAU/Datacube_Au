@@ -61,6 +61,19 @@ object SmoothOfflineNarration {
         withContext(NonCancellable + Dispatchers.IO) { old?.shutdown() }
     }
 
+    private fun rankedOffline(tts: TextToSpeech) = tts.voices.orEmpty()
+        .filter { !it.isNetworkConnectionRequired &&
+            TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty() }
+        .distinctBy { it.name }
+        .sortedWith(compareByDescending<android.speech.tts.Voice> {
+            it.locale.language == Locale.getDefault().language
+        }.thenByDescending { it.quality }.thenBy { it.latency }.thenBy { it.name })
+
+    internal suspend fun voiceChoices(context: Context): List<android.speech.tts.Voice> =
+        withContext(Dispatchers.IO) {
+            mutex.withLock { rankedOffline(engine(context.applicationContext, null)).take(5) }
+        }
+
     /** Preconnect only, never synthesize or play unrequested speech. */
     suspend fun warm(context: Context) = mutex.withLock {
         try { engine(context, null); Unit }
@@ -107,11 +120,7 @@ object SmoothOfflineNarration {
         var failed = false
         var renderedBytes = 0L
         try {
-            val offline = tts.voices.orEmpty()
-                .filter { !it.isNetworkConnectionRequired }
-                .sortedWith(compareByDescending<android.speech.tts.Voice> {
-                    it.locale.language == Locale.getDefault().language
-                }.thenByDescending { it.quality }.thenBy { it.latency }.thenBy { it.name })
+            val offline = rankedOffline(tts)
             require(offline.isNotEmpty()) { "No offline voice is installed. Add one in Android Text-to-speech settings." }
             val preference = OfflineNarrationPreferences(app)
             val voice = offline.firstOrNull { it.name == preference.voiceName } ?: offline.first()
