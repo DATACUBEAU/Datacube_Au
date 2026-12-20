@@ -549,12 +549,16 @@ internal fun AuReadAloudBar(speech: AuReadAloudState) {
 internal fun AuVoiceSettings(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember(context) { OfflineNarrationPreferences(context) }
+    val sample = rememberAuReadAloud("settings-voice-sample")
+    DisposableEffect(sample) { onDispose { sample.stop() } }
     var engine by remember { mutableStateOf(prefs.readAloudEngine) }
     var voice by remember { mutableStateOf(prefs.neuralVoice) }
     val available = remember(context) { NeuralNarration.installed(context) }
     DataCubeDialog(onDismissRequest = onDismiss, title = { Text("Voice", style = MaterialTheme.typography.titleLarge) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                sample.notice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                sample.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 Text("Default read-aloud voice", style = MaterialTheme.typography.labelMedium)
                 listOf("android" to "Android · quick offline voice",
                     "kokoro" to "Kokoro · local AI voice", "ask" to "Both · ask each time").forEach { (id, label) ->
@@ -594,10 +598,14 @@ internal fun AuVoiceSettings(onDismiss: () -> Unit) {
                             onClick = { selected = option.name; prefs.voiceName = selected }),
                             verticalAlignment = Alignment.CenterVertically) {
                             RadioButton(selected = checked, onClick = null, modifier = Modifier.padding(12.dp))
-                            Column(Modifier.padding(vertical = 6.dp)) {
+                            Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
                                 Text("${option.locale.displayName} · ${index + 1}")
                                 Text(option.name, style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            VoiceSample(sample, index, option.name, false) {
+                                selected = option.name
+                                prefs.voiceName = selected
                             }
                         }
                     }
@@ -614,10 +622,31 @@ internal fun AuVoiceSettings(onDismiss: () -> Unit) {
                         Row(Modifier.fillMaxWidth().selectable(selected = voice == id, role = Role.RadioButton,
                             onClick = { voice = id; prefs.neuralVoice = id }), verticalAlignment = Alignment.CenterVertically) {
                             RadioButton(selected = voice == id, onClick = null, modifier = Modifier.padding(12.dp))
-                            Text(label)
+                            Text(label, Modifier.weight(1f))
+                            VoiceSample(sample, -index - 1, label, true) {
+                                voice = id
+                                prefs.neuralVoice = id
+                            }
                         }
                     }
                 } else Text("Download Kokoro in Models to unlock natural local voices.", style = MaterialTheme.typography.bodySmall)
             }
         }, confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } })
+}
+
+@Composable
+private fun VoiceSample(sample: AuReadAloudState, index: Int, name: String, neural: Boolean, select: () -> Unit) {
+    val request = rememberForegroundAudioRequest(sample, index, name)
+    val active = sample.active == index && (sample.playing || sample.preparing || sample.streaming)
+    IconButton(onClick = {
+        if (active) sample.stop() else request {
+            sample.stop()
+            select()
+            val line = "What makes a good question? Sometimes it changes how we see the world."
+            if (neural) sample.playKokoro(index, line) else sample.playAndroid(index, line)
+        }
+    }) {
+        Icon(if (active) Icons.Outlined.Stop else Icons.Outlined.VolumeUp,
+            if (active) "Stop sample" else "Select and hear $name")
+    }
 }

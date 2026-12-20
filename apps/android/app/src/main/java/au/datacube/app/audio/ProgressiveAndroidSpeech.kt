@@ -144,6 +144,8 @@ internal object ProgressiveAndroidSpeech {
                             completed.await()
                             position = end
                             onProgress(position,total)
+                            if (turns.getOrNull(part.speaker)?.text?.endsWith("?") == true &&
+                                part.speaker < turns.lastIndex) delay(700)
                         }
                     } finally { withContext(NonCancellable + Dispatchers.IO) { player.release() } }
                 }

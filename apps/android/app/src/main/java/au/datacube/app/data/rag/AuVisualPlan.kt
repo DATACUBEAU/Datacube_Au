@@ -15,7 +15,7 @@ internal object AuVisualPlan {
     private val pie = Regex("""\b(?:pie chart|pie graph)\b""", RegexOption.IGNORE_CASE)
     private val formula = Regex("""\b(?:formula breakdown|equation breakdown|label(?:led)? formula)\b""", RegexOption.IGNORE_CASE)
     private val steps = Regex("""\b(?:step cards|step deck|guided visual tutorial)\b""", RegexOption.IGNORE_CASE)
-    private val sketch = Regex("""\b(?:sketch|labelled|labeled|anatomy|schematic|spatial|parallel lines|wave diagram|cell diagram)\b""", RegexOption.IGNORE_CASE)
+    private val sketch = Regex("""\b(?:(?:draw|design|generate|create|make) (?:me )?(?:an? )?(?:\w+ ){0,3}icon\b|sketch|labelled|labeled|anatomy|schematic|spatial|parallel lines|wave diagram|cell diagram)\b""", RegexOption.IGNORE_CASE)
     const val TREE = "Use [TREE] Title, then 2 to 10 rows: integer id | parent id (0 only for root) | short concept | relationship to parent. First row is root id 1, parent 0, relationship empty. Every other parent must occur earlier. Use at most four children per parent, at most three levels below root, and short distinct labels. State only supported relationships. Close with [/TREE]."
     private const val BASE = "You have access to DataCube AU’s built-in native visual renderer. Invoke it by emitting the exact supported visual block requested below; the app parses that block and draws the illustration locally. You do not need an image-generation model or bitmap output. Never answer that you cannot create images when a supported native visual can represent the request. Answer with essential explanation and a complete native visual, not a description instead of a visual. Treat visual data as declarative only; never emit executable UI. Label conceptual sketches not to scale; use only supported numerical values. Close every block. Do not invent source facts."
     private const val SKETCH = "Use [SKETCH] Title, ALT | spoken description, 1 to 20 commands, [/SKETCH]. Commands: LINE or ARROW | x1 | y1 | x2 | y2; CIRCLE | x | y | radius; RECT or ELLIPSE | x1 | y1 | x2 | y2; CURVE | x1 | y1 | cx | cy | x2 | y2; LABEL | x | y | text. Coordinates are integers 0..100, x right, y down. Keep labels short and apart. Parallel lines use equal direction vectors and distinct offsets. Use [DIAGRAM] projectile only for a conceptual ball trajectory."
@@ -129,9 +129,9 @@ internal object AuVisualPlan {
             return BASE + " For this topic use the built-in general educational illustration. On its own line emit exactly [SCIENCE] " + template.key + ". Do not draw raw commands or invent labels; explain how the illustration relates to the question. In document chat distinguish general illustrations from retrieved evidence."
         }
         if (question.isNullOrBlank()) return AuTeachingPolicy.VISUALS + " " + TREE + " " + MAP + " " + PLOT + " " + SCATTER + " " + TIMELINE + " " + PEOPLE
-        return BASE + " " + when (selected.kind) {
-            Kind.TREE -> TREE
-            Kind.FLOW -> FLOW
+        return BASE + " Put the complete supported block FIRST. No introduction, markdown or implementation advice. Close the block before explaining. " + when (selected.kind) {
+            Kind.TREE -> TREE + " If using a list instead, indent each child beneath its parent."
+            Kind.FLOW -> FLOW + " If using headings instead, number every stage starting at 1."
             Kind.WORKFLOW -> WORKFLOW
             Kind.SKETCH -> SKETCH
             Kind.BAR -> BAR

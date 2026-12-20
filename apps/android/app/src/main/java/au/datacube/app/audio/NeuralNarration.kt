@@ -117,12 +117,13 @@ object NeuralNarration {
         takeSeekMs: () -> Long? = { null }
     ) {
         require(turns.size in 1..PodcastDialogue.MAX_TURNS) { "Prepare a valid discussion first." }
+        val narrator = OfflineNarrationPreferences(context).neuralVoice
         val parts = turns.flatMapIndexed { index, turn ->
             val planned = NeuralTextSegmenter.plan(turn.text, maxChunk = 600, maxText = 2000)
             planned.mapIndexed { partIndex, segment ->
-                SpeechPart(segment.text, PodcastDialogue.voiceFor(turn.speaker), index,
+                SpeechPart(segment.text, narrator, index,
                     if (partIndex == planned.lastIndex && index < turns.lastIndex)
-                        maxOf(350, segment.pauseAfterMs) else segment.pauseAfterMs)
+                        maxOf(if (turn.text.endsWith("?")) 850 else 350, segment.pauseAfterMs) else segment.pauseAfterMs)
             }
         }
         renderAndPlay(context, parts, speed, onSpeaker, onStage,

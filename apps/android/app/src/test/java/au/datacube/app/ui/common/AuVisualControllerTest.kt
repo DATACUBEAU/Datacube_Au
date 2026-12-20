@@ -7,6 +7,22 @@ import au.datacube.app.data.rag.RagTurn
 import org.junit.Test
 
 class AuVisualControllerTest {
+    @Test fun indentedTreePreservesParentage() {
+        val raw = "- Matter\n  - Pure substances\n    - Elements\n    - Compounds\n  - Mixtures"
+        val response = AuVisualController.complete("@call:tree Classify matter", raw).answer
+        assertTrue(response.contains("4 | 3 | Elements"))
+        assertTrue(response.contains("6 | 2 | Mixtures"))
+    }
+
+    @Test fun outlineWithParagraphsBecomesANativeVisual() {
+        val raw = "**1. Registration**\nEnter details.\n\n**2. Login**\nSign in.\n**3. Course Selection**\nChoose.\n**4. Examination Completion**\nSubmit."
+        val answer = AuVisualController.complete("@call:flow Show student registration", raw).answer
+        assertTrue(AuResponseParser.parse(answer).first() is AuResponseBlock.Flow)
+        assertTrue(answer.endsWith(raw))
+        val topics = AuVisualController.complete("@call:tree Classify matter", "**Pure substances**\nExample.\n**Mixtures**\nExample.")
+        assertTrue(AuResponseParser.parse(topics.answer).first() is AuResponseBlock.Tree)
+    }
+
     @Test fun pieNeedsRealValuesAndAcceptsThemOnTheNextTurn() {
         val request = requireNotNull(AuChatVisuals.direct("@call:pie", RagTurn("Poster", "Starts at 7 PM")))
         assertTrue(request.contains("whole"))

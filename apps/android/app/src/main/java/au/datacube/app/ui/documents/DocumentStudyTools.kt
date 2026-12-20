@@ -210,12 +210,7 @@ private fun ToolPage(title: String, subtitle: String, content: @Composable Colum
 
 @Composable
 private fun ToolCard(content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), tonalElevation = 1.dp
-    ) {
-        Column(Modifier.padding(16.dp), content = content)
-    }
+    Column(Modifier.fillMaxWidth(), content = content)
 }
 
 @Composable
@@ -661,7 +656,7 @@ fun DocumentChatWorkspace(
                                     var usedSemantic = false
                                     if (plan.overview) {
                                         val source = ExtractedTextStore.fileFor(context.filesDir, documentId)
-                                        val fullDigest = if (plan.fullDocumentContext) {
+                                        val fullDigest = if (plan.fullDocumentContext && au.datacube.app.data.rag.AuVisualProtocol.selectedCall(cleanPrompt) == null) {
                                             session.searchingStage = "Preparing a full-document summary"
                                             val hash = PersistentStudyNotes.sourceHash(context.filesDir, documentId)
                                                 ?: throw IllegalStateException("This document is too large or not fully extracted for a complete summary. Finish document processing or use a smaller file.")
@@ -870,7 +865,9 @@ fun DocumentChatWorkspace(
                                                 au.datacube.app.ui.common.AuVisualController.complete(followUp.query, reviewed)
                                             }
                                             visual.event?.let { events += it }
-                                            val completed = visual.answer
+                                            val completed = if (plan.overview && au.datacube.app.data.rag.AuVisualProtocol.selectedCall(cleanPrompt) != null)
+                                                visual.answer + "\n\nBased on selected document passages."
+                                            else visual.answer
                                             if (completed.startsWith("I could not verify that in the available document passages", ignoreCase = true)) {
                                                 events += "Available evidence did not establish the answer"
                                             } else events += "AU generated an answer using the selected evidence"
@@ -934,7 +931,7 @@ fun DocumentChatWorkspace(
             text = { Text(semanticFailure.outputData.getString(au.datacube.app.data.rag.SemanticIndexWorker.KEY_ERROR)
                 ?: "Embedding generation failed. Keyword search remains available.") },
             confirmButton = { TextButton(onClick = { searchDetails = false }) { Text("Done") } })
-        ConversationWindow.warning(userTurns)?.let { warning ->
+        ConversationWindow.warning(userTurns)?.takeIf { userTurns >= ConversationWindow.MAX_USER_TURNS }?.let { warning ->
             Text(
                 warning,
                 Modifier.padding(horizontal = 16.dp, vertical = 5.dp),
@@ -1085,9 +1082,7 @@ fun DocumentChatWorkspace(
             }
         }
 
-        if (session.searching && !messages.any { it.generating }) {
-            AuWorkingStatus(stage = session.searchingStage, startedAt = session.requestStartedAt, steps = session.activitySteps.toList())
-        }
+
         if (preparingAttachment) Text("Preparing attachment…", Modifier.padding(horizontal = 16.dp))
         attachmentError?.let { Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error) }
         AuComposer(
@@ -1618,6 +1613,7 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ChoiceDropdown(value: String, options: List<String>, onSelect: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
@@ -1626,8 +1622,26 @@ private fun ChoiceDropdown(value: String, options: List<String>, onSelect: (Stri
             Text(value, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface)
             Icon(Icons.Outlined.ArrowDropDown, contentDescription = "Choose $value")
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            options.forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { onSelect(option); expanded = false }) }
+        if (expanded) {
+            ModalBottomSheet(onDismissRequest = { expanded = false },
+                containerColor = androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.primaryContainer, .48f),
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 440.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
+                    items(options) { option ->
+                        TextButton(onClick = { expanded = false; onSelect(option) },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.textButtonColors(containerColor =
+                                if (option == value) MaterialTheme.colorScheme.primaryContainer
+                                else androidx.compose.ui.graphics.Color.Transparent)) {
+                            Text(option, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface)
+                            if (option == value) Text("✓")
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -1636,7 +1650,7 @@ private fun ChoiceDropdown(value: String, options: List<String>, onSelect: (Stri
 fun PodcastWorkspace(documentId: String, documentName: String, textPreview: String?, previewLoading: Boolean) {
     val context = LocalContext.current
     val playbackSpeed = remember(context) { OfflineNarrationPreferences(context).speed }
-    ToolPage("Podcast", "Review $documentName through a guided conversation.") {
+    ToolPage("Podcast", "A narrated story from $documentName") {
         if (textPreview.isNullOrBlank()) SourceUnavailableCard(previewLoading, null)
         else PodcastConversationPanel(documentId, documentName, textPreview, playbackSpeed)
     }

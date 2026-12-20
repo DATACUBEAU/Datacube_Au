@@ -142,7 +142,9 @@ internal fun AuResponseFeedback(account: String?, scope: String, index: Int, cre
                         tint=if (rating==1) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            DropdownMenu(expanded=reasonMenu && rating!=0,onDismissRequest={reasonMenu=false}) {
+            DropdownMenu(expanded=reasonMenu && rating!=0,onDismissRequest={reasonMenu=false},
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
+                containerColor = androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.primaryContainer, .48f)) {
                 Text("Optional reason",Modifier.padding(12.dp),style=MaterialTheme.typography.labelSmall)
                 val reasons = if (rating==5) listOf("clear","helpful","accurate") else listOf("incorrect","irrelevant","unclear","incomplete")
                 reasons.forEach { reason -> DropdownMenuItem(text={Text(reason.replaceFirstChar { it.uppercase() })},

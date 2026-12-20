@@ -11,7 +11,7 @@ data class PodcastTurn(val speaker: PodcastSpeaker, val text: String)
 object PodcastDialogue {
     const val MAX_TURNS = 14
     private val linePattern = Regex(
-        """^\s*(?:[*_-]+\s*)?(HOST|GUIDE|EXPERT|GUEST|SPEAKER\s*[12])\s*:\s*(.+)$""",
+        """^\s*(?:[*_-]+\s*)?(QUESTION|ANSWER|HOST|GUIDE|EXPERT|GUEST|SPEAKER\s*[12])\s*:\s*(.+)$""",
         RegexOption.IGNORE_CASE
     )
 
@@ -22,7 +22,7 @@ object PodcastDialogue {
             val match = linePattern.find(clean)
             if (match != null) {
                 val role = match.groupValues[1].uppercase().replace(Regex("""\s+"""), "")
-                val speaker = if (role == "HOST" || role == "SPEAKER1") {
+                val speaker = if (role == "QUESTION" || role == "HOST" || role == "SPEAKER1") {
                     PodcastSpeaker.HOST
                 } else PodcastSpeaker.GUIDE
                 val text = sanitize(match.groupValues[2])
@@ -42,7 +42,7 @@ object PodcastDialogue {
         val useful = result.dropWhile { it.speaker != PodcastSpeaker.HOST }
             .dropLastWhile { it.speaker != PodcastSpeaker.GUIDE }
         require(isValid(useful)) {
-            "AU did not produce a clear two-speaker discussion. Try generating again."
+            "AU did not produce a clear narrated story. Try generating again."
         }
         return useful
     }

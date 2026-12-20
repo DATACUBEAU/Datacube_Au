@@ -192,7 +192,7 @@ fun AuComposer(
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
                         if (value.isEmpty()) {
                             Text(
-                                placeholder,
+                                if (onStop != null) "AU is thinking…" else placeholder,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodyLarge
                             )
@@ -339,7 +339,7 @@ private fun visualIcon(key: String) = when (key) {
     "timeline" -> Icons.Outlined.Timeline
     "people" -> Icons.Outlined.Groups
     "motion" -> Icons.Outlined.PlayCircle
-    else -> Icons.Outlined.AutoAwesome
+    else -> Icons.Outlined.Tune
 }
 
 private val partialCall = Regex("""(?<!\S)@[a-zA-Z:]*$""")

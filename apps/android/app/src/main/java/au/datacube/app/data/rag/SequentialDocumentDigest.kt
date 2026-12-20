@@ -63,6 +63,15 @@ internal object SequentialDocumentDigest {
         return String(buffer, 0, cut)
     }
 
+    // Keep durable offsets in characters. Split only the inference input, including
+    // reductions of multiple saved summaries. Leave room for instructions and output.
+    internal fun splitInput(input: String): Pair<String, String> {
+        val mid = input.length / 2
+        var cut = (mid downTo maxOf(1, mid * 3 / 4)).firstOrNull { input[it - 1].isWhitespace() } ?: mid
+        if (input[cut - 1].isHighSurrogate()) cut--
+        return input.take(cut) to input.drop(cut)
+    }
+
     private fun skipExactly(reader: BufferedReader, chars: Long) {
         var remaining = chars
         while (remaining > 0) {
@@ -106,7 +115,7 @@ internal object SequentialDocumentDigest {
                 check(ActiveLocalChatModel(context).selected() == model) { "The selected AU model changed. Restart study preparation." }
             }
 
-            suspend fun summarize(input: String, merge: Boolean): String {
+            suspend fun generateDigest(input: String, merge: Boolean): String {
                 currentCoroutineContext().ensureActive()
                 unchanged()
                 val answer = StringBuilder()
@@ -123,6 +132,33 @@ internal object SequentialDocumentDigest {
                     "The local model could not produce a bounded study digest. Retry to resume from the saved section."
                 }
                 return text
+            }
+
+            suspend fun summarize(input: String, merge: Boolean, depth: Int = 0): String {
+                unchanged()
+                if (input.isBlank()) return ""
+                val estimate = AuContextBudget.estimate(input)
+                if (estimate <= 2550 && input.length <= 7600) {
+                    try {
+                        return generateDigest(input, merge)
+                    } catch (e: Exception) {
+                        currentCoroutineContext().ensureActive()
+                        if (e is kotlinx.coroutines.CancellationException || input.length < 256 ||
+                            generateSequence<Throwable>(e) { it.cause }.take(6).none {
+                                it.message.orEmpty().contains("input token ids are too long", ignoreCase = true)
+                            }) throw e
+                    }
+                }
+                check(depth < 8) { "This section is too dense. Saved sections are still available." }
+                val (left, right) = splitInput(input)
+                val a = summarize(left, merge, depth + 1)
+                val b = summarize(right, merge, depth + 1)
+                val joined = listOf(a, b).filter { it.isNotBlank() }.joinToString("\n\n")
+                if (joined.length <= MAX_DIGEST_CHARS) return joined
+                check(joined.length < input.length || AuContextBudget.estimate(joined) < estimate) {
+                    "AU could not shorten this section. Earlier progress is saved."
+                }
+                return summarize(joined, true, depth + 1)
             }
 
             suspend fun combine(parts: List<Part>): Part {

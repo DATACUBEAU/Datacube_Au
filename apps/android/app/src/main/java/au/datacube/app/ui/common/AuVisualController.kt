@@ -40,7 +40,7 @@ internal object AuVisualController {
         val warning = "An incomplete visual could not be rendered. Regenerate to try again."
         if (!answer.endsWith(warning)) return answer
         val prose = answer.removeSuffix(warning).trim()
-        val tag = Regex("""(?im)^\s*\[(MAP|TREE|SKETCH|WORKFLOW|FORMULA|TIMELINE|PEOPLE)]""")
+        val tag = Regex("""(?im)^\s*\[(FLOW|MAP|TREE|SKETCH|WORKFLOW|FORMULA|TIMELINE|PEOPLE)]""")
             .findAll(ModelOutputCleaner.visible(raw, sourceCount)).lastOrNull()?.groupValues?.get(1)?.uppercase()
         if (tag != null) {
             val candidate = runCatching {
@@ -53,6 +53,32 @@ internal object AuVisualController {
         return prose.ifBlank { "The diagram was cut off. Which part should I focus on?" }
     }
 
+    // Preserve parentage from indented lists. Never infer a hierarchy from prose order.
+    private fun outlineTree(answer: String): String? {
+        val bullet = Regex("""^([ \t]*)(?:[-*•]|\d+[.)])\s+(.+)$""")
+        val stack = mutableListOf<Pair<Int, Int>>()
+        val rows = mutableListOf("1 | 0 | Overview |")
+        var nested = false
+        for (line in answer.lines()) {
+            val match = bullet.matchEntire(line)
+            if (match == null) {
+                if (rows.size > 1 && line.isNotBlank() && !line.startsWith(" ")) return null
+                continue
+            }
+            val depth = match.groupValues[1].replace("\t", "    ").length
+            val label = match.groupValues[2].substringBefore("**:").substringBefore(": ")
+                .trim('*', ' ', ':')
+            if (label.length !in 2..60 || label.any { it in "[]<>|*" } || rows.size >= 10) return null
+            while (stack.isNotEmpty() && stack.last().first >= depth) stack.removeAt(stack.lastIndex)
+            val parent = stack.lastOrNull()?.second ?: 1
+            if (parent != 1) nested = true
+            val id = rows.size + 1
+            rows += "$id | $parent | $label | Topic"
+            stack.add(depth to id)
+        }
+        return if (nested) "[TREE] Topics\n" + rows.joinToString("\n") + "\n[/TREE]" else null
+    }
+
     private val numbered = Regex("""^\s*(\d{1,2})[.)]\s+(.+)$""")
     private val refusal = Regex("""\b(?:not enough (?:information|data|evidence)|insufficient (?:information|data|evidence)|could not verify|cannot verify|cannot (?:create|provide)|unable to)\b""", RegexOption.IGNORE_CASE)
     fun complete(question: String, answer: String): Result {
@@ -60,6 +86,40 @@ internal object AuVisualController {
         val selection = AuVisualPlan.select(question)
         if (AuResponseParser.parse(answer).any { matches(it, selection) })
             return Result(answer, "Validated native visual")
+        val tree = selection.kind == AuVisualPlan.Kind.TREE
+        if ((tree || selection.kind == AuVisualPlan.Kind.FLOW || selection.kind == AuVisualPlan.Kind.WORKFLOW) &&
+            selection.template == null && selection.simulation == null &&
+            !answer.contains("\u0060\u0060\u0060") && !refusal.containsMatchIn(answer)) {
+            if (tree) outlineTree(answer)?.let { payload ->
+                if (payload.length + answer.length + 2 <= 12000 && validates(selection, payload))
+                    return Result(payload + "\n\n" + answer, "Rendered the supplied outline")
+            }
+            val headings = answer.lines().mapNotNull { line ->
+                val clean = line.trim().trimStart('#').trim().removePrefix("- ").removePrefix("**")
+                    .substringBefore("**:").substringBefore(":**")
+                val match = numbered.matchEntire(clean)
+                if (match == null && !(tree && (line.contains("**") || line.startsWith("#"))))
+                    return@mapNotNull null
+                val label = (match?.groupValues?.get(2) ?: clean).trim('*', ' ', ':')
+                if (label.length !in 2..48 || label.any { it in "*|[]<>" }) return@mapNotNull null
+                match?.groupValues?.get(1)?.toInt() to label
+            }
+            val rows = headings.filter { it.first != null }.ifEmpty { headings }
+            if (rows.size in 2..(if (tree) 4 else 6) && rows.distinctBy { it.second }.size == rows.size &&
+                rows.indices.all { rows[it].first == it + 1 || (tree && rows[it].first == null) }) {
+                val tag = selection.kind.name
+                val payload = buildString {
+                    appendLine("[$tag] " + if (tree) "Topics" else "Process")
+                    if (tree) appendLine("1 | 0 | Overview |")
+                    rows.forEachIndexed { i, row ->
+                        appendLine(if (tree) (i + 2).toString() + " | 1 | " + row.second + " | Topic" else row.second)
+                    }
+                    append("[/$tag]")
+                }
+                if (payload.length + answer.length + 2 <= 12000 && validates(selection, payload))
+                    return Result(payload + "\n\n" + answer, "Rendered from answer headings")
+            }
+        }
         // Only an explicitly requested flow can be recovered from a single
         // contiguous ordered list. Retain its exact labels and citation numbers.
         if (selection.kind == AuVisualPlan.Kind.FLOW && selection.template == null &&

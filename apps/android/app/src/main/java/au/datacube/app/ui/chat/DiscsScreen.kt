@@ -692,10 +692,8 @@ fun DiscsScreen(
         }
 
 
-        if (session.searching && !turns.any { it.generating }) {
-            AuWorkingStatus(stage = session.searchingStage, startedAt = session.requestStartedAt, steps = session.activitySteps.toList())
-        }
-        ConversationWindow.warning(userTurns)?.let {
+
+        ConversationWindow.warning(userTurns)?.takeIf { userTurns >= ConversationWindow.MAX_USER_TURNS }?.let {
             Text(it, Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.labelSmall)

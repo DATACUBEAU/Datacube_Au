@@ -5,6 +5,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SequentialDocumentDigestTest {
+    @Test fun denseBatchSplitKeepsBothHalves() {
+        val input = "a".repeat(4500) + "😀" + "b".repeat(4500)
+        val (a, b) = SequentialDocumentDigest.splitInput(input)
+        assertEquals(input, a + b)
+        assertTrue(!a.last().isHighSurrogate() && !b.first().isLowSurrogate())
+    }
+
     @Test fun everyCharacterSurvivesBoundedSequentialReading() {
         val input = (1..9000).joinToString("\n") { "Section $it: key facts and a relationship." }
         val chunks = input.reader().buffered().use { reader ->

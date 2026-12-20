@@ -275,7 +275,9 @@ fun HomeScreen(
                         )
                         Icon(Icons.Outlined.ArrowDropDown, "Choose document")
                     }
-                    DropdownMenu(expanded = documentMenuExpanded, onDismissRequest = { documentMenuExpanded = false }) {
+                    DropdownMenu(expanded = documentMenuExpanded, onDismissRequest = { documentMenuExpanded = false },
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
+                        containerColor = androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.primaryContainer, .48f)) {
                         recentDocuments.forEach { entry ->
                             DropdownMenuItem(
                                 text = { Text(entry.document.name, maxLines = 1) },

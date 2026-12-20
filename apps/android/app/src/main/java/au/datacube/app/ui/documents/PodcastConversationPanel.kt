@@ -33,7 +33,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Two-speaker Audio Overview. Script generation belongs to the document,
+ * Single-narrator audio overview. Script generation belongs to the document,
  * not the composable screen; it can complete after navigating away.
  */
 @Composable
@@ -61,31 +61,8 @@ fun PodcastConversationPanel(
         session.play(context, smoothVoice, playbackSpeed)
     }
 
-    Surface(
-        shape = RoundedCornerShape(26.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        tonalElevation = 3.dp
-    ) {
-        Column(Modifier.fillMaxWidth().padding(18.dp),
+        Column(Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Podcasts, contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(30.dp))
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("AU Podcast",
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        style = MaterialTheme.typography.titleLarge)
-                    Text("Listen and learn offline",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall)
-                }
-            }
-            Text(documentName, style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
             Row(
                 horizontalArrangement = Arrangement.spacedBy(9.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -106,29 +83,7 @@ fun PodcastConversationPanel(
                 )
             }
             if (turns.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Surface(color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = RoundedCornerShape(50.dp)) {
-                        Text("HOST", modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                    }
-                    Text("asks and explores", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Surface(color = MaterialTheme.colorScheme.secondaryContainer,
-                        shape = RoundedCornerShape(50.dp)) {
-                        Text("GUIDE", modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                    }
-                }
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Outlined.Headphones, null, tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(28.dp))
@@ -144,18 +99,6 @@ fun PodcastConversationPanel(
                         }
                         AuSpeechWaveform(session.waveform, session.positionMs, session.durationMs,
                             enabled = listening && session.durationMs > 0L, onSeek = session::seek)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Text(formatPodcastTime(session.positionMs), style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(formatPodcastTime(session.durationMs), style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        LinearProgressIndicator(
-                            progress = { if (session.durationMs <= 0L) 0f else
-                                (session.positionMs.toFloat() / session.durationMs.toFloat()).coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth()
-                        )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically) {
                             IconButton(enabled = listening && session.durationMs > 0,
@@ -182,10 +125,6 @@ fun PodcastConversationPanel(
                                 Icon(Icons.Outlined.Forward, "Forward 15 seconds")
                             }
                         }
-                        if (listening && activeSpeakerIndex >= 0) {
-                            Text(if (turns.getOrNull(activeSpeakerIndex)?.speaker == PodcastSpeaker.HOST) "Host speaking" else "Guide speaking",
-                                color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
-                        }
                         session.voiceNotice?.let {
                             Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                         }
@@ -193,7 +132,6 @@ fun PodcastConversationPanel(
                             Text("Neural voice can be slower on some phones. AU falls back to Android if audio stalls.",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                }
             }
             if (listening && activeSpeakerIndex < 0) {
                 au.datacube.app.ui.common.AuElapsedFeedback(playbackStage)
@@ -210,7 +148,7 @@ fun PodcastConversationPanel(
                 TextButton(onClick = session::stop) { Text("Stop") }
             } else if (turns.isEmpty()) {
                 Text(
-                    "A short conversation based on selected passages from your document. Choose a voice and listen offline.",
+                    "A narrated story based on selected passages from your document. Choose a voice and listen offline.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -230,7 +168,7 @@ fun PodcastConversationPanel(
                     Text("Create podcast")
                 }
                 if (!modelReady) {
-                    Text("Choose and install a chat model in Models to write the conversation.",
+                    Text("Choose and install a chat model in Models to write the story.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall)
                 }
@@ -280,27 +218,9 @@ fun PodcastConversationPanel(
                         verticalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
                         turns.forEachIndexed { index, turn ->
-                            Surface(
-                                color = if (index == activeSpeakerIndex && listening)
-                                    MaterialTheme.colorScheme.primaryContainer
-                                else MaterialTheme.colorScheme.surfaceVariant,
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(Modifier.padding(13.dp),
-                                    verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    Text(
-                                        if (turn.speaker == PodcastSpeaker.HOST) "Host"
-                                        else "Guide",
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.Bold,
-                                        style = MaterialTheme.typography.labelMedium
-                                    )
                                     Text(turn.text,
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        color = if (listening && index == activeSpeakerIndex) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                         style = MaterialTheme.typography.bodyMedium)
-                                }
-                            }
                         }
                     }
                 }
@@ -317,12 +237,4 @@ fun PodcastConversationPanel(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.labelSmall)
         }
-    }
-}
-
-
-
-private fun formatPodcastTime(milliseconds: Long): String {
-    val totalSeconds = (milliseconds.coerceAtLeast(0L) / 1000L)
-    return "%d:%02d".format(totalSeconds / 60L, totalSeconds % 60L)
 }
