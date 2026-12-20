@@ -210,7 +210,7 @@ fun PodcastConversationPanel(
                 TextButton(onClick = session::stop) { Text("Stop") }
             } else if (turns.isEmpty()) {
                 Text(
-                    "A curious host asks questions about your document, and a guide explains the answers. Choose a voice and listen offline.",
+                    "A short conversation based on selected passages from your document. Choose a voice and listen offline.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium
                 )
