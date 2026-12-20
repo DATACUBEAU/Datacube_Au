@@ -41,7 +41,7 @@ val supabaseUrl = configuredValue("SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL") ?:
 val supabaseAnonKey = configuredValue("SUPABASE_ANON_KEY", "NEXT_PUBLIC_SUPABASE_ANON_KEY") ?: ""
 val authWebsiteUrl = configuredValue("AUTH_WEBSITE_URL") ?: "https://datacube.fabianodev.xyz"
 // Select at build time, never infer the ad provider from installer metadata.
-// Unconfigured builds are ad-free. The channel alone does not enable an SDK.
+// Registered identifiers are public. CI may override them per channel.
 val distributionChannel = providers.gradleProperty("datacubeDistribution").orNull ?: "development"
 val providerContractTests = providers.gradleProperty("datacubeProviderContracts").orNull == "true"
 val unsignedWebsiteReview = providers.gradleProperty("datacubeUnsignedWebsiteReview").orNull == "true"
@@ -54,13 +54,13 @@ val unsignedDistributionReview = unsignedWebsiteReview || unsignedOppoReview
 val adCompileCheck = providers.gradleProperty("nativeAdCompileCheck").orNull == "true"
 require(!adCompileCheck || unsignedDistributionReview)
 val adAppId = when (distributionChannel) {
-    "website" -> configuredValue("STARTIO_APP_ID")
-    "oppo" -> configuredValue("ADMOB_APP_ID")
+    "website" -> configuredValue("STARTIO_APP_ID") ?: "211445413"
+    "oppo" -> configuredValue("ADMOB_APP_ID") ?: "ca-app-pub-7327532205557721~8270420292"
     else -> null
 }.orEmpty()
-val nativeUnit = if (distributionChannel == "oppo") configuredValue("ADMOB_NATIVE_AD_UNIT_ID").orEmpty() else ""
+val nativeUnit = if (distributionChannel == "oppo") (configuredValue("ADMOB_NATIVE_AD_UNIT_ID") ?: "ca-app-pub-7327532205557721/1256263264") else ""
 val withNativeSdk = adCompileCheck || (!unsignedDistributionReview && (adAppId.isNotEmpty() || nativeUnit.isNotEmpty()))
-if (withNativeSdk && !adCompileCheck) {
+if (withNativeSdk) {
     if (distributionChannel == "website") require(adAppId.matches(Regex("[0-9]{6,16}"))) { "Invalid STARTIO_APP_ID" }
     else require(adAppId.matches(Regex("ca-app-pub-[0-9]{16}~[0-9]{10}")) &&
         nativeUnit.matches(Regex("ca-app-pub-[0-9]{16}/[0-9]{10}")) &&
@@ -118,9 +118,9 @@ android {
      buildConfigField("String", "SUPABASE_URL", buildConfigLiteral(supabaseUrl))
      buildConfigField("String", "SUPABASE_ANON_KEY", buildConfigLiteral(supabaseAnonKey))
      buildConfigField("String", "AUTH_WEBSITE_URL", buildConfigLiteral(authWebsiteUrl))
-     buildConfigField("String", "NATIVE_APP_ID", buildConfigLiteral(if (withNativeSdk && !adCompileCheck) adAppId else ""))
-     buildConfigField("String", "NATIVE_UNIT", buildConfigLiteral(if (withNativeSdk && !adCompileCheck) nativeUnit else ""))
-     manifestPlaceholders["nativeAdMobAppId"] = if (adCompileCheck) "compile-only" else adAppId
+     buildConfigField("String", "NATIVE_APP_ID", buildConfigLiteral(if (withNativeSdk) adAppId else ""))
+     buildConfigField("String", "NATIVE_UNIT", buildConfigLiteral(if (withNativeSdk) nativeUnit else ""))
+     manifestPlaceholders["nativeAdMobAppId"] = adAppId
      buildConfigField("String", "DISTRIBUTION_CHANNEL", buildConfigLiteral(distributionChannel))
  }
  providers.environmentVariable("ANDROID_PERSONAL_DEBUG_KEYSTORE_PATH").orNull?.let { keystorePath ->
