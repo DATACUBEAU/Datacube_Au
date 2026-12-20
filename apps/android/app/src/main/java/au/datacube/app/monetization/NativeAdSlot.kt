@@ -32,8 +32,7 @@ internal data class NativeAdSession(
     val eligibility: NativeAdEligibility
 )
 
-// Only the instrumentation host supplies a session. Release configuration is
-// independently denied by NativeAdGate even if a session were supplied.
+// No provider calls before the account, channel and consent checks complete.
 internal val LocalNativeAdSession = staticCompositionLocalOf<NativeAdSession?> { null }
 
 @Composable

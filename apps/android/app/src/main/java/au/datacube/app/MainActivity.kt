@@ -632,7 +632,10 @@ private fun AuthenticatedWorkspace(
     // Keep the top notice OUTSIDE Scaffold's snackbar slot. A fillMaxSize()
     // snackbar there is measured as an entire screen and steals all nav space.
     // A normal-height host above Scaffold reserves only its actual banner height.
-    CompositionLocalProvider(LocalAuSpotlight provides if(tourStep!=null) tour else null) {
+    val adSession = au.datacube.app.monetization.rememberProductionAds(accountId,
+        tourStep == null && currentRoute in listOf(Screen.Home.route, Screen.Documents.route, Screen.Settings.route))
+    CompositionLocalProvider(LocalAuSpotlight provides if(tourStep!=null) tour else null,
+        au.datacube.app.monetization.LocalNativeAdSession provides adSession) {
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().then(if(tourStep!=null) Modifier.clearAndSetSemantics {} else Modifier)) {
         SnackbarHost(

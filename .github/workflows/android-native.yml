@@ -390,6 +390,17 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Compile channel-specific native ad adapters without signing or requesting ads
+        run: |
+          unset ANDROID_PERSONAL_DEBUG_KEYSTORE_PATH
+          for edition in website oppo; do
+            review=datacubeUnsignedWebsiteReview
+            if [ "$edition" = oppo ]; then review=datacubeUnsignedOppoReview; fi
+            bash ./gradlew :app:compileReleaseKotlin --no-daemon -PnativeAdCompileCheck=true \
+              -PdatacubeDistribution="$edition" "-P$review=true" -PdatacubeArm64Only=true \
+              -PdatacubeVersionCode="$DATACUBE_REVIEW_VERSION_CODE" -PdatacubeVersionName="$DATACUBE_REVIEW_VERSION_NAME"
+          done
+
       - name: Enable KVM for the hosted emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

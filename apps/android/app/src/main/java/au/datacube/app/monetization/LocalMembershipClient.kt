@@ -10,15 +10,18 @@ import java.time.Instant
 import javax.net.ssl.HttpsURLConnection
 
 /** Online, display-only. Never use this response as an offline feature grant. */
-internal data class LocalMembershipStatus(val plan: String, val endsAt: String?, val checkedAt: String)
+internal data class LocalMembershipStatus(val plan: String, val endsAt: String?, val checkedAt: String, val nativeAllowed: Boolean = false)
 internal object LocalMembershipClient {
-    internal fun parse(raw: String, account: String, channel: DistributionAdChannel = DistributionAdChannel.current()): LocalMembershipStatus {
+    internal fun parse(raw: String, account: String, channel: DistributionAdChannel = DistributionAdChannel.current(), native: Boolean = false): LocalMembershipStatus {
         require(raw.length <= 16_384)
         val json = JSONObject(raw)
         require(json.getString("userId") == account)
         val plan = json.getString("plan")
         require(plan in setOf("free", "pro", "promo_pro", "premium", "admin"))
-        for (flag in listOf("checkoutEnabled", "adsEnabled", "rewardsEnabled", "cloudEnabled")) require(json.get(flag) == false)
+        val allowed = native && plan == "free" && channel.provider != null && json.get("adsEnabled") == true
+        require(json.get("adsEnabled") == allowed)
+        if (allowed) require(json.has("distribution"))
+        for (flag in listOf("checkoutEnabled", "rewardsEnabled", "cloudEnabled")) require(json.get(flag) == false)
         // Older servers omit distribution; the local disabled policy remains authoritative.
         if (json.has("distribution")) {
             val distribution = json.getJSONObject("distribution")
@@ -32,7 +35,7 @@ internal object LocalMembershipClient {
                 DistributionAdChannel.DEVELOPMENT -> "none"
             }
             require(distribution.getString("updateMode") == updateMode)
-            require(distribution.get("adsEnabled") == false)
+            require(distribution.get("adsEnabled") == allowed)
         }
         require(json.has("entitlementEndsAt"))
         val ends = if (json.isNull("entitlementEndsAt")) null else json.getString("entitlementEndsAt")
@@ -44,10 +47,10 @@ internal object LocalMembershipClient {
         if (plan in setOf("pro", "promo_pro", "premium") && expiry != null) {
             require(expiry.isAfter(checkedInstant))
         }
-        return LocalMembershipStatus(plan, ends, checked)
+        return LocalMembershipStatus(plan, ends, checked, allowed)
     }
 
-    suspend fun fetch(account: String): LocalMembershipStatus = withContext(Dispatchers.IO) {
+    suspend fun fetch(account: String, native: Boolean = false): LocalMembershipStatus = withContext(Dispatchers.IO) {
         val session = SupabaseClient.auth.currentSessionOrNull() ?: error("Sign in online")
         require(session.user?.id == account && session.accessToken.isNotBlank())
         val base = URI(BuildConfig.AUTH_WEBSITE_URL)
@@ -55,7 +58,7 @@ internal object LocalMembershipClient {
             base.rawPath in listOf("", "/") && base.rawQuery == null && base.rawFragment == null)
         val channel = DistributionAdChannel.current()
         val declared = channel.name.lowercase(java.util.Locale.ROOT)
-        val connection = base.resolve("/api/entitlements/local-membership?channel=" + declared).toURL().openConnection() as HttpsURLConnection
+        val connection = base.resolve("/api/entitlements/local-membership?channel=" + declared + (if (native) "&native=1" else "")).toURL().openConnection() as HttpsURLConnection
         try {
             connection.instanceFollowRedirects = false
             connection.useCaches = false
@@ -76,7 +79,7 @@ internal object LocalMembershipClient {
                 }
                 result.toString()
             }
-            val status = parse(raw, account, channel)
+            val status = parse(raw, account, channel, native)
             require(SupabaseClient.auth.currentSessionOrNull()?.user?.id == account)
             status
         } finally { connection.disconnect() }
