@@ -1208,6 +1208,7 @@ fun SmartNoteWorkspace(
         session.generate(context, documentId, documentName, textPreview.orEmpty(),
             GeneratedStudyMode.NOTES, customInstruction = customInstruction.trim(),
             notesFirst = notesFirst)
+        if (session.working) customInstruction = ""
     }
     val candidateConceptBlock = remember(session.response) {
         Regex("""(?s)\[TREE] [^\n]+\n.*?\[/TREE]""").find(session.response)?.value
@@ -1272,6 +1273,7 @@ fun SmartNoteWorkspace(
                         conceptTree = false
                         session.generate(context, documentId, documentName, textPreview.orEmpty(),
                             GeneratedStudyMode.NOTES, customInstruction = customInstruction.trim(), quickNotes = true)
+                        if (session.working) customInstruction = ""
                     },
                     enabled = ready && !session.working && !session.restoring,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)
@@ -1293,7 +1295,7 @@ fun SmartNoteWorkspace(
                     Spacer(Modifier.width(8.dp))
                     Text("Full notes and diagram")
                 }
-                Text("Reads every batch in sequence and saves progress. Large books can take a long time.",
+                Text("Scans in three-minute sessions. Tap again to resume saved batches. Writing notes and the diagram takes extra time.",
                     style = MaterialTheme.typography.bodySmall)
                 if (preferredOrder != null && !session.working) {
                     TextButton(onClick = { dontAskAgain = preferredOrder != null; showOrderDialog = true }) {
@@ -1523,8 +1525,9 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
                     session.generate(context, documentId, documentName, textPreview.orEmpty(),
                         GeneratedStudyMode.PRACTICE, questionCount, questionStyle, focus,
                         customInstruction.trim())
+                    if (session.working) customInstruction = ""
                 }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                    enabled = ready && !session.working) {
+                    enabled = ready && !session.working && !session.restoring && !session.attaching) {
                     Icon(Icons.Outlined.PlayArrow, contentDescription = null); Spacer(Modifier.width(8.dp)); Text("Generate practice")
                 }
                 if (!ready) StudyModelSetup(onOpenModels)

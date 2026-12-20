@@ -226,7 +226,7 @@ class GeneratedStudySession {
                 val sourceFile = ExtractedTextStore.fileFor(app.filesDir, documentId)
                 val sequential = if (mode == GeneratedStudyMode.NOTES && !quick && sourceFile.isFile) {
                     val hash = requireNotNull(sourceHash) { "The extracted document exceeds the verified local study limit." }
-                    SequentialDocumentDigest.build(app, documentId, sourceFile, hash,
+                    kotlinx.coroutines.withTimeoutOrNull(180_000L) { SequentialDocumentDigest.build(app, documentId, sourceFile, hash,
                         interactive = true, expectedModelId = modelId,
                         onStage = { event -> withContext(Dispatchers.Main) { recordStage(event) } }) { count ->
                         withContext(Dispatchers.Main) {
@@ -234,9 +234,17 @@ class GeneratedStudySession {
                             recordStage("Saved $count document batches · progress is resumable", addToTimeline = false)
                         }
                     }
+                    } ?: error("Full scan paused after three minutes. Tap Full notes again to resume saved batches, or choose Quick notes.")
                 } else null
                 if (sequential == null) withContext(Dispatchers.Main) { recordStage("Retrieving relevant source passages") }
-                val excerpts = if (sequential != null) emptyList() else runCatching {
+                val excerpts = if (sequential != null) emptyList() else if (quick) {
+                    // Bounded random reads avoid waiting for an entire book to be indexed.
+                    au.datacube.app.audio.PodcastSourceSampler.sample(sourceFile, documentId, textPreview)
+                        .map { SourceSnippet(it.text, it.page) }.ifEmpty {
+                            RagTextChunker(maxChunks = 8).chunk(documentId, textPreview.take(24000))
+                                .map { SourceSnippet(it.text, it.page) }
+                        }
+                } else runCatching {
                     val index = LocalPassageIndex(app)
                     try {
                         val source = ExtractedTextStore.fileFor(app.filesDir, documentId)
@@ -311,10 +319,9 @@ class GeneratedStudySession {
                             recordStage("Diagram ready · preparing Notes")
                         }
                     }
-                    val notes = if (quick) generateStage(
-                        prepared.text,
-                        "Writing quick notes from selected passages", 640
-                    ) else generateStage(prepared.text, "Generating study notes", 1500)
+                    val notes = if (quick) kotlinx.coroutines.withTimeoutOrNull(180_000L) {
+                        generateStage(prepared.text, "Writing quick notes from selected passages", 480)
+                    } ?: error("Quick notes reached three minutes. Try a smaller model or a shorter selection.") else generateStage(prepared.text, "Generating study notes", 1500)
                     check(notes.isNotBlank()) { "AU did not produce readable study notes." }
                     if (notesFirst) answer.append(notes)
                     withContext(Dispatchers.Main) {
