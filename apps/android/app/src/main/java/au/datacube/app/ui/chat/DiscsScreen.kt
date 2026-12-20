@@ -159,7 +159,6 @@ fun DiscsScreen(
         AuScheduleDialog(accountId, collectionId?.let { "collection:$it" }, scheduleTitle,
             onDismiss = { scheduleOpen = false })
     }
-    var expandedSources by remember(threadId) { mutableStateOf<Set<Int>>(emptySet()) }
     var expandedProcess by remember(threadId) { mutableStateOf<Set<Int>>(emptySet()) }
 
 
@@ -312,6 +311,10 @@ fun DiscsScreen(
                     !it.isUser && !it.generating && it.generationError == null && it.answer.isNotBlank() &&
                         au.datacube.app.data.rag.AuMemoryCommand.parse(it.question) == null
                 }.takeLast(20).map { au.datacube.app.data.rag.RagTurn(it.question,it.answer) }
+                if (audioPath == null) au.datacube.app.ui.common.AuChatVisuals.direct(question, completedTurns.lastOrNull())?.let { reply ->
+                    turns.add(ChatMessage(question, emptyList(), false, answer = reply))
+                    return@launch
+                }
                 val followUp = au.datacube.app.data.rag.AuFollowUp.resolve(question,completedTurns,collectionId != null)
                 followUp.reply?.let {
                     turns.add(ChatMessage(question,emptyList(),false,answer=it))
@@ -637,7 +640,7 @@ fun DiscsScreen(
                                 } else AuCompletedActivity(message.steps, message.workDurationMs, message.firstVisibleMs, message.generationError != null)
                                 if (message.answer.isNotBlank()) AuRichResponse(message.answer, streaming = message.generating, sourceCount = message.matches.size)
                                 if (!message.generating && message.answer.isNotBlank() && message.generationError == null) {
-                                    AuMessageActions(message.answer, speech, messageIndex) {
+                                    AuMessageActions(message.answer, speech, messageIndex, message.matches.size) {
                                         AuResponseFeedback(accountId, "$ownerId:$threadId", messageIndex, message.createdAtEpochMs, "android_gist")
                                     }
                                 }
@@ -649,7 +652,6 @@ fun DiscsScreen(
                                     TextButton(onClick = {
                                         val question = session.beginRegeneration(messageIndex) ?: return@TextButton
                                         speech.stop()
-                                        expandedSources = expandedSources - messageIndex
                                         followLatest = true
                                         send(question, alreadyAdded = true)
                                     }) {
@@ -661,61 +663,16 @@ fun DiscsScreen(
                                 if (session.hasAlternate(messageIndex)) {
                                     TextButton(onClick = {
                                         speech.stop()
-                                        expandedSources = expandedSources - messageIndex
                                         session.swapAlternate(messageIndex)
                                     }) { Text("Switch response version") }
                                 }
-                                val i = messageIndex
-                                if (!message.generating && message.matches.isNotEmpty()) {
-                                    if (i !in expandedSources) {
-                                        Row(Modifier.horizontalScroll(rememberScrollState()),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            message.matches.take(5).forEachIndexed { sourceIndex, source ->
-                                                Surface(onClick = { expandedSources = expandedSources + i },
-                                                    modifier = Modifier.width(174.dp),
-                                                    color = MaterialTheme.colorScheme.surfaceVariant,
-                                                    shape = RoundedCornerShape(12.dp)) {
-                                                    Column(Modifier.padding(11.dp)) {
-                                                        Text("[${sourceIndex + 1}] ${source.documentName ?: "Document"}",
-                                                            style = MaterialTheme.typography.labelMedium,
-                                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                        source.page?.let { Text("Page $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                                                        Text(source.text.take(160), maxLines = 3,
-                                                            overflow = TextOverflow.Ellipsis,
-                                                            style = MaterialTheme.typography.bodySmall)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    TextButton(onClick = {
-                                        expandedSources = if (i in expandedSources) expandedSources - i
-                                            else expandedSources + i
-                                    }) {
-                                        Icon(Icons.Outlined.MenuBook, null)
-                                        Spacer(Modifier.width(7.dp))
-                                        Text("Sources (${message.matches.size})")
-                                        Icon(if (i in expandedSources) Icons.Outlined.ExpandLess
-                                            else Icons.Outlined.ExpandMore, null)
-                                    }
-                                    if (i in expandedSources) message.matches.forEachIndexed { index, source ->
-                                        Surface(color = MaterialTheme.colorScheme.surfaceVariant,
-                                            shape = RoundedCornerShape(12.dp)) {
-                                            Column(Modifier.fillMaxWidth().padding(11.dp)) {
-                                                Text("[${index + 1}] ${source.documentName ?: "Document"}" +
-                                                    (source.page?.let { " · Page $it" } ?: ""),
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = MaterialTheme.colorScheme.onSurface)
-                                                Text(source.text.take(400), maxLines = 6,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    style = MaterialTheme.typography.bodySmall)
-                                                source.documentId?.takeIf { id -> library.any { it.id == id } }?.let { id ->
-                                                    TextButton(onClick = { onOpenDocument(id) }) {
-                                                        Text("Open document")
-                                                    }
-                                                }
-                                            }
-                                        }
+                                if (!message.generating) {
+                                    message.matches.distinctBy { it.documentId ?: it.documentName }.forEach { source ->
+                                        val id = source.documentId?.takeIf { key -> library.any { it.id == key } }
+                                        val label = "Source · " + (source.documentName ?: "Document")
+                                        if (id != null) TextButton(onClick = { onOpenDocument(id) }) { Text(label) }
+                                        else Text(label, style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
 
@@ -777,10 +734,7 @@ fun DiscsScreen(
                  else prompt.isNotBlank() && (AuScheduleIntent.matches(prompt) || (ready && !needsCollectionModel &&
                     userTurns < ConversationWindow.MAX_USER_TURNS))),
             sendDescription = "Send Gist message",
-            onCallVisual = { visual ->
-                val withoutPreviousCall = prompt.replace(Regex("""\s*@call:(auto|flow|tree|map|workflow|sketch|bar|pie|formula|steps|plot|scatter|timeline|people|motion)\b""", RegexOption.IGNORE_CASE), "").trim()
-                prompt = listOf(withoutPreviousCall, "@call:" + visual).filter(String::isNotBlank).joinToString(" ") + " "
-            },
+            visualsEnabled = true,
             effort = effort,
             onEffortChange = { effort = it },
             onStop = if (session.searching) ({ session.activeRequest?.cancel() }) else null,

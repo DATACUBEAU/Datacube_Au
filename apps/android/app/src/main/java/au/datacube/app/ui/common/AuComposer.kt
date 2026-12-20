@@ -1,6 +1,19 @@
 package au.datacube.app.ui.common
 
 import androidx.compose.foundation.BorderStroke
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import au.datacube.app.ui.voice.VoiceNoteConfig
 import au.datacube.app.ui.voice.VoiceNoteComposer
 import androidx.compose.foundation.layout.*
@@ -63,7 +76,8 @@ fun AuComposer(
     attachmentContent: @Composable ColumnScope.() -> Unit = {},
     voiceNote: VoiceNoteConfig? = null,
     maxMessageChars: Int? = null,
-    onCallVisual: ((String) -> Unit)? = null
+    onCallVisual: ((String) -> Unit)? = null,
+    visualsEnabled: Boolean = onCallVisual != null
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var inputWidth by remember { mutableIntStateOf(0) }
@@ -88,15 +102,64 @@ fun AuComposer(
     LaunchedEffect(canExpand) { if (!canExpand) expanded = false }
     var tuning by remember { mutableStateOf(false) }
     var callMenuOpen by remember { mutableStateOf(false) }
-    // Model readiness affects sending, not drafting. But disabled input or
-    // active generation must not permit a stale dropdown to mutate the draft.
-    val callEnabled = enabled && onStop == null
-    LaunchedEffect(callEnabled) { if (!callEnabled) callMenuOpen = false }
+    val callEnabled = enabled && onStop == null && visualsEnabled
+    var editor by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    val draft = if (editor.text == value) editor else TextFieldValue(value, TextRange(value.length))
+    val token = activeCall(draft)
+    val options = visualChoices.filter { (key, label) ->
+        val query = token?.value?.drop(1)?.lowercase().orEmpty()
+        query.isEmpty() || "call:$key".startsWith(query) || key.startsWith(query) ||
+            label.startsWith(query.removePrefix("call:"), ignoreCase = true)
+    }
+    LaunchedEffect(callEnabled, value) {
+        if (!callEnabled || editor.text != value) callMenuOpen = false
+        if (editor.text != value) editor = draft
+    }
+    val showing = callMenuOpen && callEnabled && options.isNotEmpty()
+    BackHandler(showing) { callMenuOpen = false }
+    Column(modifier.fillMaxWidth().navigationBarsPadding().imePadding()
+        .padding(horizontal = 12.dp, vertical = 8.dp)) {
+        androidx.compose.animation.AnimatedVisibility(
+            visible = showing, modifier = Modifier.weight(1f, fill = false),
+            enter = expandVertically(expandFrom = Alignment.Bottom) + fadeIn(),
+            exit = shrinkVertically(shrinkTowards = Alignment.Bottom) + fadeOut()
+        ) {
+            Surface(Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                shape = RoundedCornerShape(24.dp), tonalElevation = 6.dp, shadowElevation = 3.dp) {
+                val scroll = rememberScrollState()
+                LaunchedEffect(token?.value) { scroll.scrollTo(0) }
+                Column(Modifier.heightIn(max = (LocalConfiguration.current.screenHeightDp * .35f).dp)
+                    .verticalScroll(scroll).padding(8.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Visuals", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        IconButton(onClick = { callMenuOpen = false }) { Icon(Icons.Outlined.Close, "Close visuals") }
+                    }
+                    options.forEach { (key, label) ->
+                        val selected = AuVisualProtocol.selectedCall(value) == key
+                        Surface(shape = RoundedCornerShape(16.dp),
+                            color = if (selected) MaterialTheme.colorScheme.secondaryContainer
+                                else androidx.compose.ui.graphics.Color.Transparent) {
+                            Row(Modifier.fillMaxWidth().clickable(enabled = showing) {
+                                callMenuOpen = false
+                                val next = replaceCall(draft, key)
+                                editor = next
+                                onValueChange(next.text)
+                                onCallVisual?.invoke(key)
+                            }.heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                Icon(visualIcon(key), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+                                Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                                if (selected) Icon(Icons.Outlined.Check, null)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     Surface(
-        modifier = modifier.fillMaxWidth()
-            .navigationBarsPadding()
-            .imePadding()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(26.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -110,10 +173,15 @@ fun AuComposer(
         ) {
             attachmentContent()
             BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
+                value = draft,
+                onValueChange = { next ->
+                    editor = next
+                    if (next.text != value || next.selection != draft.selection)
+                        callMenuOpen = callEnabled && activeCall(next) != null
+                    if (next.text != value) onValueChange(next.text)
+                },
                 enabled = enabled,
-                modifier = Modifier.weight(1f, fill = false).fillMaxWidth().heightIn(min = 24.dp, max = 120.dp).onSizeChanged { inputWidth = it.width }.testTag("au-composer-input"),
+                modifier = Modifier.weight(1f, fill = false).fillMaxWidth().heightIn(min = 24.dp, max = 120.dp).onSizeChanged { inputWidth = it.width }.onFocusChanged { if (!it.isFocused) callMenuOpen = false }.testTag("au-composer-input"),
                 textStyle = MaterialTheme.typography.bodyLarge.copy(
                     color = MaterialTheme.colorScheme.onSurface
                 ),
@@ -144,47 +212,16 @@ fun AuComposer(
             ) {
                 leadingActions()
                 Spacer(Modifier.weight(1f))
-                if (onCallVisual != null) {
+                if (visualsEnabled) {
                     Box {
                         TextButton(
-                            onClick = { callMenuOpen = true },
+                            onClick = { callMenuOpen = !callMenuOpen },
                             enabled = callEnabled,
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                             modifier = Modifier.height(40.dp).testTag("au-call-tag")
                         ) {
                             Text("@call", color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.labelLarge)
-                        }
-                        DropdownMenu(
-                            expanded = callMenuOpen && callEnabled,
-                            onDismissRequest = { callMenuOpen = false }
-                        ) {
-                            listOf(
-                                "auto" to "Auto · let AU choose",
-                                "flow" to "Flowchart",
-                                "tree" to "Concept tree",
-                                "map" to "Relationship map",
-                                "workflow" to "Workflow",
-                                "sketch" to "Labelled sketch",
-                                "bar" to "Bar chart · source data",
-                                "pie" to "Pie chart · source data",
-                                "formula" to "Formula breakdown",
-                                "steps" to "Step-by-step cards",
-                                "plot" to "Line plot · source data",
-                                "scatter" to "Scatter plot · source data",
-                                "timeline" to "Timeline",
-                                "people" to "People illustration",
-                                "motion" to "Motion simulation"
-                            ).forEach { (key, label) ->
-                                DropdownMenuItem(
-                                    text = { Text(label) },
-                                    enabled = callEnabled,
-                                    onClick = {
-                                        callMenuOpen = false
-                                        if (callEnabled) onCallVisual(key)
-                                    }
-                                )
-                            }
                         }
                     }
                 }
@@ -213,6 +250,7 @@ fun AuComposer(
         }
         if (voiceNote == null) normalContent({})
         else key(voiceNote.ownerId, voiceNote.sessionId) { VoiceNoteComposer(voiceNote, normalContent) }
+    }
     }
     if (expanded) {
         DataCubeDialog(onDismissRequest = { expanded = false },
@@ -267,4 +305,56 @@ private fun EffortGauge(effort: AuEffort, modifier: Modifier = Modifier.size(28.
         drawLine(accent, center, center + Offset((cos(angle) * length).toFloat(), (sin(angle) * length).toFloat()), stroke, StrokeCap.Round)
         drawCircle(accent, stroke * .8f, center)
     }
+}
+
+private val visualChoices = listOf(
+    "auto" to "Auto · let AU choose",
+    "flow" to "Flowchart",
+    "tree" to "Concept tree",
+    "map" to "Relationship map",
+    "workflow" to "Workflow",
+    "sketch" to "Labelled sketch",
+    "bar" to "Bar chart · source data",
+    "pie" to "Pie chart · source data",
+    "formula" to "Formula breakdown",
+    "steps" to "Step-by-step cards",
+    "plot" to "Line plot · source data",
+    "scatter" to "Scatter plot · source data",
+    "timeline" to "Timeline",
+    "people" to "People illustration",
+    "motion" to "Motion simulation"
+)
+private fun visualIcon(key: String) = when (key) {
+    "flow" -> Icons.Outlined.AccountTree
+    "tree" -> Icons.Outlined.DeviceHub
+    "map" -> Icons.Outlined.Hub
+    "workflow" -> Icons.Outlined.ViewKanban
+    "sketch" -> Icons.Outlined.Brush
+    "bar" -> Icons.Outlined.BarChart
+    "pie" -> Icons.Outlined.PieChart
+    "formula" -> Icons.Outlined.Functions
+    "steps" -> Icons.Outlined.Layers
+    "plot" -> Icons.Outlined.ShowChart
+    "scatter" -> Icons.Outlined.ScatterPlot
+    "timeline" -> Icons.Outlined.Timeline
+    "people" -> Icons.Outlined.Groups
+    "motion" -> Icons.Outlined.PlayCircle
+    else -> Icons.Outlined.AutoAwesome
+}
+
+private val partialCall = Regex("""(?<!\S)@[a-zA-Z:]*$""")
+private fun activeCall(field: TextFieldValue): MatchResult? {
+    val cursor = field.selection.start
+    if (!field.selection.collapsed || field.text.getOrNull(cursor)?.isLetterOrDigit() == true) return null
+    return partialCall.find(field.text.take(cursor))
+}
+
+private fun replaceCall(field: TextFieldValue, key: String): TextFieldValue {
+    val token = activeCall(field)
+    val start = token?.range?.first ?: field.text.length
+    val end = token?.let { it.range.last + 1 } ?: field.text.length
+    val before = AuVisualProtocol.stripCall(field.text.take(start))
+    val after = AuVisualProtocol.stripCall(field.text.drop(end))
+    val prefix = (if (before.isEmpty()) "" else "$before ") + "@call:$key "
+    return TextFieldValue(prefix + after, TextRange(prefix.length))
 }

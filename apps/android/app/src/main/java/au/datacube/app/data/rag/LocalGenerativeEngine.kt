@@ -321,6 +321,8 @@ object LocalGenerativeEngine {
                                 "Use [OK], [WARN], [ERROR] only for supported factual statuses. " +
                                 ""
                         } + " " + (if (studyTask || effectiveEffort.ordinal >= AuEffort.DEEP.ordinal) AuTeachingPolicy.LANGUAGE else "Be direct, concise and natural. Do not repeat earlier answers. Explain only what the user asks.") +
+                            (if (!studyTask && !reviewTask && !useVisual)
+                                " When useful, end with one short question offering a specific related concept from this answer. Ask about one topic so a yes can continue it. Skip generic menus and Next labels." else "") +
                             (if (studyVisuals || (!studyTask && useVisual))
                                 " " + AuVisualPlan.instruction(question, selection) else optionalVisual?.let { " " + it }.orEmpty()) +
                             (if (!studyTask) " " + effectiveEffort.instruction + " " + answerPlan?.instruction.orEmpty() else ""))

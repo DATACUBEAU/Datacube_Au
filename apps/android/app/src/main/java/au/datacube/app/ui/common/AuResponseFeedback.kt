@@ -3,6 +3,10 @@ package au.datacube.app.ui.common
 import android.content.Context
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -130,11 +134,11 @@ internal fun AuResponseFeedback(account: String?, scope: String, index: Int, cre
         Box {
             Row {
                 IconButton(onClick = { val next = if (rating==5) 0 else 5; save(next); reasonMenu = next != 0 }) {
-                    Icon(Icons.Outlined.ThumbUp,contentDescription="Good response",
+                    Icon(if (rating == 5) Icons.Rounded.ThumbUp else Icons.Outlined.ThumbUp, modifier = Modifier.size(20.dp),contentDescription="Good response",
                         tint=if (rating==5) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 IconButton(onClick = { val next = if (rating==1) 0 else 1; save(next); reasonMenu = next != 0 }) {
-                    Icon(Icons.Outlined.ThumbDown,contentDescription="Bad response",
+                    Icon(if (rating == 1) Icons.Rounded.ThumbDown else Icons.Outlined.ThumbDown, modifier = Modifier.size(20.dp),contentDescription="Bad response",
                         tint=if (rating==1) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -152,22 +156,29 @@ internal fun AuResponseFeedback(account: String?, scope: String, index: Int, cre
 
 /** Compact common action row for Gist and document answers. */
 @Composable
-internal fun AuMessageActions(answer: String, speech: AuReadAloudState, id: Int,
+internal fun AuMessageActions(answer: String, speech: AuReadAloudState, id: Int, sourceCount: Int = 0,
     feedback: @Composable () -> Unit) {
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val context = LocalContext.current
-    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        IconButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(answer)) }) {
-            Icon(Icons.Outlined.ContentCopy, "Copy", modifier = Modifier.size(20.dp))
+    val visible = remember(answer, sourceCount) { chatProse(answer, sourceCount) }
+    var copied by remember(id, answer) { mutableStateOf(false) }
+    LaunchedEffect(copied) { if (copied) { kotlinx.coroutines.delay(1500); copied = false } }
+    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .38f),
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        IconButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(visible)); copied = true }) {
+            Icon(if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                if (copied) "Copied" else "Copy", modifier = Modifier.size(20.dp))
         }
         feedback()
-        AuReadAloudAction(speech, id, answer)
+        AuReadAloudAction(speech, id, visible)
         IconButton(onClick = {
             val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                 type = "text/plain"
-                putExtra(android.content.Intent.EXTRA_TEXT, answer)
+                putExtra(android.content.Intent.EXTRA_TEXT, visible)
             }
             context.startActivity(android.content.Intent.createChooser(intent, "Share response"))
-        }) { Icon(Icons.Outlined.Share, "Share", Modifier.size(20.dp)) }
+        }) { Icon(Icons.Rounded.Share, "Share", Modifier.size(20.dp)) }
     }
+}
 }

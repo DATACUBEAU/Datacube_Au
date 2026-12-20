@@ -15,7 +15,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -337,21 +336,38 @@ internal object AuResponseParser {
     }
 }
 
-private fun inlineText(text: String, sourceCount: Int = 0): AnnotatedString = buildAnnotatedString {
-    val pattern = Regex("\\*\\*(.+?)\\*\\*|\\x60([^\\x60]+)\\x60|\\[(\\d{1,3})]")
+// Keep evidence markers in saved turns for grounding. Hide only known citations in prose.
+private val chatMarkup = Regex("""(?s)\x60\x60\x60.*?(?:\x60\x60\x60|$)|\x60[^\x60\n]*\x60|(?<![\w])\[(\d{1,3})](?!\()|\$\\text\{([a-zA-Z ]{1,32})}\$""")
+internal fun chatProse(text: String, sourceCount: Int): String = buildString {
     var end = 0
-    pattern.findAll(text).forEach { match ->
-        append(text.substring(end, match.range.first))
+    chatMarkup.findAll(text).forEach { m ->
+        append(text.substring(end, m.range.first))
+        val index = m.groupValues[1].toIntOrNull() ?: 0
+        when {
+            index in 1..sourceCount -> if (lastOrNull() == ' ' &&
+                (text.getOrNull(m.range.last + 1) ?: '.') in " .,;:!?\n[") deleteCharAt(length - 1)
+            m.groupValues[2].isNotEmpty() -> append(m.groupValues[2])
+            else -> append(m.value)
+        }
+        end = m.range.last + 1
+    }
+    append(text.substring(end))
+}
+
+private fun inlineText(text: String, sourceCount: Int = 0): AnnotatedString = buildAnnotatedString {
+    val pattern = Regex("""\*\*(.+?)\*\*|\x60([^\x60]+)\x60""")
+    val clean = chatProse(text, sourceCount)
+    var end = 0
+    pattern.findAll(clean).forEach { match ->
+        append(clean.substring(end, match.range.first))
         if (match.groupValues[1].isNotEmpty()) withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
             append(match.groupValues[1])
         } else if (match.groupValues[2].isNotEmpty()) withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) {
             append(match.groupValues[2])
-        } else if ((match.groupValues[3].toIntOrNull() ?: 0) in 1..sourceCount) {
-            withStyle(SpanStyle(baselineShift = BaselineShift.Superscript, fontSize = 11.sp)) { append(match.groupValues[3]) }
-        } else { append(match.value) }
+        }
         end = match.range.last + 1
     }
-    append(text.substring(end))
+    append(clean.substring(end))
 }
 
 /**

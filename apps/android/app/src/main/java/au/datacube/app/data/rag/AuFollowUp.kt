@@ -29,7 +29,7 @@ object AuFollowUp {
             "shorter" -> "Make it shorter"
             else -> null
         }
-        val revisionRequest = revision.matches(q) || formatOnly || shorthand != null
+        val revisionRequest = q in setOf("show a visual explanation", "show me a visual explanation", "give me visuals", "show visuals", "explain visually", "show it visually") || revision.matches(q) || formatOnly || shorthand != null
         fun withCurrentCall(task: String): String =
             AuVisualProtocol.stripCall(task) + if (call == null) "" else " @call:" + call
         fun anchoredTopic(turn: RagTurn): String = AuVisualProtocol.stripCall(
@@ -67,6 +67,12 @@ object AuFollowUp {
         if (last != null && revisionRequest) return contextualize(last)
         if (q !in continuation) return Resolution(question)
         if (last == null) return Resolution(question,reply="What would you like me to continue with?")
+        val offer = Regex("""(?i)\b(?:would you like (?:me )?to|shall we|want to|should we)\s+([^?\n]{3,180})\?\s*$""")
+            .find(last.answer.takeLast(240).trim())?.groupValues?.get(1)
+        if (offer != null && options.size < 2 && !Regex("""(?i)\bor\b""").containsMatchIn(offer)) {
+            return Resolution(withCurrentCall("Continue the topic " + anchoredTopic(last).take(240) +
+                ". Explain this next point in context: " + AuVisualProtocol.stripCall(offer)), true)
+        }
         if (options.size > 1 && (last.answer.contains('?') || last.answer.contains("choose",true) || last.answer.contains("would you like",true))) {
             return Resolution(question,true,reply="Which would you like me to continue with?\n"+
                 options.joinToString("\n") { (key,label) -> "$key. $label" })

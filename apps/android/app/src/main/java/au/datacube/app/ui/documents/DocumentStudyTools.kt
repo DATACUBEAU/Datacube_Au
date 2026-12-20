@@ -44,10 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -279,7 +276,6 @@ fun DocumentChatWorkspace(
     initialThreadId: String? = null
 ) {
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val semanticSearch = remember(context) { LocalSemanticSearch(context) }
     val semanticSupported = semanticSearch.supported()
@@ -417,10 +413,8 @@ fun DocumentChatWorkspace(
             dismissButton = { TextButton(onClick = onDismissHistory) { Text("Close") } }
         )
     }
-    var openedEvidence by remember(documentId) { mutableStateOf<SourceSnippet?>(null) }
     var expandedSteps by remember(chatOwner, threadId) { mutableStateOf<Set<Int>>(emptySet()) }
 
-    var expandedSources by remember(chatOwner, threadId) { mutableStateOf<Set<Int>>(emptySet()) }
     LaunchedEffect(documentId, textPreview, semanticSupported) {
         if (!textPreview.isNullOrBlank()) {
             // Backfill existing documents only if a complete FTS index is absent.
@@ -604,6 +598,10 @@ fun DocumentChatWorkspace(
                                         !it.isUser && !it.generating && it.generationError == null && it.answer.isNotBlank() &&
                                             au.datacube.app.data.rag.AuMemoryCommand.parse(it.question) == null
                                     }.takeLast(20).map { RagTurn(it.question,it.answer) }
+                                    if (audioPath == null) au.datacube.app.ui.common.AuChatVisuals.direct(cleanPrompt, completed.lastOrNull())?.let { reply ->
+                                        messages.add(ChatMessage(cleanPrompt, emptyList(), false, answer = reply))
+                                        return@launch
+                                    }
                                     val followUp = au.datacube.app.data.rag.AuFollowUp.resolve(cleanPrompt,completed,true)
                                     followUp.reply?.let {
                                         messages.add(ChatMessage(cleanPrompt,emptyList(),false,answer=it))
@@ -922,28 +920,6 @@ fun DocumentChatWorkspace(
                     
     }
 
-    openedEvidence?.let { evidence ->
-        DataCubeDialog(
-            onDismissRequest = { openedEvidence = null },
-            title = {
-                Text((evidence.documentName ?: "Source") + (evidence.page?.let { " · Page $it" } ?: " · Extracted text"))
-            },
-            text = {
-                Column(Modifier.heightIn(max = 350.dp).verticalScroll(rememberScrollState())) {
-                    SelectionContainer { Text(evidence.text) }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { openedEvidence = null }) { Text("Close") }
-            },
-            dismissButton = {
-                TextButton(onClick = { clipboard.setText(AnnotatedString(evidence.text)) }) {
-                    Text("Copy")
-                }
-            }
-        )
-    }
-
     Column(Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
         AuReadAloudBar(speech)
         if (indexing) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
@@ -1047,36 +1023,14 @@ fun DocumentChatWorkspace(
                                 }
                             }
                             if ("Memory saved" in message.steps) Text("Memory saved", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
-                            if (message.corrected.isNotEmpty()) {
-                                Text("Matched: " + message.corrected.entries.joinToString { "${it.key} → ${it.value}" },
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.labelSmall)
-                            }
                             val presentation = message.presentation?.takeIf { it.owner == accountId }
                             if (presentation != null) {
                                 AuPresentationCard(presentation)
                             } else if (message.answer.isNotBlank()) {
                                 AuRichResponse(message.answer, streaming = message.generating, sourceCount = message.matches.size)
                                 if (!message.generating && message.generationError == null) {
-                                    AuMessageActions(message.answer, speech, messageIndex) {
+                                    AuMessageActions(message.answer, speech, messageIndex, message.matches.size) {
                                         AuResponseFeedback(accountId, "$chatOwner:$threadId", messageIndex, message.createdAtEpochMs, "android_document")
-                                    }
-                                }
-                            }
-                            if (!message.generating && message.generationError == null &&
-                                message.answer.isNotBlank() && message.matches.isNotEmpty()) {
-                                DocumentNextStepPlanner.suggest(
-                                    message.question, message.answer, message.overview
-                                )?.let { nextStep ->
-                                    TextButton(
-                                        onClick = {
-                                            speech.stop()
-                                            followLatest = true
-                                            submitQuestion(nextStep.prompt, displayQuestion = nextStep.label)
-                                        },
-                                        enabled = !session.searching
-                                    ) {
-                                        Text("Next: ${nextStep.label}")
                                     }
                                 }
                             }
@@ -1091,7 +1045,6 @@ fun DocumentChatWorkspace(
                                 TextButton(onClick = {
                                     val question = session.beginRegeneration(messageIndex) ?: return@TextButton
                                     speech.stop()
-                                    expandedSources = expandedSources - messageIndex
                                     followLatest = true
                                     submitQuestion(question, alreadyAdded = true)
                                 }) {
@@ -1104,7 +1057,6 @@ fun DocumentChatWorkspace(
                             if (session.hasAlternate(messageIndex)) {
                                 TextButton(onClick = {
                                     speech.stop()
-                                    expandedSources = expandedSources - messageIndex
                                     session.swapAlternate(messageIndex)
                                 }) { Text("Switch response version") }
                             }
@@ -1114,81 +1066,9 @@ fun DocumentChatWorkspace(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if (!message.generating && message.matches.isNotEmpty()) {
-                                val turnIndex = messageIndex
-                                if (turnIndex !in expandedSources) {
-                                    Row(Modifier.horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        message.matches.take(5).forEachIndexed { index, source ->
-                                            Surface(onClick = { openedEvidence = source },
-                                                modifier = Modifier.width(174.dp),
-                                                shape = RoundedCornerShape(12.dp),
-                                                color = MaterialTheme.colorScheme.surfaceVariant) {
-                                                Column(Modifier.padding(11.dp)) {
-                                                    Text("[${index + 1}] " + (source.documentName ?: documentName),
-                                                        style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                    source.page?.let { Text("Page $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                                                    Text(source.text.take(160), maxLines = 3,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        style = MaterialTheme.typography.bodySmall)
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                TextButton(onClick = {
-                                    expandedSources = if (turnIndex in expandedSources) expandedSources - turnIndex
-                                    else expandedSources + turnIndex
-                                }) {
-                                    Icon(Icons.Outlined.MenuBook, null, Modifier.size(17.dp))
-                                    Spacer(Modifier.width(5.dp))
-                                    Text("Sources (${message.matches.size})")
-                                    Icon(
-                                        if (turnIndex in expandedSources) Icons.Outlined.ExpandLess
-                                        else Icons.Outlined.ExpandMore,
-                                        contentDescription = null
-                                    )
-                                }
-                                if (turnIndex in expandedSources) {
-                                message.matches.forEachIndexed { index, snippet ->
-                                    val phrase = message.question.split(Regex("[^\\p{L}\\p{N}]+"))
-                                        .filter { it.length >= 4 }.distinct().take(8)
-                                    val highlightColor = MaterialTheme.colorScheme.primaryContainer
-                                    val highlighted = buildAnnotatedString {
-                                        append(snippet.text)
-                                        phrase.forEach { term ->
-                                            Regex(Regex.escape(term), RegexOption.IGNORE_CASE)
-                                                .findAll(snippet.text).take(10).forEach { match ->
-                                                    addStyle(
-                                                        SpanStyle(background = highlightColor),
-                                                        match.range.first, match.range.last + 1
-                                                    )
-                                                }
-                                        }
-                                    }
-                                    SelectionContainer {
-                                        Text(highlighted, color = MaterialTheme.colorScheme.onSurface,
-                                            style = MaterialTheme.typography.bodyMedium)
-                                    }
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Outlined.Description, contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(15.dp))
-                                        Spacer(Modifier.width(5.dp))
-                                        TextButton(onClick = { openedEvidence = snippet }) {
-                                            Text("[${index + 1}] " + (snippet.documentName?.let { "$it · " } ?: "") + (snippet.page?.let { "Page $it" } ?: "View source"))
-                                        }
-                                    }
-                                    if (index != message.matches.lastIndex) {
-                                        HorizontalDivider(Modifier.padding(vertical = 8.dp),
-                                            color = MaterialTheme.colorScheme.outlineVariant)
-                                    }
-                                }
-                                }
-                            }
-                            if (message.answer.isBlank() && !message.generating && message.matches.isNotEmpty()) {
-                                IconButton(onClick = { clipboard.setText(AnnotatedString(message.matches.joinToString("\n\n") { it.text + (it.page?.let { page -> "\nPage $page" } ?: "") })) }) {
-                                    Icon(Icons.Outlined.ContentCopy, "Copy sources", Modifier.size(20.dp))
-                                }
+                                Text("Source · " + message.matches.map { it.documentName ?: documentName }
+                                    .distinct().joinToString(", "), style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -1224,10 +1104,7 @@ fun DocumentChatWorkspace(
                     (historyReady && threadIndex != null && llmInstalled &&
                         userTurns < ConversationWindow.MAX_USER_TURNS && !textPreview.isNullOrBlank()))),
             sendDescription = "Search document",
-            onCallVisual = { visual ->
-                val withoutPreviousCall = prompt.replace(Regex("""\s*@call:(auto|flow|tree|map|workflow|sketch|bar|pie|formula|steps|plot|scatter|timeline|people|motion)\b""", RegexOption.IGNORE_CASE), "").trim()
-                prompt = listOf(withoutPreviousCall, "@call:" + visual).filter(String::isNotBlank).joinToString(" ") + " "
-            },
+            visualsEnabled = true,
             effort = effort,
             onEffortChange = { effort = it },
             onStop = if (session.searching) ({ session.activeRequest?.cancel() }) else null,

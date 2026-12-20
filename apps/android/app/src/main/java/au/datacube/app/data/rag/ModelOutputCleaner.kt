@@ -38,7 +38,13 @@ object ModelOutputCleaner {
     // Repair presentation only: never sort, invent, round or replace data values.
     private fun repairBlock(lines: List<String>, tag: String): List<String> {
         if (tag !in repairable || lines.size < 3) return lines.toList()
-        return listOf(lines.first()) + lines.drop(1).dropLast(1).filter { it.isNotBlank() } + lines.last()
+        val body = lines.drop(1).dropLast(1).filter { it.isNotBlank() }
+        if (tag in setOf("MAP", "TREE", "PIE", "BAR", "PLOT", "SCATTER") &&
+            lines.first() == "[$tag]" && body.size >= 3 && body.first().length in 1..100 &&
+            body.first().none { it in "|[]" }) {
+            return listOf("[$tag] " + body.first().trim()) + body.drop(1) + lines.last()
+        }
+        return listOf(lines.first()) + body + lines.last()
     }
     /** Models occasionally wrap their declarative output in a Markdown fence.
      * Unwrap only a recognized visual block in an untyped/visual fence; preserve actual code. */

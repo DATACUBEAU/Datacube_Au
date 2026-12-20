@@ -46,7 +46,7 @@ internal class AuStreamingAnswer(
     suspend fun finish(): String {
         val finalRaw = raw.toString()
         val answer = withContext(Dispatchers.Default) {
-            ModelOutputCleaner.streamingVisible(finalRaw, sourceCount, final = true).trim()
+            au.datacube.app.ui.common.AuVisualController.finishStream(finalRaw, sourceCount)
         }
         check(answer.isNotBlank()) { "AU produced no visible answer. Try again." }
         emit(answer)

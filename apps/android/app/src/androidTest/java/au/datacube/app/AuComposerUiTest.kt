@@ -10,6 +10,9 @@ import androidx.compose.ui.test.onNodeWithText
 import au.datacube.app.data.rag.AuEffort
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
@@ -28,6 +31,26 @@ import org.junit.Test
 
 class AuComposerUiTest {
     @get:Rule val rule = createComposeRule()
+
+    @Test fun typingAtFiltersWithoutGivingUpTheEditor() {
+        rule.setContent {
+            var draft by remember { mutableStateOf("") }
+            DataCubeTheme {
+                AuComposer(draft, { draft = it }, {}, "Ask AU", true, true, visualsEnabled = true)
+            }
+        }
+        val input = rule.onNodeWithTag("au-composer-input")
+        input.performClick().performTextInput("Food 60, Travel 40 @")
+        rule.onNodeWithText("Flowchart").assertExists()
+        input.performTextInput("pi")
+        rule.onNodeWithText("Flowchart").assertDoesNotExist()
+        rule.onNodeWithText("Pie chart · source data").performClick()
+        input.assertIsFocused().assertTextEquals("Food 60, Travel 40 @call:pie ")
+        rule.onNodeWithTag("au-call-tag").performClick()
+        input.assertIsFocused()
+        rule.onNodeWithText("Flowchart").performScrollTo().performClick()
+        input.assertIsFocused().assertTextEquals("Food 60, Travel 40 @call:flow ")
+    }
 
     @Test fun unsupportedVoiceModelLeavesDraftAndTypingComposerIntact() {
         rule.setContent {
@@ -88,7 +111,7 @@ class AuComposerUiTest {
         rule.onNodeWithText("Auto · let AU choose").performClick()
         rule.runOnIdle { assertEquals("auto", selected) }
         rule.onNodeWithTag("au-call-tag").performClick()
-        rule.onNodeWithText("Motion simulation").performClick()
+        rule.onNodeWithText("Motion simulation").performScrollTo().performClick()
         rule.runOnIdle { assertEquals("motion", selected) }
     }
 

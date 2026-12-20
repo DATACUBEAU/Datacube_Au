@@ -2,9 +2,47 @@ package au.datacube.app.ui.common
 
 import au.datacube.app.data.rag.AuVisualPlan
 import org.junit.Assert.*
+import au.datacube.app.data.rag.AuFollowUp
+import au.datacube.app.data.rag.RagTurn
 import org.junit.Test
 
 class AuVisualControllerTest {
+    @Test fun pieNeedsRealValuesAndAcceptsThemOnTheNextTurn() {
+        val request = requireNotNull(AuChatVisuals.direct("@call:pie", RagTurn("Poster", "Starts at 7 PM")))
+        assertTrue(request.contains("whole"))
+        val reply = requireNotNull(AuChatVisuals.direct("Food 60%, Travel 40%", RagTurn("@call:pie", request)))
+        assertTrue(AuResponseParser.parse(reply).single() is AuResponseBlock.PieChart)
+        assertTrue(reply.contains("Food | 60"))
+        assertFalse(AuChatVisuals.direct("Food 60%, Travel 20% @call:pie", null).orEmpty().contains("[PIE]"))
+        assertNull(AuChatVisuals.direct("Explain food without charts @call:pie", null))
+    }
+
+    @Test fun summaryHeadingsCanRenderImmediatelyAsAVisualFollowUp() {
+        val turn = RagTurn("Summarise chapter 3", "**Neural networks:**\nFirst.\n**Memory:**\nSecond.")
+        val query = "Show a visual explanation"
+        assertTrue(AuFollowUp.resolve(query, listOf(turn), true).query.contains("chapter 3"))
+        val map = requireNotNull(AuChatVisuals.direct(query, turn))
+        assertTrue(AuResponseParser.parse(map).single() is AuResponseBlock.RelationshipMap)
+        assertTrue(map.contains("Neural networks"))
+    }
+
+    @Test fun acceptedOfferRetainsSpecificTopic() {
+        val turn = RagTurn("Define matter", "Matter occupies space. Would you like to explore states of matter?")
+        val result = AuFollowUp.resolve("Yes", listOf(turn), true)
+        assertTrue(result.contextual)
+        assertTrue(result.query.contains("states of matter"))
+    }
+
+    @Test fun safeStreamRecoveryRequiresValidCompleteRows() {
+        val answer = AuVisualController.finishStream("[MAP]\nEnergy\nNODE | a | Heat\nNODE | b | Ice\nEDGE | a | b | melts", 0)
+        assertTrue(AuResponseParser.parse(answer).single() is AuResponseBlock.RelationshipMap)
+        assertEquals("Useful text.", AuVisualController.finishStream("Useful text.\n[PIE] Partial\nA | 1\nB | 2", 0))
+    }
+
+    @Test fun answerDisplayKeepsActualNumbersAndCode() {
+        assertEquals("Layer 2. Use array[1] and `[2]`.", chatProse("Layer 2 [1]. Use array[1] and `[2]`.", 2))
+    }
+
     @Test fun genericVisualUsesOneSpecificContract() {
         val question = "Create a visual diagram of how this process works"
         val selection = AuVisualPlan.select(question)

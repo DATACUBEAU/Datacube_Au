@@ -1,5 +1,6 @@
 package au.datacube.app.ui.common
 
+import au.datacube.app.data.rag.ModelOutputCleaner
 import au.datacube.app.data.rag.AuTeachingPolicy
 import au.datacube.app.data.rag.AuVisualPlan
 
@@ -33,6 +34,25 @@ internal object AuVisualController {
     fun validates(selection: AuVisualPlan.Selection, payload: String): Boolean =
         AuResponseParser.parse(payload).singleOrNull()?.let { matches(it, selection) } == true
 
+    // Only recover a missing terminator when the entire payload passes the native parser.
+    fun finishStream(raw: String, sourceCount: Int): String {
+        val answer = ModelOutputCleaner.streamingVisible(raw, sourceCount, final = true).trim()
+        val warning = "An incomplete visual could not be rendered. Regenerate to try again."
+        if (!answer.endsWith(warning)) return answer
+        val prose = answer.removeSuffix(warning).trim()
+        val tag = Regex("""(?im)^\s*\[(MAP|TREE|SKETCH|WORKFLOW|FORMULA|TIMELINE|PEOPLE)]""")
+            .findAll(ModelOutputCleaner.visible(raw, sourceCount)).lastOrNull()?.groupValues?.get(1)?.uppercase()
+        if (tag != null) {
+            val candidate = runCatching {
+                ModelOutputCleaner.streamingVisible(raw.trimEnd() + "\n[/$tag]", sourceCount, final = true).trim()
+            }.getOrNull()
+            val payload = candidate?.removePrefix(prose)?.trim()
+            if (candidate != null && candidate.length <= 12000 && payload != null &&
+                validates(AuVisualPlan.Selection(AuVisualPlan.Kind.valueOf(tag)), payload)) return candidate
+        }
+        return prose.ifBlank { "The diagram was cut off. Which part should I focus on?" }
+    }
+
     private val numbered = Regex("""^\s*(\d{1,2})[.)]\s+(.+)$""")
     private val refusal = Regex("""\b(?:not enough (?:information|data|evidence)|insufficient (?:information|data|evidence)|could not verify|cannot verify|cannot (?:create|provide)|unable to)\b""", RegexOption.IGNORE_CASE)
     fun complete(question: String, answer: String): Result {
@@ -59,8 +79,15 @@ internal object AuVisualController {
                 }
             }
         }
+        if (selection.kind == AuVisualPlan.Kind.MAP && !refusal.containsMatchIn(answer)) {
+            AuChatVisuals.topicMap(answer)?.let { map ->
+                if (answer.length + map.length + 2 <= 12000)
+                    return Result(answer + "\n\n" + map, "Mapped the answer headings")
+            }
+        }
+        if (answer.startsWith("The diagram was cut off.")) return Result(answer)
         // Keep the actual answer, do not pretend the visual was delivered.
-        val note = "\n\n*The requested visual could not be rendered from this response.*"
+        val note = "\n\nThe requested visual could not be rendered from this response."
         return Result(if (refusal.containsMatchIn(answer) || answer.contains("visual could not be rendered", true) ||
             answer.length + note.length > 12_000) answer else answer + note,
             "Requested visual unavailable · retained answer")
