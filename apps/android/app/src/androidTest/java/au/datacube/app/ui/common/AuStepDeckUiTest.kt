@@ -10,6 +10,9 @@ import org.junit.Test
 
 class AuStepDeckUiTest {
     @get:Rule val composeRule=createComposeRule()
+    @Test fun citationFormattingWorksOnAndroid() {
+        org.junit.Assert.assertEquals("Layer 2. Use array[1].", chatProse("Layer 2 [1]. Use array[1].", 1))
+    }
     @Test fun navigationAndFullLessonAreAccessible() {
         composeRule.setContent {
             DataCubeTheme {

@@ -337,7 +337,7 @@ internal object AuResponseParser {
 }
 
 // Keep evidence markers in saved turns for grounding. Hide only known citations in prose.
-private val chatMarkup = Regex("""(?s)\x60\x60\x60.*?(?:\x60\x60\x60|$)|\x60[^\x60\n]*\x60|(?<![\w])\[(\d{1,3})](?!\()|\$\\text\{([a-zA-Z ]{1,32})}\$""")
+private val chatMarkup = Regex("""(?s)\x60\x60\x60.*?(?:\x60\x60\x60|$)|\x60[^\x60\n]*\x60|(?<![\w])\[(\d{1,3})](?!\()|\$\\text\{([a-zA-Z ]{1,32})\}\$""")
 internal fun chatProse(text: String, sourceCount: Int): String = buildString {
     var end = 0
     chatMarkup.findAll(text).forEach { m ->
