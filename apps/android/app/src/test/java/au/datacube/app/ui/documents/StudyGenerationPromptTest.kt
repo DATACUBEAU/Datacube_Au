@@ -11,6 +11,17 @@ class StudyGenerationPromptTest {
         RagEvidence("Chapter $it: " + "explanation ".repeat(250), it)
     }
 
+    @Test fun quickPreviewBoundsEvidenceAndKeepsCoverageDisclosure() {
+        val quick = StudyGenerationPrompt.prepare("Book", GeneratedStudyMode.NOTES,
+            passages, null, quickNotes = true)
+        assertEquals(4, quick.evidence.size)
+        assertTrue(quick.text.contains("150-220 words"))
+        assertTrue(quick.text.contains("selected passages"))
+        val regular = StudyGenerationPrompt.prepare("Book", GeneratedStudyMode.NOTES, passages, null)
+        assertEquals(8, regular.evidence.size)
+        assertTrue(regular.text.contains("350-550 words"))
+    }
+
     @Test fun revisionKeepsAttachedReferenceEvenWhenMainEvidenceIsLarge() {
         val marker = "SUPPLEMENTARY_FILE_SPECIFIC_EVIDENCE"
         val prepared = StudyGenerationPrompt.prepare(

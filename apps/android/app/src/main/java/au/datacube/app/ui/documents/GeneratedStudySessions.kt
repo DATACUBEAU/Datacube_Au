@@ -260,7 +260,7 @@ class GeneratedStudySession {
                 ) else StudyGenerationPrompt.prepare(
                     documentName, mode,
                     excerpts.map { RagEvidence(it.text, it.page) },
-                    attached, questionCount, questionStyle, focus, customInstruction
+                    attached, questionCount, questionStyle, focus, customInstruction, quickNotes = quick
                 )
                 withContext(Dispatchers.Main) {
                     // These are exactly the passages supplied to AU, not a larger
@@ -312,7 +312,7 @@ class GeneratedStudySession {
                         }
                     }
                     val notes = if (quick) generateStage(
-                        prepared.text.replace("350-550 words", "150-220 words"),
+                        prepared.text,
                         "Writing quick notes from selected passages", 640
                     ) else generateStage(prepared.text, "Generating study notes", 1500)
                     check(notes.isNotBlank()) { "AU did not produce readable study notes." }
