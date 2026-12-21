@@ -20,6 +20,7 @@ import android.speech.tts.Voice
 import au.datacube.app.audio.OfflineNarrationPreferences
 import au.datacube.app.audio.NeuralNarration
 import android.speech.tts.UtteranceProgressListener
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -202,7 +203,7 @@ private fun ToolPage(title: String, subtitle: String, content: @Composable Colum
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         content()
     }
@@ -1179,6 +1180,8 @@ fun SmartNoteWorkspace(
     val session = remember(documentId) {
         GeneratedStudySessions.get(documentId, GeneratedStudyMode.NOTES)
     }
+    var editing by remember(documentId) { mutableStateOf(false) }
+    var sourcesOpen by remember(documentId) { mutableStateOf(false) }
     var conceptTree by remember(documentId) { mutableStateOf(false) }
     var customInstruction by remember(documentId) { mutableStateOf("") }
     val orderPreferences = remember(context) {
@@ -1190,6 +1193,7 @@ fun SmartNoteWorkspace(
     var showOrderDialog by remember(documentId) { mutableStateOf(false) }
     var dontAskAgain by remember(documentId) { mutableStateOf(false) }
     val ready = LocalGenerativeEngine.installed(context)
+    val notesSpeech = rememberAuReadAloud("smart-notes:$documentId")
     fun startNotesGeneration(notesFirst: Boolean, fromDialog: Boolean = false) {
         if (fromDialog && dontAskAgain) {
             val choice = if (notesFirst) "notes" else "diagram"
@@ -1203,11 +1207,18 @@ fun SmartNoteWorkspace(
         session.generate(context, documentId, documentName, textPreview.orEmpty(),
             GeneratedStudyMode.NOTES, customInstruction = customInstruction.trim(),
             notesFirst = notesFirst)
-        if (session.working) customInstruction = ""
+        if (session.working) {
+            editing = false
+            sourcesOpen = false
+            conceptTree = !notesFirst
+            customInstruction = ""
+            notesSpeech.stop()
+        }
     }
-    val candidateConceptBlock = remember(session.response) {
-        Regex("""(?s)\[TREE] [^\n]+\n.*?\[/TREE]""").find(session.response)?.value
-            ?: Regex("""(?s)\[WORKFLOW] [^\n]+\n.*?\[/WORKFLOW]""").find(session.response)?.value
+    val visibleResult = if (session.working || session.restoring) "" else session.response
+    val candidateConceptBlock = remember(visibleResult) {
+        Regex("""(?s)\[TREE] [^\n]+\n.*?\[/TREE]""").find(visibleResult)?.value
+            ?: Regex("""(?s)\[WORKFLOW] [^\n]+\n.*?\[/WORKFLOW]""").find(visibleResult)?.value
     }
     val conceptBlock = remember(candidateConceptBlock) {
         candidateConceptBlock?.takeIf { raw ->
@@ -1217,19 +1228,20 @@ fun SmartNoteWorkspace(
             }
         }
     }
-    val notesText = remember(session.response, candidateConceptBlock) {
-        candidateConceptBlock?.let { session.response.replace(it, "").trim() } ?: session.response
+    val notesText = remember(visibleResult, candidateConceptBlock) {
+        candidateConceptBlock?.let { visibleResult.replace(it, "").trim() } ?: visibleResult
     }
     val sections = remember(notesText) { GeneratedStudySectionParser.parse(notesText) }
-    val notesSpeech = rememberAuReadAloud("smart-notes:$documentId")
-    LaunchedEffect(session.response) {
+    LaunchedEffect(visibleResult) {
         if (notesText.isBlank() && conceptBlock != null) conceptTree = true
     }
     LaunchedEffect(documentId, textPreview) { if (!textPreview.isNullOrBlank()) session.restoreNotes(context,documentId) }
 
-    ToolPage("Smart Note", "Generate grounded study notes and a separate concept diagram.") {
-        if (showOrderDialog) {
-            AlertDialog(
+    val hasResult = conceptBlock != null || notesText.isNotBlank()
+    val showForm = !session.working && !session.restoring && (editing || !hasResult)
+    ToolPage("Smart Notes", if (showForm) "Choose how much of the document to cover." else "") {
+        if (showOrderDialog && showForm) {
+            DataCubeDialog(
                 onDismissRequest = { showOrderDialog = false },
                 title = { Text("Choose what AU generates first") },
                 text = {
@@ -1249,7 +1261,8 @@ fun SmartNoteWorkspace(
         if (textPreview.isNullOrBlank()) {
             SourceUnavailableCard(previewLoading, null)
         } else {
-            ToolCard {
+            if (showForm) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (hasResult) TextButton(onClick = { editing = false }) { Text("Back to results") }
                 if (!ready) {
                     StudyModelSetup(onOpenModels)
                 }
@@ -1265,15 +1278,20 @@ fun SmartNoteWorkspace(
                 )
                 Button(
                     onClick = {
-                        conceptTree = false
                         session.generate(context, documentId, documentName, textPreview.orEmpty(),
                             GeneratedStudyMode.NOTES, customInstruction = customInstruction.trim(), quickNotes = true)
-                        if (session.working) customInstruction = ""
+                        if (session.working) {
+                            editing = false
+                            sourcesOpen = false
+                            conceptTree = false
+                            customInstruction = ""
+                            notesSpeech.stop()
+                        }
                     },
                     enabled = ready && !session.working && !session.restoring,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)
                 ) { Text("Quick notes") }
-                Text("One pass over selected passages. This preview leaves saved notes unchanged.",
+                Text("Uses selected passages. Your saved notes stay unchanged.",
                     style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(
                     onClick = {
@@ -1290,49 +1308,63 @@ fun SmartNoteWorkspace(
                     Spacer(Modifier.width(8.dp))
                     Text("Full notes and diagram")
                 }
-                Text("Scans in three-minute sessions. Tap again to resume saved batches. Writing notes and the diagram takes extra time.",
+                Text("Scans the whole document. You can resume a paused scan.",
                     style = MaterialTheme.typography.bodySmall)
                 if (preferredOrder != null && !session.working) {
                     TextButton(onClick = { dontAskAgain = preferredOrder != null; showOrderDialog = true }) {
                         Text("Change generation order")
                     }
                 }
-                if (session.restoring) Text("Opening saved notes…", style = MaterialTheme.typography.bodySmall)
-                if (session.working) {
-                    Spacer(Modifier.height(10.dp))
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text(session.stage, style = MaterialTheme.typography.bodySmall)
-                    StudyActivityTimeline(session.activitySteps, session.working)
-                    au.datacube.app.ui.common.AuElapsedFeedback(session.stage)
-                    TextButton(onClick = session::stop) { Text("Stop") }
-                }
-                session.error?.let { message ->
-                    Text(message, color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall)
+            }
+            if (session.restoring || session.working) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(when {
+                        session.restoring -> "Opening saved notes…"
+                        session.stage.contains("diagram", true) -> "Preparing your diagram…"
+                        session.stage.contains("batch", true) -> "Reading your document…"
+                        else -> "Writing your notes…"
+                    }, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    if (session.working) TextButton(onClick = session::stop) { Text("Stop") }
                 }
             }
-            if (session.response.isNotBlank()) {
-                if (!session.working) AuReadAloudAction(notesSpeech, 0, notesText)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FilterChip(
-                        modifier = Modifier.weight(1f),
-                        selected = !conceptTree,
-                        onClick = { conceptTree = false },
-                        label = { Text("Notes") }
-                    )
-                    FilterChip(
-                        modifier = Modifier.weight(1f),
-                        selected = conceptTree,
-                        onClick = { conceptTree = true },
-                        label = { Text("Diagram") }
-                    )
+            if (!session.working && !session.restoring) session.error?.let { message ->
+                Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            if (hasResult && !editing && !session.restoring && !session.working) {
+                val diagramVisible = conceptBlock != null && (conceptTree || notesText.isBlank())
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (notesText.isNotBlank() && conceptBlock != null) {
+                        Surface(Modifier.weight(1f), shape = RoundedCornerShape(24.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f)) {
+                            Row(Modifier.padding(4.dp)) {
+                                listOf("Notes", "Diagram").forEachIndexed { index, title ->
+                                    val active = diagramVisible == (index == 1)
+                                    Surface(selected = active, onClick = { conceptTree = index == 1; sourcesOpen = false },
+                                        modifier = Modifier.weight(1f), shape = RoundedCornerShape(20.dp),
+                                        color = androidx.compose.animation.animateColorAsState(
+                                            if (active) MaterialTheme.colorScheme.primaryContainer
+                                            else Color.Transparent, label = "Study selection").value) {
+                                        Row(Modifier.heightIn(min = 44.dp), horizontalArrangement = Arrangement.Center,
+                                            verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(if (index == 0) Icons.Outlined.Notes else Icons.Outlined.DeviceHub,
+                                                null, Modifier.size(17.dp))
+                                            Spacer(Modifier.width(5.dp))
+                                            Text(title, style = MaterialTheme.typography.labelLarge)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else Text(if (diagramVisible) "Diagram" else "Notes", Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleMedium)
+                    if (!diagramVisible) AuReadAloudAction(notesSpeech, 0, notesText)
+                    IconButton(onClick = { editing = true; sourcesOpen = false; notesSpeech.stop() }) {
+                        Icon(Icons.Outlined.Edit, "New instructions")
+                    }
                 }
-                Text(if (session.processedBlocks > 0) "Prepared by processing ${session.processedBlocks} document batches in order. The summary may omit details; consult the original." else "Based on selected source passages. Check the original document for complete coverage.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (conceptTree) {
-                    if (conceptBlock != null) AuRichResponse(conceptBlock)
-                    else Text(if (session.working) "Preparing concept map…" else "No separate diagram was generated. Regenerate to try again.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (diagramVisible && conceptBlock != null) {
+                    AuRichResponse(conceptBlock)
                 } else {
                     sections.forEach { section ->
                         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp),
@@ -1346,7 +1378,12 @@ fun SmartNoteWorkspace(
                         }
                     }
                 }
-                GeneratedSourceList(session.sources)
+                if (session.sources.isNotEmpty()) {
+                    TextButton(onClick = { sourcesOpen = !sourcesOpen }) {
+                        Text(if (sourcesOpen) "Hide sources" else if (session.processedBlocks > 0) "Sources" else "Selected passages")
+                    }
+                    AnimatedVisibility(visible = sourcesOpen) { GeneratedSourceList(session.sources) }
+                }
             }
         }
     }

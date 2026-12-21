@@ -338,10 +338,6 @@ class GeneratedStudySession {
                     val diagram = if (quick) "" else if (notesFirst) generateStage(diagramPrompt, "Generating diagram", 650) else diagramFirst
                     val treeBlock = Regex("""(?s)\[TREE][^\n]*\n.*?\[/TREE]""").find(diagram)?.value
                         ?.takeIf { raw -> au.datacube.app.ui.common.AuResponseParser.parse(raw).any { it is au.datacube.app.ui.common.AuResponseBlock.Tree } }
-                    if (treeBlock == null && !quick) withContext(Dispatchers.Main) {
-                        error = "Notes are ready, but AU could not create a valid diagram. Regenerate to try again."
-                        recordStage("Diagram validation needs attention")
-                    }
                     complete = notes + (treeBlock?.let { "\n\n$it" } ?: "")
                     withContext(Dispatchers.Main) { response = complete; recordStage("Checking generated study content") }
                 } else {
@@ -358,18 +354,30 @@ class GeneratedStudySession {
                     val hasConceptMap = blocks.any { it is au.datacube.app.ui.common.AuResponseBlock.Tree ||
                         it is au.datacube.app.ui.common.AuResponseBlock.Workflow }
                     if (!hasConceptMap) {
-                        val topics = GeneratedStudySectionParser.fallbackTopics(complete)
+                        val topics = GeneratedStudySectionParser.fallbackTopics(complete).ifEmpty {
+                            // Only use actual headings when the model omitted TOPIC markers.
+                            complete.lineSequence().mapNotNull { line ->
+                                Regex("""^#{1,3}\s+([^#\[\]|<>]{2,64})$""")
+                                    .matchEntire(line.trim())?.groupValues?.get(1)?.trim()
+                            }.distinct().take(4).toList()
+                        }
                         if (topics.isNotEmpty()) {
-                            val root = documentName.replace('|', ' ').replace('\n', ' ').replace('\r', ' ').trim().take(65).ifBlank { "Study notes" }
+                            val root = documentName.replace('|', ' ').replace('\n', ' ').replace('\r', ' ').trim().take(64).ifBlank { "Study notes" }
                             val tree = buildString {
                                 appendLine("[TREE] Study topics")
                                 appendLine("1 | 0 | $root |")
-                                topics.forEachIndexed { index, topic -> appendLine("${index + 2} | 1 | $topic | Topic") }
+                                topics.map { it.take(64) }.distinctBy { it.lowercase() }.filterNot { it.equals(root, true) }.forEachIndexed { index, topic -> appendLine("${index + 2} | 1 | $topic | Topic") }
                                 append("[/TREE]")
                             }
                             if (complete.length + tree.length + 2 <= 12_000 && au.datacube.app.ui.common.AuResponseParser.parse(tree).any {
                                 it is au.datacube.app.ui.common.AuResponseBlock.Tree
                             }) complete += "\n\n$tree"
+                        }
+                        if (!quick && au.datacube.app.ui.common.AuResponseParser.parse(complete).none {
+                                it is au.datacube.app.ui.common.AuResponseBlock.Tree ||
+                                    it is au.datacube.app.ui.common.AuResponseBlock.Workflow
+                            }) withContext(Dispatchers.Main) {
+                            error = "Notes are ready. AU couldn’t identify a diagram. Use Edit to try a more specific topic."
                         }
                     }
                 }

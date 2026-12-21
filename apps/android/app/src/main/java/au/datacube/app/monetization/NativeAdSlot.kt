@@ -46,20 +46,41 @@ internal fun rememberNativeAd(placement: NativeAdPlacement, accountId: String?):
     val stage by lifecycle.currentStateFlow.collectAsState()
     if (!stage.isAtLeast(Lifecycle.State.RESUMED)) return null
 
-    // One request per eligible screen session, outside lazy-list recycling.
+    // One delayed retry for an unavailable provider, outside lazy-list recycling.
     // A fresh state holder prevents the previous account/channel creative from
     // being drawn during the handoff to an asynchronous load.
     return key(session, placement, lifecycle) {
         val creative by produceState<NativeAdCreative?>(null) {
-            val result = session.router.request(session.configuration, placement, session.eligibility)
-            if (result is NativeAdRequestResult.Loaded) {
+            var result: NativeAdRequestResult = NativeAdRequestResult.UNAVAILABLE
+            for (attempt in 0..1) {
+                if (attempt > 0) kotlinx.coroutines.delay(60_000L)
+                reportAdState(session.accountId, "Requesting an ad…")
+                var received: NativeAdRequestResult? = null
+                try {
+                    val completed = kotlinx.coroutines.withTimeoutOrNull(30_000L) {
+                        received = session.router.request(session.configuration, placement, session.eligibility)
+                        true
+                    }
+                    if (completed == true) {
+                        result = received ?: NativeAdRequestResult.UNAVAILABLE
+                        received = null
+                    }
+                } finally {
+                    (received as? NativeAdRequestResult.Loaded)?.creative?.close()
+                }
+                if (result != NativeAdRequestResult.UNAVAILABLE) break
+                reportAdState(session.accountId, "No ad returned by provider")
+            }
+            val loaded = result as? NativeAdRequestResult.Loaded
+            if (loaded != null) {
                 try {
                     // Also release an asset returned by a provider after cancellation.
                     coroutineContext.ensureActive()
-                    value = result.creative
+                    reportAdState(session.accountId, "Ad received")
+                    value = loaded.creative
                     awaitCancellation()
                 } finally {
-                    result.creative.close()
+                    loaded.creative.close()
                 }
             }
         }
