@@ -1,6 +1,8 @@
 package au.datacube.app.ui.common
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -77,7 +79,9 @@ fun AuComposer(
     voiceNote: VoiceNoteConfig? = null,
     maxMessageChars: Int? = null,
     onCallVisual: ((String) -> Unit)? = null,
-    visualsEnabled: Boolean = onCallVisual != null
+    visualsEnabled: Boolean = onCallVisual != null,
+    stopping: Boolean = false,
+    cancelEdit: (() -> Unit)? = null
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var inputWidth by remember { mutableIntStateOf(0) }
@@ -171,6 +175,13 @@ fun AuComposer(
             modifier = Modifier.padding(start = 15.dp, top = 12.dp, end = 9.dp, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
+            cancelEdit?.let { cancel ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Edit, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text("Editing message", Modifier.weight(1f).padding(start = 10.dp), style = MaterialTheme.typography.labelLarge)
+                    IconButton(onClick = cancel) { Icon(Icons.Outlined.Close, "Cancel edit") }
+                }
+            }
             attachmentContent()
             BasicTextField(
                 value = draft,
@@ -192,7 +203,7 @@ fun AuComposer(
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
                         if (value.isEmpty()) {
                             Text(
-                                if (onStop != null) "AU is thinking…" else placeholder,
+                                if (stopping) "Stopping…" else if (onStop != null) "AU is thinking…" else placeholder,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodyLarge
                             )
@@ -236,14 +247,15 @@ fun AuComposer(
                 Spacer(Modifier.width(4.dp))
                 FilledIconButton(
                     onClick = onStop ?: onSend,
-                    enabled = onStop != null || (sendEnabled && (maxMessageChars == null || value.length <= maxMessageChars)),
-                    modifier = Modifier.size(44.dp),
+                    enabled = !stopping && onStop != null || (sendEnabled && (maxMessageChars == null || value.length <= maxMessageChars)),
+                    modifier = Modifier.size(48.dp),
                     shape = CircleShape
                 ) {
-                    Icon(
-                        if (onStop != null) Icons.Outlined.Stop else Icons.Outlined.ArrowUpward,
-                        contentDescription = if (onStop != null) "Stop generating" else sendDescription
-                    )
+                    if (stopping) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    else if (onStop != null) Box(Modifier.size(18.dp)
+                        .background(LocalContentColor.current, RoundedCornerShape(5.dp))
+                        .semantics { contentDescription = "Stop generating" })
+                    else Icon(Icons.Outlined.ArrowUpward, sendDescription)
                 }
             }
         }
@@ -358,3 +370,9 @@ private fun replaceCall(field: TextFieldValue, key: String): TextFieldValue {
     val prefix = (if (before.isEmpty()) "" else "$before ") + "@call:$key "
     return TextFieldValue(prefix + after, TextRange(prefix.length))
 }
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+internal fun Modifier.editableBubble(enabled: Boolean, edit: () -> Unit): Modifier =
+    if (!enabled) this else combinedClickable(
+        onLongClickLabel = "Edit message", onLongClick = edit, onClick = {}
+    )

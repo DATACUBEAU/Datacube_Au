@@ -1,5 +1,6 @@
 package au.datacube.app.ui.documents
 
+import au.datacube.app.ui.common.editableBubble
 import au.datacube.app.ui.common.DataCubeDialog
 import au.datacube.app.ui.common.AuComposer
 import au.datacube.app.ui.chat.GistAttachment
@@ -431,6 +432,15 @@ fun DocumentChatWorkspace(
         }
     }
     var prompt by remember(chatOwner, threadId, initialPrompt) { mutableStateOf(initialPrompt.orEmpty()) }
+    var editing by remember(session) { mutableStateOf<Pair<Int, au.datacube.app.ui.documents.ChatMessage>?>(null) }
+    var savedDraft by remember(session) { mutableStateOf("") }
+    val editTarget = editing
+    LaunchedEffect(session, editTarget, session.messages.size) {
+        if (editTarget != null && session.messages.getOrNull(editTarget.first) !== editTarget.second) {
+            editing = null
+            prompt = savedDraft
+        }
+    }
     var effort by remember(threadId) { mutableStateOf(au.datacube.app.data.rag.AuEffort.BALANCED) }
     var attached by remember(chatOwner, threadId) { mutableStateOf<GistAttachment?>(null) }
     var preparingAttachment by remember(chatOwner, threadId) { mutableStateOf(false) }
@@ -978,7 +988,14 @@ fun DocumentChatWorkspace(
                     val messageIndex = messages.lastIndex - reversedIndex
                     if (message.isUser) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            Surface(shape = RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                            val bubble = Modifier.editableBubble(
+                                session.editableQuestion(messageIndex + 1) != null && attached == null && !preparingAttachment
+                            ) {
+                                if (editing == null) savedDraft = prompt
+                                editing = messageIndex to message
+                                prompt = message.question
+                            }
+                            Surface(modifier = bubble, shape = RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp), color = MaterialTheme.colorScheme.primaryContainer) {
                                 if (message.audioPath != null) {
                                     VoiceNotePlayback(message.audioPath, message.question)
                                 } else {
@@ -1039,7 +1056,7 @@ fun DocumentChatWorkspace(
                                 Spacer(Modifier.height(8.dp))
                             }
                             val retryQuestion = session.regenerationQuestion(messageIndex)
-                            if (retryQuestion != null && (llmInstalled && threadIndex != null && !textPreview.isNullOrBlank() && !preparingAttachment)) {
+                            if (editing == null && retryQuestion != null && (llmInstalled && threadIndex != null && !textPreview.isNullOrBlank() && !preparingAttachment)) {
                                 TextButton(onClick = {
                                     val question = session.beginRegeneration(messageIndex) ?: return@TextButton
                                     speech.stop()
@@ -1091,11 +1108,30 @@ fun DocumentChatWorkspace(
             value = prompt,
             onValueChange = { prompt = it },
             maxMessageChars = au.datacube.app.data.rag.AuChatInputLimits.MAX_MESSAGE_CHARS,
-            onSend = { if (attached != null) sendAttached() else submitQuestion(prompt.trim()) },
+            stopping = session.stopping,
+            cancelEdit = if (editTarget == null) null else ({
+                editing = null
+                prompt = savedDraft
+            }),
+            onSend = {
+                val replacement = prompt.trim()
+                if (editTarget != null) {
+                    if (historyReady && threadIndex != null && llmInstalled && !textPreview.isNullOrBlank() && session.beginEdit(editTarget.first, editTarget.second, replacement)) {
+                        editing = null
+                        prompt = savedDraft
+                        speech.stop()
+                        followLatest = true
+                        submitQuestion(replacement, alreadyAdded = true)
+                    }
+                } else if (attached != null) sendAttached() else submitQuestion(prompt.trim())
+            },
             placeholder = "Ask AU about this document…",
             enabled = !session.searching && (onScheduleRequest != null || (historyReady && threadIndex != null && llmInstalled)),
             sendEnabled = !session.searching && !preparingAttachment &&
-                (if (attached != null) historyReady && threadIndex != null && llmInstalled && userTurns < ConversationWindow.MAX_USER_TURNS
+                (if (editTarget != null) prompt.isNotBlank() && historyReady && threadIndex != null && llmInstalled && !textPreview.isNullOrBlank() &&
+                    au.datacube.app.data.rag.AuMemoryCommand.parse(prompt.trim()) == null &&
+                    !au.datacube.app.schedule.AuScheduleIntent.matches(prompt.trim())
+                 else if (attached != null) historyReady && threadIndex != null && llmInstalled && userTurns < ConversationWindow.MAX_USER_TURNS
                 else prompt.isNotBlank() && ((onScheduleRequest != null && au.datacube.app.schedule.AuScheduleIntent.matches(prompt)) ||
                     (historyReady && threadIndex != null && llmInstalled &&
                         userTurns < ConversationWindow.MAX_USER_TURNS && !textPreview.isNullOrBlank()))),
@@ -1103,8 +1139,8 @@ fun DocumentChatWorkspace(
             visualsEnabled = true,
             effort = effort,
             onEffortChange = { effort = it },
-            onStop = if (session.searching) ({ session.activeRequest?.cancel() }) else null,
-            leadingActions = {
+            onStop = if (session.searching) ({ session.stopGeneration() }) else null,
+            leadingActions = { if (editing == null) {
                 key(chatOwner, threadId) {
                     GistAttachmentMenu(
                         enabled = historyReady && threadIndex != null && llmInstalled && !session.searching &&
@@ -1115,8 +1151,8 @@ fun DocumentChatWorkspace(
                         onError = { attachmentError = it }
                     )
                 }
-            },
-            voiceNote = VoiceNoteConfig(
+            } },
+            voiceNote = if (editing != null) null else VoiceNoteConfig(
                     ownerId = chatOwner,
                     sessionId = threadId,
                     enabled = historyReady && !session.searching && !preparingAttachment && attached == null && threadIndex != null && llmInstalled &&

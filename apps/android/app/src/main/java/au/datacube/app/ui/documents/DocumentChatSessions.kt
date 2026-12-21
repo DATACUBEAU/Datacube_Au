@@ -65,6 +65,10 @@ internal class DocumentChatSession(
 
     fun beginRegeneration(index: Int): String? {
         val question = regenerationQuestion(index) ?: return null
+        if (index != messages.lastIndex) {
+            if (!beginEdit(index - 1, messages[index - 1], question)) return null
+            return question
+        }
         val previous = messages[index]
         if (previous.answer.isNotBlank() && previous.generationError == null) {
             alternate = previous
@@ -86,7 +90,7 @@ internal class DocumentChatSession(
 
     fun publishAnswer(index: Int, answer: String) {
         val turn = messages.getOrNull(index) ?: return
-        if (turn.answer == answer || !turn.generating) return
+        if (stopping || turn.answer == answer || !turn.generating) return
         val first = turn.firstVisibleMs ?: if (answer.isNotBlank() && requestStartedAt > 0L)
             (android.os.SystemClock.elapsedRealtime() - requestStartedAt).coerceAtLeast(0L) else null
         messages[index] = turn.copy(answer = answer, firstVisibleMs = first)
@@ -141,10 +145,39 @@ internal class DocumentChatSession(
         return job
     }
 
-    /** Only the latest ordinary text exchange can be regenerated without
-     * replaying a voice note, memory command, scheduling action or attachment. */
+    private var laterTurns by mutableStateOf(emptyList<ChatMessage>())
+    var stopping by mutableStateOf(false)
+        private set
+
+    fun stopGeneration() {
+        val job = activeRequest ?: return
+        if (!searching || stopping) return
+        stopping = true
+        searchingStage = "Stopping…"
+        job.cancel()
+    }
+
     fun regenerationQuestion(index: Int): String? {
-        if (!historyReady || searching || index != messages.lastIndex || index < 1) return null
+        if (index != messages.lastIndex && messages.getOrNull(index)?.generationError == null) return null
+        return editableQuestion(index)
+    }
+
+    fun beginEdit(index: Int, original: ChatMessage, replacement: String): Boolean {
+        if (messages.getOrNull(index) !== original || editableQuestion(index + 1) == null ||
+            replacement.isBlank() || !au.datacube.app.data.rag.AuChatInputLimits.allowed(replacement) ||
+            au.datacube.app.data.rag.AuMemoryCommand.parse(replacement) != null ||
+            au.datacube.app.schedule.AuScheduleIntent.matches(replacement)) return false
+        alternate = null
+        alternateIndex = -1
+        // Keep future turns out of the model context, but include them in every saved snapshot.
+        laterTurns = messages.drop(index + 2)
+        messages.subList(index + 1, messages.size).clear()
+        messages[index] = original.copy(question = replacement)
+        return true
+    }
+
+    fun editableQuestion(index: Int): String? {
+        if (!historyReady || searching || index > messages.lastIndex || index < 1) return null
         val answer = messages[index]
         val user = messages[index - 1]
         if (answer.isUser || answer.generating || !user.isUser || user.audioPath != null || user.imageBytes != null ||
@@ -163,7 +196,13 @@ internal class DocumentChatSession(
     /** Assign before running: even an immediate local reply must clear the correct job. */
     fun launchRequest(block: suspend CoroutineScope.() -> Unit) {
         val job = scope.launch(start = CoroutineStart.LAZY) {
-            LocalComputeGate.interactiveRequest { block(this@launch) }
+            val first = messages.size
+            try {
+                LocalComputeGate.interactiveRequest { block(this@launch) }
+            } finally {
+                // Cancellation before admission skips the screen's own finally block.
+                if (activeRequest === coroutineContext[Job]) finishRequest(first, requestStartedAt, false) {}
+            }
         }
         activeRequest = job
         job.start()
@@ -208,7 +247,12 @@ internal class DocumentChatSession(
             } finally {
                 historyReady = true
             }
-            snapshotFlow { messages.toList() }.collectLatest { turns ->
+            snapshotFlow {
+                val current = messages.toList()
+                if (laterTurns.isNotEmpty() && current.lastOrNull()?.isUser == true)
+                    current + ChatMessage(current.last().question, emptyList(), false, generating = true) + laterTurns
+                else current + laterTurns
+            }.collectLatest { turns ->
                 delay(650)
                 try {
                     store.save(historyKey, turns.map { item ->
@@ -284,6 +328,9 @@ internal class DocumentChatSession(
                 if (!turn.isUser && turn.generating) messages[index] = turn.copy(
                     generating = false, generationError = if (successful) "Response could not finish." else "Reply stopped.")
             }
+            if (stopping && messages.lastOrNull()?.isUser == true) {
+                messages.add(ChatMessage(messages.last().question, emptyList(), false, generationError = "Reply stopped."))
+            }
             recordWorkDuration(firstIndex, startedAt)
             val completed = if (successful) messages.drop(firstIndex.coerceAtLeast(0)).lastOrNull {
                 !it.isUser && !it.generating && it.generationError == null &&
@@ -294,6 +341,9 @@ internal class DocumentChatSession(
                 android.util.Log.w("AuChat", "Response notification could not be delivered", it)
             }
         } finally {
+            if (laterTurns.isNotEmpty()) messages.addAll(laterTurns)
+            laterTurns = emptyList()
+            stopping = false
             searching = false
             searchingStage = ""
             activitySteps.clear()

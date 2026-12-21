@@ -1,5 +1,6 @@
 package au.datacube.app.ui.chat
 
+import au.datacube.app.ui.common.editableBubble
 import android.os.SystemClock
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
@@ -148,6 +149,15 @@ fun DiscsScreen(
     // No global workspace files can enter source retrieval through this argument.
     val library = documents.map { it.document }
     var prompt by remember(ownerId, threadId) { mutableStateOf("") }
+    var editing by remember(session) { mutableStateOf<Pair<Int, au.datacube.app.ui.documents.ChatMessage>?>(null) }
+    var savedDraft by remember(session) { mutableStateOf("") }
+    val editTarget = editing
+    LaunchedEffect(session, editTarget, session.messages.size) {
+        if (editTarget != null && session.messages.getOrNull(editTarget.first) !== editTarget.second) {
+            editing = null
+            prompt = savedDraft
+        }
+    }
     var effort by remember(threadId) { mutableStateOf(au.datacube.app.data.rag.AuEffort.BALANCED) }
     var attachment by remember(ownerId, threadId) { mutableStateOf<GistAttachment?>(null) }
     var preparingAttachment by remember(ownerId, threadId) { mutableStateOf(false) }
@@ -605,9 +615,16 @@ fun DiscsScreen(
                     val messageIndex = turns.lastIndex - reversedIndex
                     if (message.isUser) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            val bubble = Modifier.editableBubble(
+                                session.editableQuestion(messageIndex + 1) != null && attachment == null && !preparingAttachment
+                            ) {
+                                if (editing == null) savedDraft = prompt
+                                editing = messageIndex to message
+                                prompt = message.question
+                            }
                             Surface(color = MaterialTheme.colorScheme.primaryContainer,
                                 shape = RoundedCornerShape(20.dp, 20.dp, 5.dp, 20.dp),
-                                modifier = Modifier.widthIn(max = 340.dp)) {
+                                modifier = bubble.widthIn(max = 340.dp)) {
                                 if (message.audioPath != null) {
                                     VoiceNotePlayback(message.audioPath, message.question)
                                 } else {
@@ -648,7 +665,7 @@ fun DiscsScreen(
                                     color = MaterialTheme.colorScheme.error,
                                     style = MaterialTheme.typography.bodySmall) }
                                 val retryQuestion = session.regenerationQuestion(messageIndex)
-                                if (retryQuestion != null && (modelReady && !historyBusy && !preparingAttachment)) {
+                                if (editing == null && retryQuestion != null && (modelReady && !historyBusy && !preparingAttachment)) {
                                     TextButton(onClick = {
                                         val question = session.beginRegeneration(messageIndex) ?: return@TextButton
                                         speech.stop()
@@ -723,20 +740,39 @@ fun DiscsScreen(
             value = prompt,
             onValueChange = { prompt = it },
             maxMessageChars = au.datacube.app.data.rag.AuChatInputLimits.MAX_MESSAGE_CHARS,
-            onSend = { if (attachment != null) sendAttachment() else send() },
+            stopping = session.stopping,
+            cancelEdit = if (editTarget == null) null else ({
+                editing = null
+                prompt = savedDraft
+            }),
+            onSend = {
+                val replacement = prompt.trim()
+                if (editTarget != null) {
+                    if (ready && !needsCollectionModel && !historyBusy && session.beginEdit(editTarget.first, editTarget.second, replacement)) {
+                        editing = null
+                        prompt = savedDraft
+                        speech.stop()
+                        followLatest = true
+                        send(replacement, alreadyAdded = true)
+                    }
+                } else if (attachment != null) sendAttachment() else send()
+            },
             placeholder = if (collectionId == null) "Ask Gist anything…"
                 else "Ask AU about this collection…",
             enabled = !session.searching && !historyBusy,
             sendEnabled = !historyBusy && !session.searching && !preparingAttachment &&
-                (if (attachment != null) ready && modelReady && userTurns < ConversationWindow.MAX_USER_TURNS
+                (if (editTarget != null) prompt.isNotBlank() && ready && !needsCollectionModel && !historyBusy &&
+                    au.datacube.app.data.rag.AuMemoryCommand.parse(prompt.trim()) == null &&
+                    !au.datacube.app.schedule.AuScheduleIntent.matches(prompt.trim())
+                 else if (attachment != null) ready && modelReady && userTurns < ConversationWindow.MAX_USER_TURNS
                  else prompt.isNotBlank() && (AuScheduleIntent.matches(prompt) || (ready && !needsCollectionModel &&
                     userTurns < ConversationWindow.MAX_USER_TURNS))),
             sendDescription = "Send Gist message",
             visualsEnabled = true,
             effort = effort,
             onEffortChange = { effort = it },
-            onStop = if (session.searching) ({ session.activeRequest?.cancel() }) else null,
-            leadingActions = {
+            onStop = if (session.searching) ({ session.stopGeneration() }) else null,
+            leadingActions = { if (editing == null) {
                 if (collectionId == null) key(ownerId, threadId) {
                     GistAttachmentMenu(
                         enabled = ready && modelReady && !historyBusy && !session.searching && userTurns < ConversationWindow.MAX_USER_TURNS,
@@ -746,8 +782,8 @@ fun DiscsScreen(
                         onError = { attachmentError = it }
                     )
                 }
-            },
-            voiceNote = VoiceNoteConfig(
+            } },
+            voiceNote = if (editing != null) null else VoiceNoteConfig(
                     ownerId = ownerId,
                     sessionId = threadId,
                     enabled = ready && !needsCollectionModel && !historyBusy && !session.searching && !preparingAttachment && attachment == null &&
