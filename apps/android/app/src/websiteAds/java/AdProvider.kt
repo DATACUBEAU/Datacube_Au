@@ -58,14 +58,12 @@ internal class StartIoNativeAdapter(private val context: Context) : NativeAdAdap
                     finish(null)
                     return
                 }
-                val privacy = StartAppNativeAd.getPrivacyURL()?.let(Uri::parse)
-                if (privacy?.scheme != "https" || privacy.host.isNullOrBlank()) {
-                    finish(null)
-                    return
-                }
+                val privacy = runCatching { StartAppNativeAd.getPrivacyURL()?.let(Uri::parse) }
+                    .getOrNull()?.takeIf { it.scheme == "https" && !it.host.isNullOrBlank() }
+                    ?: Uri.parse("https://www.start.io/policy/privacy-policy/")
                 finish(ProviderCreative(bind = { host ->
                     val column = LinearLayout(host).apply { orientation = LinearLayout.VERTICAL }
-                    val privacyButton = column.line("Start.io ad privacy")
+                    val privacyButton = column.line("Ad privacy")
                     privacyButton.setOnClickListener {
                         try {
                             host.startActivity(Intent(Intent.ACTION_VIEW, privacy).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

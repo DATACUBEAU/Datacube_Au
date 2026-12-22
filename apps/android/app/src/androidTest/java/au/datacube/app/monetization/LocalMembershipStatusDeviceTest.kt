@@ -10,6 +10,22 @@ class LocalMembershipStatusDeviceTest {
         .put("checkedAt", "2026-12-01T12:00:00Z")
         .put("checkoutEnabled", false).put("adsEnabled", false)
         .put("rewardsEnabled", false).put("cloudEnabled", false)
+    @Test fun switchingFromPaidToFreeRequiresFreshMatchingEligibility() {
+        val channel = DistributionAdChannel.WEBSITE
+        val paid = payload().toString()
+        val free = payload().put("userId", "account-b").put("plan", "free")
+            .put("entitlementEndsAt", JSONObject.NULL).put("adsEnabled", true)
+            .put("distribution", JSONObject().put("channel", "website").put("provider", "startio")
+                .put("updateMode", "direct").put("adsEnabled", true)).toString()
+        fun read(body: String, account: String) =
+            LocalMembershipClient.parse(body, account, channel, native = true).nativeAllowed
+        assertFalse(read(paid, "account-a"))
+        assertTrue(runCatching { read(paid, "account-b") }.isFailure)
+        assertTrue(read(free, "account-b"))
+        assertTrue(runCatching { read(free, "account-a") }.isFailure)
+        assertFalse(read(paid, "account-a"))
+    }
+
     @Test fun nativeServingRequiresMatchingChannelFreePlanAndExplicitRequest() {
         val channel = DistributionAdChannel.WEBSITE
         val policy = JSONObject().put("channel","website").put("provider","startio")

@@ -50,21 +50,23 @@ internal fun rememberNativeAd(placement: NativeAdPlacement, accountId: String?):
     if (NativeAdGate.availability(session.configuration, placement, session.eligibility) !=
         NativeAdAvailability.AVAILABLE) return null
 
-    // One delayed retry for an unavailable provider, outside lazy-list recycling.
+    // Keep retries outside lazy-list recycling and stop when the slot leaves composition.
     // A fresh state holder prevents the previous account/channel creative from
     // being drawn during the handoff to an asynchronous load.
     return key(session, placement, lifecycle) {
         val creative by produceState<NativeAdCreative?>(null) {
             var result: NativeAdRequestResult = NativeAdRequestResult.UNAVAILABLE
-            for (attempt in 0..1) {
-                if (attempt > 0) kotlinx.coroutines.delay(60_000L)
+            var retryDelay = 60_000L
+            while (true) {
                 reportAdState(session.accountId, "Requesting an ad…")
                 var received: NativeAdRequestResult? = null
+                val timedOut: Boolean
                 try {
                     val completed = kotlinx.coroutines.withTimeoutOrNull(30_000L) {
                         received = session.router.request(session.configuration, placement, session.eligibility)
                         true
                     }
+                    timedOut = completed == null
                     if (completed == true) {
                         result = received ?: NativeAdRequestResult.UNAVAILABLE
                         received = null
@@ -73,12 +75,13 @@ internal fun rememberNativeAd(placement: NativeAdPlacement, accountId: String?):
                     (received as? NativeAdRequestResult.Loaded)?.creative?.close()
                 }
                 if (result != NativeAdRequestResult.UNAVAILABLE) break
-                reportAdState(session.accountId, "No ad returned by provider")
+                reportAdState(session.accountId, if (timedOut) "Ad request timed out" else "No ad available")
+                if (session.configuration.mode == AdServingMode.LIVE) value = LocalStudyPromotion
+                else if (retryDelay > 60_000L) break
+                kotlinx.coroutines.delay(retryDelay)
+                retryDelay = (retryDelay * 2).coerceAtMost(300_000L)
             }
             val loaded = result as? NativeAdRequestResult.Loaded
-            if (loaded == null && result == NativeAdRequestResult.UNAVAILABLE && session.configuration.mode == AdServingMode.LIVE) {
-                value = LocalStudyPromotion
-            }
             if (loaded != null) {
                 try {
                     // Also release an asset returned by a provider after cancellation.
@@ -108,7 +111,7 @@ internal fun NativeAdCard(creative: NativeAdCreative, onDismiss: () -> Unit) {
                     Icon(Icons.Outlined.Close, contentDescription = "Dismiss advertisement")
                 }
             }
-            creative.Content()
+            key(creative) { creative.Content() }
         }
     }
 }

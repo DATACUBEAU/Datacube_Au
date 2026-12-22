@@ -42,14 +42,14 @@ internal fun NativeAdPrivacy(account: String) {
         // Only an explicit user action can undo a refusal saved by older releases.
         prefs.edit().remove(account).apply()
         consentRevision++
-    }) { Text("Allow provider ads") }
+    }) { Text("Allow network ads") }
     if (!restricted && prefs.contains(account)) TextButton(onClick = {
         prefs.edit().putBoolean(account, false).apply()
         consentRevision++
     }) { Text("Withdraw previous consent") }
     if (!restricted) TextButton(onClick = {
         runCatching { AdProvider.privacy(activity) }
-    }) { Text("Ad provider privacy options") }
+    }) { Text("Ad privacy options") }
 }
 
 @Composable
@@ -101,13 +101,14 @@ private fun productionSession(account: String, activity: Activity, config: Nativ
         }
     }
     if (!eligible) return null
+    val localSession = remember(account, config) {
+        NativeAdSession(account, config, NativeAdRouter(), NativeAdEligibility(
+            providerReady = false, networkAllowed = false, membershipAllowed = eligible,
+            online = false, foreground = true, adFree = false, busy = false))
+    }
     if (!networkAllowed) {
         LaunchedEffect(account) { reportAdState(account, "Local promotions only · previous privacy choice") }
-        return remember(account, config) {
-            NativeAdSession(account, config, NativeAdRouter(), NativeAdEligibility(
-                providerReady = false, networkAllowed = false, membershipAllowed = eligible,
-                online = false, foreground = true, adFree = false, busy = false))
-        }
+        return localSession
     }
     val session by produceState<NativeAdSession?>(null, account, activity, consentRevision) {
         while (true) {
@@ -116,6 +117,7 @@ private fun productionSession(account: String, activity: Activity, config: Nativ
                 val adapter = withTimeoutOrNull(90_000L) { AdProvider.prepare(activity) }
                 if (adapter == null || adapter.provider != config.provider || !activity.online()) {
                     reportAdState(account, "Provider unavailable · check connection and privacy options")
+                    value = localSession
                     // Do not repeatedly reopen a provider privacy form.
                     if (adapter == null && config.channel == DistributionAdChannel.OPPO) return@produceState
                     kotlinx.coroutines.delay(60_000L)
@@ -129,6 +131,7 @@ private fun productionSession(account: String, activity: Activity, config: Nativ
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) {
                 reportAdState(account, "Provider setup failed")
+                value = localSession
                 kotlinx.coroutines.delay(60_000L)
             }
         }
