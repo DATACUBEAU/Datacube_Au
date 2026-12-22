@@ -38,13 +38,17 @@ internal val LocalNativeAdSession = staticCompositionLocalOf<NativeAdSession?> {
 @Composable
 internal fun rememberNativeAd(placement: NativeAdPlacement, accountId: String?): NativeAdCreative? {
     val session = LocalNativeAdSession.current ?: return null
-    if (accountId.isNullOrBlank() || session.accountId != accountId ||
-        NativeAdGate.availability(session.configuration, placement, session.eligibility) != NativeAdAvailability.AVAILABLE) {
-        return null
-    }
+    if (accountId.isNullOrBlank() || session.accountId != accountId) return null
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val stage by lifecycle.currentStateFlow.collectAsState()
     if (!stage.isAtLeast(Lifecycle.State.RESUMED)) return null
+
+    if (session.configuration.mode == AdServingMode.LIVE && !au.datacube.app.BuildConfig.DEBUG &&
+        NativeAdPolicy.allowsLocalPromotion(placement, session.eligibility)) {
+        return LocalStudyPromotion
+    }
+    if (NativeAdGate.availability(session.configuration, placement, session.eligibility) !=
+        NativeAdAvailability.AVAILABLE) return null
 
     // One delayed retry for an unavailable provider, outside lazy-list recycling.
     // A fresh state holder prevents the previous account/channel creative from
@@ -72,6 +76,9 @@ internal fun rememberNativeAd(placement: NativeAdPlacement, accountId: String?):
                 reportAdState(session.accountId, "No ad returned by provider")
             }
             val loaded = result as? NativeAdRequestResult.Loaded
+            if (loaded == null && result == NativeAdRequestResult.UNAVAILABLE && session.configuration.mode == AdServingMode.LIVE) {
+                value = LocalStudyPromotion
+            }
             if (loaded != null) {
                 try {
                     // Also release an asset returned by a provider after cancellation.
@@ -104,4 +111,14 @@ internal fun NativeAdCard(creative: NativeAdCreative, onDismiss: () -> Unit) {
             creative.Content()
         }
     }
+}
+
+// First-party copy only. No SDK, network, tracking, or impression reporting.
+private object LocalStudyPromotion : NativeAdCreative {
+    @Composable override fun Content() {
+        Text("DataCube AU · Smart Notes", style = MaterialTheme.typography.titleMedium)
+        Text("Turn a document into revision notes and a diagram. Open Study tools to get started.",
+            style = MaterialTheme.typography.bodyMedium)
+    }
+    override fun close() = Unit
 }

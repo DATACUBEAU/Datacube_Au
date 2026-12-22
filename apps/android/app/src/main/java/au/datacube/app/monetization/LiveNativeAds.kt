@@ -38,7 +38,7 @@ internal fun reportAdState(account: String, message: String) {
 internal fun NativeAdPrivacy(account: String) {
     val activity = LocalContext.current.hostActivity() ?: return
     val prefs = activity.choices()
-    val optedIn = remember(account, consentRevision) { prefs.getBoolean(account, false) }
+    val restricted = remember(account, consentRevision) { !prefs.getBoolean(account, true) }
     val provider = if (DistributionAdChannel.current() == DistributionAdChannel.WEBSITE) "Start.io" else "AdMob"
     val message = adStatus?.takeIf { it.first == account }?.second ?: "Checking availability…"
     Text("$provider · $message", style = MaterialTheme.typography.bodySmall,
@@ -46,11 +46,17 @@ internal fun NativeAdPrivacy(account: String) {
     if (message.contains("failed") || message.startsWith("Provider unavailable") || message.startsWith("No ad")) {
         TextButton(onClick = { consentRevision++ }) { Text("Retry ad connection") }
     }
-    TextButton(onClick = {
+    Text("Free memberships include ads. Ad-free memberships do not.", style = MaterialTheme.typography.bodySmall)
+    if (restricted) TextButton(onClick = {
+        // Only an explicit user action can undo a refusal saved by older releases.
         prefs.edit().remove(account).apply()
         consentRevision++
-    }) { Text(if (optedIn) "Withdraw ad consent and review options" else "Review advertising choices") }
-    if (optedIn) TextButton(onClick = {
+    }) { Text("Allow provider ads") }
+    if (!restricted && prefs.contains(account)) TextButton(onClick = {
+        prefs.edit().putBoolean(account, false).apply()
+        consentRevision++
+    }) { Text("Withdraw previous consent") }
+    if (!restricted) TextButton(onClick = {
         runCatching { AdProvider.privacy(activity) }
     }) { Text("Ad provider privacy options") }
 }
@@ -63,20 +69,15 @@ internal fun rememberProductionAds(account: String, visible: Boolean): NativeAdS
     if (!visible || state != Lifecycle.State.RESUMED) return null
     val config = remember { NativeAdConfiguration.current().copy(mode = AdServingMode.LIVE) }
     val prefs = activity.choices()
-    val consent = remember(account, consentRevision) {
-        if (prefs.contains(account)) prefs.getBoolean(account, false) else null
+    val networkAllowed = remember(account, consentRevision) {
+        prefs.getBoolean(account, true)
     }
-    if (consent == false) {
-        LaunchedEffect(account) { reportAdState(account, "Advertising declined") }
-        return null
-    }
-    return key(account, activity, consentRevision) { productionSession(account, activity, config, consent) }
+    return key(account, activity, consentRevision) { productionSession(account, activity, config, networkAllowed) }
 }
 
 @Composable
 private fun productionSession(account: String, activity: Activity, config: NativeAdConfiguration,
-    consent: Boolean?): NativeAdSession? {
-    val prefs = activity.choices()
+    networkAllowed: Boolean): NativeAdSession? {
     var eligible by remember(account, activity) { mutableStateOf(false) }
     LaunchedEffect(account, activity) {
         reportAdState(account, "Checking availability…")
@@ -104,18 +105,13 @@ private fun productionSession(account: String, activity: Activity, config: Nativ
         }
     }
     if (!eligible) return null
-    if (consent == null) {
-        fun choose(agreed: Boolean) {
-            prefs.edit().putBoolean(account, agreed).apply()
-            consentRevision++
+    if (!networkAllowed) {
+        LaunchedEffect(account) { reportAdState(account, "Local promotions only · previous privacy choice") }
+        return remember(account, config) {
+            NativeAdSession(account, config, NativeAdRouter(), NativeAdEligibility(
+                providerReady = false, networkAllowed = false, membershipAllowed = eligible,
+                online = false, foreground = true, adFree = false, busy = false))
         }
-        val name = if (config.channel == DistributionAdChannel.WEBSITE) "Start.io" else "Google AdMob"
-        au.datacube.app.ui.common.DataCubeDialog(onDismissRequest = { choose(false) },
-            title = { Text("Support AU with native ads?") },
-            text = { Text("If you are 18 or older, you can allow $name to use device identifiers, IP address and ad interactions to deliver and measure ads. AU keeps your documents, chat and recordings private. You can decline and keep studying, or change your choice in Settings.") },
-            confirmButton = { TextButton(onClick = { choose(true) }) { Text("I’m 18+ and agree") } },
-            dismissButton = { TextButton(onClick = { choose(false) }) { Text("No thanks") } })
-        return null
     }
     val session by produceState<NativeAdSession?>(null, account, activity, consentRevision) {
         try {
@@ -126,7 +122,7 @@ private fun productionSession(account: String, activity: Activity, config: Nativ
                 return@produceState
             }
             val policy = NativeAdEligibility(providerReady = adapter.provider == config.provider,
-                consentAllowsAds = consent, ageEligible = consent, online = activity.online(),
+                networkAllowed = networkAllowed, membershipAllowed = eligible, online = activity.online(),
                 foreground = true, adFree = false, busy = false)
             value = NativeAdSession(account, config, NativeAdRouter(listOf(adapter)), policy)
         } catch (e: CancellationException) { throw e }

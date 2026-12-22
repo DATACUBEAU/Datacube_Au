@@ -91,7 +91,7 @@ internal fun SyntheticRewardOffer(
     key(ledger, request, channel, fixtureKey) {
         // OPPO's policy on task-completion ads requires a separate publisher decision.
         val allowed by rememberUpdatedState(channel == DistributionAdChannel.WEBSITE &&
-            eligibility.providerReady && eligibility.consentAllowsAds && eligibility.ageEligible &&
+            eligibility.providerReady && eligibility.networkAllowed && eligibility.membershipAllowed &&
             eligibility.online && eligibility.foreground && !eligibility.busy && !eligibility.adFree)
         val choice = remember { CompletableDeferred<Boolean>() }
         var offering by remember { mutableStateOf(false) }

@@ -31,6 +31,8 @@ internal object AdProvider {
         if (!initialized) {
             com.startapp.sdk.adsbase.StartAppAd.disableSplash()
             StartAppSDK.init(activity.applicationContext, BuildConfig.NATIVE_APP_ID, false)
+            // Never infer permission to personalize from a free membership.
+            StartAppSDK.setUserConsent(activity.applicationContext, "pas", System.currentTimeMillis(), false)
             StartAppSDK.enableReturnAds(false)
             initialized = true
         }

@@ -5,8 +5,8 @@ enum class NativeAdPlacement { HOME, DOCUMENT_OVERVIEW, SETTINGS, CHAT, READER, 
 
 data class NativeAdEligibility(
     val providerReady: Boolean,
-    val consentAllowsAds: Boolean,
-    val ageEligible: Boolean,
+    val networkAllowed: Boolean,
+    val membershipAllowed: Boolean,
     val online: Boolean,
     val foreground: Boolean,
     val adFree: Boolean,
@@ -14,8 +14,12 @@ data class NativeAdEligibility(
 )
 
 object NativeAdPolicy {
+    fun allowsLocalPromotion(placement: NativeAdPlacement, state: NativeAdEligibility): Boolean =
+        !state.networkAllowed && state.membershipAllowed && !state.adFree && state.foreground && !state.busy &&
+            placement in setOf(NativeAdPlacement.HOME, NativeAdPlacement.DOCUMENT_OVERVIEW, NativeAdPlacement.SETTINGS)
+
     fun allows(placement: NativeAdPlacement, state: NativeAdEligibility): Boolean =
         placement in setOf(NativeAdPlacement.HOME, NativeAdPlacement.DOCUMENT_OVERVIEW, NativeAdPlacement.SETTINGS) &&
-            state.providerReady && state.consentAllowsAds && state.ageEligible &&
+            state.providerReady && state.networkAllowed && state.membershipAllowed &&
             state.online && state.foreground && !state.adFree && !state.busy
 }

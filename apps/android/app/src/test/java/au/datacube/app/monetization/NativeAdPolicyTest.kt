@@ -16,8 +16,8 @@ class NativeAdPolicyTest {
     }
 
     @Test fun missingPrerequisitesFailClosed() {
-        for (state in listOf(eligible.copy(providerReady = false), eligible.copy(consentAllowsAds = false),
-            eligible.copy(ageEligible = false), eligible.copy(online = false), eligible.copy(foreground = false),
+        for (state in listOf(eligible.copy(providerReady = false), eligible.copy(networkAllowed = false),
+            eligible.copy(membershipAllowed = false), eligible.copy(online = false), eligible.copy(foreground = false),
             eligible.copy(adFree = true), eligible.copy(busy = true))) {
             assertFalse(NativeAdPolicy.allows(NativeAdPlacement.HOME, state))
         }

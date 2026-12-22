@@ -3,6 +3,7 @@
     <!-- Direct site-distributed APK updates require explicit Android install approval. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <application>
+        <meta-data android:name="com.startapp.sdk.MIXED_AUDIENCE" android:value="true" />
         <provider android:name="com.startapp.sdk.adsbase.StartAppInitProvider"
             android:authorities="${applicationId}.startappinitprovider" tools:node="remove" />
         <meta-data android:name="com.startapp.sdk.RETURN_ADS_ENABLED" android:value="false" />

@@ -67,8 +67,8 @@ class SyntheticAdPlacementPreviewTest {
         val panel = rule.onNodeWithTag("synthetic-ad-placement")
         for (denied in listOf(
             eligible.copy(providerReady = false),
-            eligible.copy(consentAllowsAds = false),
-            eligible.copy(ageEligible = false),
+            eligible.copy(networkAllowed = false),
+            eligible.copy(membershipAllowed = false),
             eligible.copy(online = false),
             eligible.copy(foreground = false),
             eligible.copy(adFree = true),
@@ -120,7 +120,7 @@ class SyntheticAdPlacementPreviewTest {
             rule.onNodeWithText("Core learning stays available").assertExists()
             assertEquals(before, readBalances())
             // Reconnection alone does not restore consent or provider readiness.
-            rule.runOnIdle { state.value = eligible.copy(consentAllowsAds = false, providerReady = false) }
+            rule.runOnIdle { state.value = eligible.copy(networkAllowed = false, providerReady = false) }
             panel.assertDoesNotExist()
             rule.runOnIdle { state.value = eligible }
             panel.assertExists()

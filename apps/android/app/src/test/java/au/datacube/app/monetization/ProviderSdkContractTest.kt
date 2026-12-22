@@ -19,7 +19,7 @@ class ProviderSdkContractTest {
     }
 
     private val fixture = NativeAdEligibility(
-        providerReady = true, consentAllowsAds = true, ageEligible = true,
+        providerReady = true, networkAllowed = true, membershipAllowed = true,
         online = true, foreground = true, adFree = false, busy = false
     )
 
@@ -56,7 +56,7 @@ class ProviderSdkContractTest {
             for (placement in listOf(NativeAdPlacement.CHAT, NativeAdPlacement.AUTH, NativeAdPlacement.READER, NativeAdPlacement.PLAYBACK)) {
                 assertEquals(NativeAdRequestResult.NOT_ELIGIBLE, simulate(router, channel, placement, fixture))
             }
-            for (state in listOf(fixture.copy(ageEligible = false), fixture.copy(consentAllowsAds = false),
+            for (state in listOf(fixture.copy(membershipAllowed = false), fixture.copy(networkAllowed = false),
                 fixture.copy(providerReady = false), fixture.copy(adFree = true), fixture.copy(online = false),
                 fixture.copy(foreground = false), fixture.copy(busy = true))) {
                 assertEquals(NativeAdRequestResult.NOT_ELIGIBLE, simulate(router, channel, NativeAdPlacement.HOME, state))
