@@ -28,10 +28,8 @@ private fun Context.online(): Boolean {
 
 private fun Context.choices() = getSharedPreferences("au_native_choices_v1", Context.MODE_PRIVATE)
 private var consentRevision by mutableIntStateOf(0)
-private var adStatus by mutableStateOf<Pair<String, String>?>(null)
-
-internal fun reportAdState(account: String, message: String) {
-    adStatus = account to message
+internal fun reportAdState(@Suppress("UNUSED_PARAMETER") account: String, message: String) {
+    if (BuildConfig.DEBUG) android.util.Log.d("AuAds", message)
 }
 
 @Composable
@@ -39,13 +37,6 @@ internal fun NativeAdPrivacy(account: String) {
     val activity = LocalContext.current.hostActivity() ?: return
     val prefs = activity.choices()
     val restricted = remember(account, consentRevision) { !prefs.getBoolean(account, true) }
-    val provider = if (DistributionAdChannel.current() == DistributionAdChannel.WEBSITE) "Start.io" else "AdMob"
-    val message = adStatus?.takeIf { it.first == account }?.second ?: "Checking availability…"
-    Text("$provider · $message", style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant)
-    if (message.contains("failed") || message.startsWith("Provider unavailable") || message.startsWith("No ad")) {
-        TextButton(onClick = { consentRevision++ }) { Text("Retry ad connection") }
-    }
     Text("Free memberships include ads. Ad-free memberships do not.", style = MaterialTheme.typography.bodySmall)
     if (restricted) TextButton(onClick = {
         // Only an explicit user action can undo a refusal saved by older releases.
@@ -81,8 +72,10 @@ private fun productionSession(account: String, activity: Activity, config: Nativ
     var eligible by remember(account, activity) { mutableStateOf(false) }
     LaunchedEffect(account, activity) {
         reportAdState(account, "Checking availability…")
+        var retryDelay = 5_000L
         while (true) {
             if (!activity.online()) {
+                eligible = false
                 reportAdState(account, "Offline · waiting for a connection")
                 kotlinx.coroutines.delay(5_000L)
                 continue
@@ -92,16 +85,19 @@ private fun productionSession(account: String, activity: Activity, config: Nativ
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) {
                 reportAdState(account, "Membership check failed · retrying")
-                kotlinx.coroutines.delay(60_000L)
+                eligible = false
+                kotlinx.coroutines.delay(retryDelay)
+                retryDelay = (retryDelay * 2).coerceAtMost(60_000L)
                 continue
             }
-            if (!membership.nativeAllowed) {
+            eligible = membership.nativeAllowed
+            retryDelay = 5_000L
+            if (!eligible) {
                 reportAdState(account, if (membership.plan == "free") "Ads unavailable for this edition"
                     else "This membership is ad-free")
-                return@LaunchedEffect
             }
-            eligible = true
-            break
+            // Recheck in long-lived screens as well as on foreground entry.
+            kotlinx.coroutines.delay(300_000L)
         }
     }
     if (!eligible) return null
@@ -114,19 +110,28 @@ private fun productionSession(account: String, activity: Activity, config: Nativ
         }
     }
     val session by produceState<NativeAdSession?>(null, account, activity, consentRevision) {
-        try {
-            reportAdState(account, "Connecting to provider…")
-            val adapter = withTimeoutOrNull(90_000L) { AdProvider.prepare(activity) }
-            if (adapter == null || adapter.provider != config.provider || !activity.online()) {
-                reportAdState(account, "Provider unavailable · check connection and privacy options")
+        while (true) {
+            try {
+                reportAdState(account, "Connecting to provider…")
+                val adapter = withTimeoutOrNull(90_000L) { AdProvider.prepare(activity) }
+                if (adapter == null || adapter.provider != config.provider || !activity.online()) {
+                    reportAdState(account, "Provider unavailable · check connection and privacy options")
+                    // Do not repeatedly reopen a provider privacy form.
+                    if (adapter == null && config.channel == DistributionAdChannel.OPPO) return@produceState
+                    kotlinx.coroutines.delay(60_000L)
+                    continue
+                }
+                val policy = NativeAdEligibility(providerReady = adapter.provider == config.provider,
+                    networkAllowed = networkAllowed, membershipAllowed = eligible, online = activity.online(),
+                    foreground = true, adFree = false, busy = false)
+                value = NativeAdSession(account, config, NativeAdRouter(listOf(adapter)), policy)
                 return@produceState
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                reportAdState(account, "Provider setup failed")
+                kotlinx.coroutines.delay(60_000L)
             }
-            val policy = NativeAdEligibility(providerReady = adapter.provider == config.provider,
-                networkAllowed = networkAllowed, membershipAllowed = eligible, online = activity.online(),
-                foreground = true, adFree = false, busy = false)
-            value = NativeAdSession(account, config, NativeAdRouter(listOf(adapter)), policy)
-        } catch (e: CancellationException) { throw e }
-        catch (_: Exception) { reportAdState(account, "Provider setup failed"); value = null }
+        }
     }
     return session?.takeIf { it.accountId == account }
 }

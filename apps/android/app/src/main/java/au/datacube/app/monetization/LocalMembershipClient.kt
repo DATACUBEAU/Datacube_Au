@@ -3,6 +3,9 @@ package au.datacube.app.monetization
 import au.datacube.app.BuildConfig
 import au.datacube.app.auth.SupabaseClient
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.datetime.Clock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.URI
@@ -50,9 +53,44 @@ internal object LocalMembershipClient {
         return LocalMembershipStatus(plan, ends, checked, allowed)
     }
 
+    private val refreshLock = Mutex()
+
+    private fun current(account: String) = checkNotNull(SupabaseClient.auth.currentSessionOrNull()) {
+        "Online session unavailable"
+    }.also { check(it.user?.id == account && it.accessToken.isNotBlank()) }
+
+    private suspend fun refresh(account: String, rejected: String): String = refreshLock.withLock {
+        // The SDK or another membership request may already have rotated the token.
+        if (current(account).accessToken == rejected) SupabaseClient.auth.refreshCurrentSession()
+        current(account).accessToken
+    }
+
     suspend fun fetch(account: String, native: Boolean = false): LocalMembershipStatus = withContext(Dispatchers.IO) {
-        val session = SupabaseClient.auth.currentSessionOrNull() ?: error("Sign in online")
-        require(session.user?.id == account && session.accessToken.isNotBlank())
+        SupabaseClient.auth.awaitInitialization()
+        val session = current(account)
+        val token = if (session.expiresAt <= Clock.System.now()) refresh(account, session.accessToken)
+            else session.accessToken
+        val result = withSessionRetry(token, { refresh(account, it) }) {
+            request(account, native, it)
+        }
+        current(account)
+        result
+    }
+
+    internal class MembershipUnauthorized : Exception()
+
+    internal suspend fun <T> withSessionRetry(
+        token: String,
+        renew: suspend (String) -> String,
+        send: (String) -> T
+    ): T = try {
+        send(token)
+    } catch (_: MembershipUnauthorized) {
+        // One replay only. A second rejection must not become a free plan.
+        send(renew(token))
+    }
+
+    private fun request(account: String, native: Boolean, token: String): LocalMembershipStatus {
         val base = URI(BuildConfig.AUTH_WEBSITE_URL)
         require(base.scheme == "https" && base.host != null && base.userInfo == null &&
             base.rawPath in listOf("", "/") && base.rawQuery == null && base.rawFragment == null)
@@ -66,8 +104,10 @@ internal object LocalMembershipClient {
             connection.connectTimeout = 10_000
             connection.readTimeout = 10_000
             connection.setRequestProperty("Accept", "application/json")
-            connection.setRequestProperty("Authorization", "Bearer " + session.accessToken)
-            check(connection.responseCode == 200)
+            connection.setRequestProperty("Authorization", "Bearer " + token)
+            val code = connection.responseCode
+            if (code == 401) throw MembershipUnauthorized()
+            check(code == 200) { "Membership HTTP $code" }
             val raw = connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
                 val result = StringBuilder()
                 val block = CharArray(1024)
@@ -79,9 +119,7 @@ internal object LocalMembershipClient {
                 }
                 result.toString()
             }
-            val status = parse(raw, account, channel, native)
-            require(SupabaseClient.auth.currentSessionOrNull()?.user?.id == account)
-            status
+            return parse(raw, account, channel, native)
         } finally { connection.disconnect() }
     }
 }

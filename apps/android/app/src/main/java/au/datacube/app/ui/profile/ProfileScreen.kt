@@ -55,6 +55,15 @@ fun ProfileScreen(
     var showVoice by remember { mutableStateOf(false) }
     if (showVoice) au.datacube.app.ui.common.AuVoiceSettings { showVoice = false }
     var showProfile by remember { mutableStateOf(false) }
+    var showAdPrivacy by remember(user?.id) { mutableStateOf(false) }
+    if (showAdPrivacy && user != null) {
+        DataCubeDialog(
+            onDismissRequest = { showAdPrivacy = false },
+            title = { Text("Ad privacy") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { NativeAdPrivacy(user.id) } },
+            confirmButton = { TextButton(onClick = { showAdPrivacy = false }) { Text("Done") } }
+        )
+    }
     var showMembership by remember(user?.id) { mutableStateOf(false) }
     if (showMembership && user != null) LocalMembershipDialog(user.id) { showMembership = false }
     var showBackups by remember { mutableStateOf(false) }
@@ -189,8 +198,6 @@ fun ProfileScreen(
                     }
                 }
             }
-            if (au.datacube.app.BuildConfig.NATIVE_APP_ID.isNotBlank() && user != null)
-                item { NativeAdPrivacy(user.id) }
             if (nativeAd != null) item(key = NativeAdPlacement.SETTINGS) {
                 NativeAdCard(nativeAd, onDismiss = { adDismissed = true })
             }
@@ -234,6 +241,9 @@ fun ProfileScreen(
             item { SettingsSection("App updates") }
             item { UpdateSettingsCard() }
             item { SettingsSection("Account") }
+            if (au.datacube.app.BuildConfig.NATIVE_APP_ID.isNotBlank() && user != null) item {
+                SettingsEntry(Icons.Outlined.Info, "Ad privacy", "Manage privacy preferences", { showAdPrivacy = true })
+            }
             if (user != null) item { SettingsEntry(Icons.Outlined.CreditCard, "Membership status", "Check your account plan online", { showMembership = true }) }
             if (user != null) item { SettingsEntry(Icons.Outlined.PersonOutline, "AU personalization", "Response style and saved memories", { showPersonalization = true }) }
             if (user != null) item { SettingsEntry(Icons.Outlined.Info, "Device compatibility", "Optional support report", { showDeviceReport = true }) }
