@@ -49,7 +49,9 @@ internal object AdProvider {
         val result = kotlinx.coroutines.CompletableDeferred<WelcomeAd?>()
         ad.loadAd(object : AdEventListener {
             override fun onReceiveAd(received: Ad) {
-                result.complete(WelcomeAd { ad.showAd() })
+                result.complete(WelcomeAd { displayed, failed ->
+                    WelcomeDisplay.show(ad, displayed, failed)
+                })
             }
             override fun onFailedToReceiveAd(failed: Ad?) {
                 result.complete(null)

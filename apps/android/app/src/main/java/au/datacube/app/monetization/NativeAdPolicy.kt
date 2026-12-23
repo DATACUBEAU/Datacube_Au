@@ -25,12 +25,11 @@ object NativeAdPolicy {
 
 internal enum class ImportAdDecision { IGNORE, SKIP, OFFER }
 
-// One opportunity per account on this installation. Never interrupt a later task
-// if the user left the importing screen, or reopen it on a subsequent upload.
+// Existing libraries are exempt unless a previous successful import is awaiting display.
 internal fun importAdDecision(
-    count: Int, handled: Boolean, existingLibrary: Boolean, sameScreen: Boolean
+    count: Int, handled: Boolean, existingLibrary: Boolean, sameScreen: Boolean, pending: Boolean = false
 ): ImportAdDecision = when {
     count <= 0 || handled -> ImportAdDecision.IGNORE
-    existingLibrary || !sameScreen -> ImportAdDecision.SKIP
+    (existingLibrary && !pending) || !sameScreen -> ImportAdDecision.SKIP
     else -> ImportAdDecision.OFFER
 }

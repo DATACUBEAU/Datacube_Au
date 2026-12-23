@@ -79,16 +79,16 @@ internal object AdProvider {
             }
 
             override fun onAdLoaded(ad: InterstitialAd) {
-                ad.fullScreenContentCallback = object : FullScreenContentCallback() {
-                    override fun onAdFailedToShowFullScreenContent(error: AdError) {
-                        AdStage.WELCOME_FAILED.record()
-                    }
-                    override fun onAdImpression() { AdStage.SDK_IMPRESSION.record() }
-                }
-                result.complete(WelcomeAd {
-                    if (!info.canRequestAds()) false else {
+                result.complete(WelcomeAd { displayed, failed ->
+                    if (!info.canRequestAds()) {
+                        failed.run()
+                    } else {
+                        ad.fullScreenContentCallback = object : FullScreenContentCallback() {
+                            override fun onAdShowedFullScreenContent() = displayed.run()
+                            override fun onAdFailedToShowFullScreenContent(error: AdError) = failed.run()
+                            override fun onAdImpression() { AdStage.SDK_IMPRESSION.record() }
+                        }
                         ad.show(activity)
-                        true
                     }
                 })
             }

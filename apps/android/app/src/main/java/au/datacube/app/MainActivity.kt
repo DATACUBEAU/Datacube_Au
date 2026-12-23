@@ -531,16 +531,18 @@ private fun AuthenticatedWorkspace(
         }
     }
 
-    // Only a successful first import can start the welcome transition.
-    // Existing libraries are not new users when updating AU.
+    // A failed load stays pending across navigation and process restarts.
+    val welcome = remember(accountId, setupPrefs) {
+        au.datacube.app.monetization.WelcomeHistory(setupPrefs, accountId)
+    }
     var welcomeEntry by remember(accountId) { mutableStateOf<androidx.navigation.NavBackStackEntry?>(null) }
-    val welcomeKey = "welcome_import_v1_" + accountId
     fun firstImportCompleted(entry: androidx.navigation.NavBackStackEntry?, count: Int, existed: Boolean) {
-        val decision = importAdDecision(count, setupPrefs.getBoolean(welcomeKey, false), existed,
-            entry != null && entry === navController.currentBackStackEntry)
-        if (decision == ImportAdDecision.IGNORE) return
-        setupPrefs.edit().putBoolean(welcomeKey, true).apply()
-        if (decision == ImportAdDecision.OFFER) welcomeEntry = entry
+        val decision = importAdDecision(count, welcome.displayed, existed,
+            entry != null && entry === navController.currentBackStackEntry, welcome.pending)
+        if (decision == ImportAdDecision.OFFER) {
+            welcome.markPending()
+            welcomeEntry = entry
+        }
     }
 
     val multiPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -655,11 +657,15 @@ private fun AuthenticatedWorkspace(
     if (welcomeEntry != null && !showWelcome) {
         SideEffect { welcomeEntry = null }
     }
+    val preloadWelcome = !welcome.displayed && (welcome.pending || documents.isEmpty()) &&
+        tourStep == null && currentRoute in listOf(Screen.Home.route, Screen.Documents.route,
+            Screen.Collection.route, Screen.Discs.route, Screen.CollectionChat.route, Screen.Document.route)
     val adSession = au.datacube.app.monetization.rememberProductionAds(accountId,
-        showWelcome || (tourStep == null && currentRoute in listOf(Screen.Home.route, Screen.Documents.route, Screen.Settings.route)))
-    if (showWelcome) {
-        au.datacube.app.monetization.ImportWelcome(accountId, adSession) { welcomeEntry = null }
-    }
+        preloadWelcome || showWelcome || (tourStep == null &&
+            currentRoute in listOf(Screen.Home.route, Screen.Documents.route, Screen.Settings.route)))
+    au.datacube.app.monetization.ImportWelcome(
+        welcome, adSession, preloadWelcome, showWelcome
+    ) { welcomeEntry = null }
     val attachmentEntry = navBackStackEntry
     val hadDocuments = documents.isNotEmpty()
     val attachmentImported: () -> Unit = remember(accountId, attachmentEntry, hadDocuments) {

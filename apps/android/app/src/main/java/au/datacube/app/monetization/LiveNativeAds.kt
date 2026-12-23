@@ -62,6 +62,7 @@ private fun rememberAdNetwork(activity: Activity): Network? {
 
 private fun Context.choices() = getSharedPreferences("au_native_choices_v1", Context.MODE_PRIVATE)
 private var consentRevision by mutableIntStateOf(0)
+internal val adPrivacyRevision: Int get() = consentRevision
 
 @Composable
 internal fun NativeAdPrivacy(account: String) {
@@ -73,7 +74,7 @@ internal fun NativeAdPrivacy(account: String) {
         // Only an explicit user action can undo a refusal saved by older releases.
         prefs.edit().remove(account).apply()
         consentRevision++
-    }) { Text("Allow network ads") }
+    }) { Text("Allow ads") }
     if (!restricted && prefs.contains(account)) TextButton(onClick = {
         prefs.edit().putBoolean(account, false).apply()
         consentRevision++
