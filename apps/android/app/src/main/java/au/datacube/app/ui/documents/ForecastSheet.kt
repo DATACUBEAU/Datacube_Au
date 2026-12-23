@@ -41,8 +41,6 @@ internal fun ForecastSheet(documentId: String, raw: String, sources: List<Source
     var saved by remember(documentId,raw) { mutableStateOf(setOf<String>()) }
     var detail by remember(raw) { mutableIntStateOf(-1) }
     if (ranked.isNotEmpty()) {
-        val top = ranked.first()
-        StudyCover(top.first, "Study first", "Based on your study material", false)
         Text("Topic priorities", style=MaterialTheme.typography.titleLarge, fontWeight=FontWeight.Bold)
         ranked.forEachIndexed { i, (title, explanation) ->
             val high = i < (ranked.size+1)/2
@@ -53,7 +51,7 @@ internal fun ForecastSheet(documentId: String, raw: String, sources: List<Source
                 Row(Modifier.heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically) {
                     Text(title,Modifier.weight(1f),fontWeight=FontWeight.SemiBold)
                     Surface(shape=CircleShape,color=tint.copy(alpha=.13f)) {
-                        Text(if(high) "High" else "Medium",Modifier.padding(16.dp,5.dp),
+                        Text(if (i == 0) "Study first" else if (high) "High" else "Medium",Modifier.padding(16.dp,5.dp),
                             style=MaterialTheme.typography.labelLarge,color=tint)
                     }
                 }
@@ -61,7 +59,7 @@ internal fun ForecastSheet(documentId: String, raw: String, sources: List<Source
             if (detail == i && explanation.isNotBlank()) Text(explanation)
             HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.6f))
         }
-        Text("Priorities follow the suggested study order. Exam questions may differ.",
+        Text("Suggested study order. Exam questions may differ.",
             style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
     } else au.datacube.app.ui.common.AuRichResponse(raw)
     if (questions.isEmpty()) return

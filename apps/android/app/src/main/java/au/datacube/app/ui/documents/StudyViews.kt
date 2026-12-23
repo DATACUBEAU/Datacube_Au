@@ -5,17 +5,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
@@ -30,59 +25,6 @@ internal val StudyBlue = Color(0xFF0655D9)
 private val palette = listOf(Color(0xFF2478E1), Color(0xFF13835D), Color(0xFF804ACB))
 
 @Composable
-internal fun StudyCover(title: String, eyebrow: String, caption: String, audio: Boolean) {
-    Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF0966EE),
-        Color(0xFF044CC8), Color(0xFF003EAF))), RoundedCornerShape(22.dp)).padding(16.dp)) {
-        Canvas(Modifier.align(Alignment.CenterEnd).fillMaxWidth(.36f).aspectRatio(1f)) {
-            val u = size.minDimension / 100f
-            fun p(x: Float, y: Float) = Offset(x*u,y*u)
-            val silver = listOf(Color(0xFF738DAF),Color.White,Color(0xFFCDDDED),Color(0xFF506B97))
-            val steel = Brush.linearGradient(silver, p(12f,10f), p(70f,94f))
-            drawOval(Color(0x40001353),p(5f,86f),Size(93*u,9*u))
-            if (audio) {
-                repeat(8) { i ->
-                    drawPath(Path().apply {
-                        moveTo(-12*u,(72+i)*u)
-                        cubicTo(18*u,(31+i*2)*u,54*u,(109-i)*u,106*u,(52+i)*u)
-                    },Color(0x6685F1FF),style=Stroke(.65f*u))
-                }
-                rotate(18f) {
-                    drawArc(steel,180f,180f,false,p(10f,9f),Size(80*u,96*u),style=Stroke(9*u))
-                    drawArc(Color(0xFF092C80),181f,177f,false,p(15f,15f),Size(70*u,84*u),style=Stroke(6*u))
-                    for (x in listOf(16f,80f)) {
-                        drawLine(steel,p(x,44f),p(x,70f),7*u,StrokeCap.Round)
-                        drawOval(Brush.linearGradient(listOf(Color(0xFF87D4FF),Color(0xFF0054D9),Color(0xFF021F69)),
-                            p(x-12,48f),p(x+10,83f)),p(x-14,46f),Size(32*u,45*u))
-                        drawOval(Brush.linearGradient(silver,p(x-10,46f),p(x+14,88f)),p(x-6,48f),Size(26*u,42*u))
-                        drawOval(Color(0x66FFFFFF),p(x-4,51f),Size(22*u,36*u),style=Stroke(1*u))
-                    }
-                }
-            } else {
-                drawLine(steel,p(5f,87f),p(95f,87f),6*u,StrokeCap.Round)
-                drawPath(Path().apply {
-                    moveTo(12*u,85*u); lineTo(16*u,21*u); quadraticBezierTo(16*u,14*u,23*u,14*u)
-                    lineTo(72*u,14*u); quadraticBezierTo(79*u,14*u,79*u,21*u); lineTo(83*u,85*u)
-                },steel,style=Stroke(4*u))
-                repeat(5) { i ->
-                    val x = 22f+12*i
-                    val b = if (i == 4) p(96f,55f) else p(x,63f)
-                    drawLine(Color(0xCCFFFFFF),p(x,15f),b,1.1f*u)
-                    drawCircle(Brush.radialGradient(listOf(Color.White, if(i==4) Color(0xFF298FFF)
-                        else Color(0xFFB1C6E2),Color(0xFF092563)),b-p(2f,2f),8*u),6*u,b)
-                }
-            }
-        }
-        Column(Modifier.fillMaxWidth(.64f).heightIn(min=116.dp),verticalArrangement=Arrangement.Center) {
-            Text(eyebrow,color=Color.White,style=MaterialTheme.typography.labelLarge)
-            Spacer(Modifier.height(8.dp))
-            Text(title,color=Color.White,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
-            Spacer(Modifier.height(6.dp))
-            Text(caption,color=Color(0xFFDDEEFF),style=MaterialTheme.typography.bodySmall)
-        }
-    }
-}
-
-@Composable
 internal fun StudySwitcher(labels: List<String>, index: Int, onSelect: (Int) -> Unit) {
     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha=.5f),
         CircleShape).padding(3.dp)) {
@@ -93,8 +35,6 @@ internal fun StudySwitcher(labels: List<String>, index: Int, onSelect: (Int) -> 
                 contentColor=if(active) Color.White else MaterialTheme.colorScheme.onSurface) {
                 Row(Modifier.heightIn(min=46.dp),verticalAlignment=Alignment.CenterVertically,
                     horizontalArrangement=Arrangement.Center) {
-                    Icon(if (i == 0) Icons.Outlined.DeviceHub else Icons.Outlined.Notes,null,Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
                     Text(label,style=MaterialTheme.typography.labelLarge)
                 }
             }
@@ -150,13 +90,9 @@ internal fun NoteSheet(sections: List<GeneratedStudySection>, name: String, diag
         Text(title,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
     }
     if (take != null) {
-        Row(Modifier.fillMaxWidth().background(StudyBlue.copy(alpha=.08f),RoundedCornerShape(14.dp)).padding(12.dp)) {
-            Icon(Icons.Outlined.Bolt,null,tint=Color(0xFFEEAA16))
-            Spacer(Modifier.width(6.dp))
-            Column {
-                Text("Key takeaway",fontWeight=FontWeight.Bold)
-                MarkedText(take.details)
-            }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Key takeaway", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            MarkedText(take.details)
         }
     }
     if (intro != null && intro !== take) MarkedText(intro.details)
@@ -180,7 +116,7 @@ internal fun NoteSheet(sections: List<GeneratedStudySection>, name: String, diag
     if (summary != null) {
         Column(Modifier.fillMaxWidth().background(StudyBlue.copy(alpha=.07f),RoundedCornerShape(16.dp))
             .padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            Row { Icon(Icons.Outlined.MenuBook,null); Spacer(Modifier.width(8.dp)); Text("Summary",fontWeight=FontWeight.Bold) }
+            Text("Summary", fontWeight = FontWeight.Bold)
             MarkedText(summary.details)
         }
     }

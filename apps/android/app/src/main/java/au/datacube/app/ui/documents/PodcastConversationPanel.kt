@@ -83,20 +83,16 @@ fun PodcastConversationPanel(documentId: String, documentName: String, textPrevi
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
         Text("Podcast",Modifier.weight(1f),style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
         TextButton(onClick={ voices=true }, enabled=!listening && !session.generating) {
-            Icon(Icons.Outlined.Tune,null)
-            Spacer(Modifier.width(6.dp))
             Text("Voices")
         }
     }
     val chapters = turns.indices.filter { turns[it].speaker == PodcastSpeaker.HOST }
-    StudyCover(documentName.substringBeforeLast('.'), if (turns.isEmpty()) "Audio overview" else "Episode 1",
-        if(turns.isEmpty()) "One narrator · Offline" else "One narrator · "+chapters.size+" chapters",true)
     if (session.generating) {
         LinearProgressIndicator(Modifier.fillMaxWidth())
         Text("Writing your episode…")
         TextButton(onClick=session::stop) { Text("Stop") }
     } else if (turns.isEmpty()) {
-        Text("Listen to a narrated story based on selected passages from your document.")
+        Text("Listen to a summary of this document.")
         Button(onClick=::generate, enabled=modelReady && !textPreview.isNullOrBlank(),
             modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)) { Text("Create podcast") }
         if(!modelReady) Text("Choose an installed chat model in Models to create a podcast.")
