@@ -59,6 +59,15 @@ val adAppId = when (distributionChannel) {
     else -> null
 }.orEmpty()
 val nativeUnit = if (distributionChannel == "oppo") (configuredValue("ADMOB_NATIVE_AD_UNIT_ID") ?: "ca-app-pub-7327532205557721/1256263264") else ""
+// A native unit cannot serve a full-screen interstitial.
+val welcomeAdUnit = if (distributionChannel == "oppo")
+    configuredValue("ADMOB_INTERSTITIAL_AD_UNIT_ID").orEmpty() else ""
+if (welcomeAdUnit.isNotEmpty()) {
+    require(welcomeAdUnit.matches(Regex("ca-app-pub-[0-9]{16}/[0-9]{10}")) &&
+        welcomeAdUnit != nativeUnit && welcomeAdUnit.substringBefore('/') == adAppId.substringBefore('~')) {
+        "Provide a distinct interstitial unit for this publisher"
+    }
+}
 val withNativeSdk = adCompileCheck || (!unsignedDistributionReview && (adAppId.isNotEmpty() || nativeUnit.isNotEmpty()))
 if (withNativeSdk) {
     if (distributionChannel == "website") require(adAppId.matches(Regex("[0-9]{6,16}"))) { "Invalid STARTIO_APP_ID" }
@@ -119,6 +128,7 @@ android {
      buildConfigField("String", "SUPABASE_ANON_KEY", buildConfigLiteral(supabaseAnonKey))
      buildConfigField("String", "AUTH_WEBSITE_URL", buildConfigLiteral(authWebsiteUrl))
      buildConfigField("String", "NATIVE_APP_ID", buildConfigLiteral(if (withNativeSdk) adAppId else ""))
+     buildConfigField("String", "WELCOME_AD_UNIT", buildConfigLiteral(if (withNativeSdk) welcomeAdUnit else ""))
      buildConfigField("String", "NATIVE_UNIT", buildConfigLiteral(if (withNativeSdk) nativeUnit else ""))
      manifestPlaceholders["nativeAdMobAppId"] = adAppId
      buildConfigField("String", "DISTRIBUTION_CHANNEL", buildConfigLiteral(distributionChannel))

@@ -40,16 +40,23 @@ class NativeAdConfigurationTest {
         }
     }
 
-    @Test fun previousRefusalNeverStartsNetworkAdsOrRemovesFreeTierPromotions() {
-        val local = eligible.copy(networkAllowed = false, providerReady = false, online = false)
-        for (placement in NativeAdPlacement.entries) {
-            assertFalse(NativeAdPolicy.allows(placement, local))
-            assertEquals(placement in setOf(NativeAdPlacement.HOME, NativeAdPlacement.DOCUMENT_OVERVIEW,
-                NativeAdPlacement.SETTINGS), NativeAdPolicy.allowsLocalPromotion(placement, local))
-            for (blocked in listOf(local.copy(adFree = true), local.copy(membershipAllowed = false),
-                local.copy(busy = true), local.copy(foreground = false), eligible)) {
-                assertFalse(NativeAdPolicy.allowsLocalPromotion(placement, blocked))
-            }
+    @Test fun firstImportOnlyConsumesAnOpportunityOnSuccess() {
+        assertEquals(ImportAdDecision.IGNORE, importAdDecision(0, false, false, true))
+        assertEquals(ImportAdDecision.OFFER, importAdDecision(1, false, false, true))
+        assertEquals(ImportAdDecision.OFFER, importAdDecision(7, false, false, true))
+        assertEquals(ImportAdDecision.IGNORE, importAdDecision(1, true, false, true))
+        assertEquals(ImportAdDecision.SKIP, importAdDecision(1, false, true, true))
+        assertEquals(ImportAdDecision.SKIP, importAdDecision(1, false, false, false))
+    }
+
+    @Test fun welcomeAndNativeAdsShareEligibility() {
+        assertTrue(NativeAdPolicy.mayRequest(eligible))
+        val denied = listOf(eligible.copy(networkAllowed = false), eligible.copy(adFree = true),
+            eligible.copy(membershipAllowed = false), eligible.copy(providerReady = false),
+            eligible.copy(online = false), eligible.copy(foreground = false), eligible.copy(busy = true))
+        for (state in denied) {
+            assertFalse(NativeAdPolicy.mayRequest(state))
+            for (placement in NativeAdPlacement.entries) assertFalse(NativeAdPolicy.allows(placement, state))
         }
     }
 }

@@ -44,6 +44,20 @@ internal object AdProvider {
         }
         return StartIoNativeAdapter(activity)
     }
+    suspend fun loadWelcome(activity: Activity): WelcomeAd? {
+        val ad = com.startapp.sdk.adsbase.StartAppAd(activity)
+        val result = kotlinx.coroutines.CompletableDeferred<WelcomeAd?>()
+        ad.loadAd(object : AdEventListener {
+            override fun onReceiveAd(received: Ad) {
+                result.complete(WelcomeAd { ad.showAd() })
+            }
+            override fun onFailedToReceiveAd(failed: Ad?) {
+                result.complete(null)
+            }
+        })
+        return try { result.await() } finally { result.cancel() }
+    }
+
     fun privacy(activity: Activity, @Suppress("UNUSED_PARAMETER") onClosed: () -> Unit) {
         activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.start.io/policy/privacy-policy/")))
     }

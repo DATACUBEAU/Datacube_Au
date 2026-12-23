@@ -63,6 +63,7 @@ internal fun GistAttachmentMenu(
     val latestEnabled by rememberUpdatedState(enabled)
     val latestSupportsImages by rememberUpdatedState(supportsImages)
     val latestAttachment by rememberUpdatedState(onAttachment)
+    val imported = au.datacube.app.monetization.LocalAttachmentImported.current
     val latestError by rememberUpdatedState(onError)
     val latestPreparing by rememberUpdatedState(onPreparing)
 
@@ -75,6 +76,7 @@ internal fun GistAttachmentMenu(
                 val attachment = withContext(Dispatchers.IO) { load() }
                 currentCoroutineContext().ensureActive()
                 latestAttachment(attachment)
+                imported()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

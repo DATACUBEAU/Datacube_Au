@@ -13,6 +13,10 @@ import android.widget.TextView
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.viewinterop.AndroidView
 import com.google.android.gms.ads.AdListener
+import com.google.android.gms.ads.AdError
+import com.google.android.gms.ads.FullScreenContentCallback
+import com.google.android.gms.ads.interstitial.InterstitialAd
+import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback
 import com.google.android.gms.ads.AdLoader
 import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.LoadAdError
@@ -63,6 +67,35 @@ internal object AdProvider {
         }
         return GoogleNativeAdapter(activity)
     }
+    suspend fun loadWelcome(activity: Activity): WelcomeAd? {
+        val unit = BuildConfig.WELCOME_AD_UNIT
+        if (unit.isBlank()) return null
+        val info = UserMessagingPlatform.getConsentInformation(activity)
+        if (!info.canRequestAds()) return null
+        val result = CompletableDeferred<WelcomeAd?>()
+        InterstitialAd.load(activity, unit, AdRequest.Builder().build(), object : InterstitialAdLoadCallback() {
+            override fun onAdFailedToLoad(error: LoadAdError) {
+                result.complete(null)
+            }
+
+            override fun onAdLoaded(ad: InterstitialAd) {
+                ad.fullScreenContentCallback = object : FullScreenContentCallback() {
+                    override fun onAdFailedToShowFullScreenContent(error: AdError) {
+                        AdStage.WELCOME_FAILED.record()
+                    }
+                    override fun onAdImpression() { AdStage.SDK_IMPRESSION.record() }
+                }
+                result.complete(WelcomeAd {
+                    if (!info.canRequestAds()) false else {
+                        ad.show(activity)
+                        true
+                    }
+                })
+            }
+        })
+        return try { result.await() } finally { result.cancel() }
+    }
+
     fun privacy(activity: Activity, onClosed: () -> Unit) {
         UserMessagingPlatform.showPrivacyOptionsForm(activity) { onClosed() }
     }

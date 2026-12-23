@@ -8,6 +8,8 @@ import au.datacube.app.ui.common.TourPage
 import au.datacube.app.ui.common.LocalAuSpotlight
 import au.datacube.app.ui.common.AuTutorialOffer
 import androidx.compose.runtime.saveable.rememberSaveable
+import au.datacube.app.monetization.ImportAdDecision
+import au.datacube.app.monetization.importAdDecision
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import android.content.Intent
 import android.net.Uri
@@ -529,7 +531,21 @@ private fun AuthenticatedWorkspace(
         }
     }
 
+    // Only a successful first import can start the welcome transition.
+    // Existing libraries are not new users when updating AU.
+    var welcomeEntry by remember(accountId) { mutableStateOf<androidx.navigation.NavBackStackEntry?>(null) }
+    val welcomeKey = "welcome_import_v1_" + accountId
+    fun firstImportCompleted(entry: androidx.navigation.NavBackStackEntry?, count: Int, existed: Boolean) {
+        val decision = importAdDecision(count, setupPrefs.getBoolean(welcomeKey, false), existed,
+            entry != null && entry === navController.currentBackStackEntry)
+        if (decision == ImportAdDecision.IGNORE) return
+        setupPrefs.edit().putBoolean(welcomeKey, true).apply()
+        if (decision == ImportAdDecision.OFFER) welcomeEntry = entry
+    }
+
     val multiPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val importEntry = navController.currentBackStackEntry
+        val existingLibrary = documents.isNotEmpty()
         val targetCollection = collectionPickerTarget
         collectionPickerTarget = null
         if (uris.isNotEmpty()) {
@@ -537,6 +553,7 @@ private fun AuthenticatedWorkspace(
                 documentsViewModel.importManyToCollection(uris, targetCollection) { result ->
                     scope.launch {
                         result.onSuccess { count ->
+                            firstImportCompleted(importEntry, count, existingLibrary)
                             snackbar.showSnackbar("$count document(s) added to collection.")
                         }.onFailure { error ->
                             snackbar.showSnackbar(error.message ?: "Could not finish importing documents.")
@@ -547,6 +564,7 @@ private fun AuthenticatedWorkspace(
                 documentsViewModel.importMany(uris) { result ->
                     scope.launch {
                         result.onSuccess { count ->
+                            firstImportCompleted(importEntry, count, existingLibrary)
                             snackbar.showSnackbar("$count document(s) imported. Local processing has been queued.")
                         }.onFailure { error ->
                             snackbar.showSnackbar(error.message ?: "Could not import the selected documents.")
@@ -632,9 +650,23 @@ private fun AuthenticatedWorkspace(
     // Keep the top notice OUTSIDE Scaffold's snackbar slot. A fillMaxSize()
     // snackbar there is measured as an entire screen and steals all nav space.
     // A normal-height host above Scaffold reserves only its actual banner height.
+    val showWelcome = welcomeEntry != null && welcomeEntry === navBackStackEntry &&
+        tourStep == null && !initialCommunity && !manualCommunity && !tutorialOffer && !notificationOffer
+    if (welcomeEntry != null && !showWelcome) {
+        SideEffect { welcomeEntry = null }
+    }
     val adSession = au.datacube.app.monetization.rememberProductionAds(accountId,
-        tourStep == null && currentRoute in listOf(Screen.Home.route, Screen.Documents.route, Screen.Settings.route))
+        showWelcome || (tourStep == null && currentRoute in listOf(Screen.Home.route, Screen.Documents.route, Screen.Settings.route)))
+    if (showWelcome) {
+        au.datacube.app.monetization.ImportWelcome(accountId, adSession) { welcomeEntry = null }
+    }
+    val attachmentEntry = navBackStackEntry
+    val hadDocuments = documents.isNotEmpty()
+    val attachmentImported: () -> Unit = remember(accountId, attachmentEntry, hadDocuments) {
+        { firstImportCompleted(attachmentEntry, 1, hadDocuments) }
+    }
     CompositionLocalProvider(LocalAuSpotlight provides if(tourStep!=null) tour else null,
+        au.datacube.app.monetization.LocalAttachmentImported provides attachmentImported,
         au.datacube.app.monetization.LocalNativeAdSession provides adSession) {
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().then(if(tourStep!=null) Modifier.clearAndSetSemantics {} else Modifier)) {

@@ -46,10 +46,6 @@ internal fun rememberNativeAd(placement: NativeAdPlacement, accountId: String?):
     val stage by lifecycle.currentStateFlow.collectAsState()
     if (!stage.isAtLeast(Lifecycle.State.RESUMED)) return null
 
-    if (session.configuration.mode == AdServingMode.LIVE && !au.datacube.app.BuildConfig.DEBUG &&
-        NativeAdPolicy.allowsLocalPromotion(placement, session.eligibility)) {
-        return LocalStudyPromotion
-    }
     if (NativeAdGate.availability(session.configuration, placement, session.eligibility) !=
         NativeAdAvailability.AVAILABLE) {
         LaunchedEffect(session, placement) { AdStage.GATE_BLOCKED.record(placement) }
@@ -96,10 +92,9 @@ internal fun rememberNativeAd(placement: NativeAdPlacement, accountId: String?):
                     value = null
                     break
                 }
-                if (session.configuration.mode == AdServingMode.LIVE) {
-                    AdStage.LOCAL_FALLBACK.record(placement)
-                    value = LocalStudyPromotion
-                } else if (retryDelay > 60_000L) break
+                // No paid creative means no card. Retry only while this slot is active.
+                value = null
+                if (session.configuration.mode != AdServingMode.LIVE && retryDelay > 60_000L) break
                 kotlinx.coroutines.delay(retryDelay)
                 retryDelay = (retryDelay * 2).coerceAtMost(300_000L)
             }
@@ -124,14 +119,4 @@ internal fun NativeAdCard(creative: NativeAdCreative, onDismiss: () -> Unit) {
             key(creative) { creative.Content() }
         }
     }
-}
-
-// First-party copy only. No SDK, network, tracking, or impression reporting.
-private object LocalStudyPromotion : NativeAdCreative {
-    @Composable override fun Content() {
-        Text("DataCube AU · Smart Notes", style = MaterialTheme.typography.titleMedium)
-        Text("Turn a document into revision notes and a diagram. Open Study tools to get started.",
-            style = MaterialTheme.typography.bodyMedium)
-    }
-    override fun close() = Unit
 }

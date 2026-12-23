@@ -17,13 +17,13 @@ import au.datacube.app.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 
-private fun Context.hostActivity(): Activity? = when (this) {
+internal fun Context.hostActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.hostActivity()
     else -> null
 }
 
-private fun Context.online(): Boolean {
+internal fun Context.online(): Boolean {
     val manager = getSystemService(ConnectivityManager::class.java) ?: return false
     return manager.getNetworkCapabilities(manager.activeNetwork)?.hasCapability(
         NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
@@ -145,14 +145,9 @@ private fun productionSession(account: String, activity: Activity, config: Nativ
         }
     }
     if (!eligible) return null
-    val localSession = remember(account, config) {
-        NativeAdSession(account, config, NativeAdRouter(), NativeAdEligibility(
-            providerReady = false, networkAllowed = false, membershipAllowed = eligible,
-            online = false, foreground = true, adFree = false, busy = false))
-    }
     if (!networkAllowed) {
-        LaunchedEffect(account) { AdStage.LOCAL_ONLY.record() }
-        return localSession
+        LaunchedEffect(account) { AdStage.PRIVACY_BLOCKED.record() }
+        return null
     }
     val session by produceState<NativeAdSession?>(null, account, activity, consentRevision) {
         while (true) {
@@ -165,7 +160,7 @@ private fun productionSession(account: String, activity: Activity, config: Nativ
                 if (!returned) AdStage.SETUP_TIMEOUT.record()
                 if (adapter == null || adapter.provider != config.provider || !activity.online()) {
                     AdStage.SETUP_UNAVAILABLE.record()
-                    value = localSession
+                    value = null
                     // Do not repeatedly reopen a provider privacy form.
                     if (adapter == null && config.channel == DistributionAdChannel.OPPO) return@produceState
                     kotlinx.coroutines.delay(60_000L)
@@ -180,7 +175,7 @@ private fun productionSession(account: String, activity: Activity, config: Nativ
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) {
                 AdStage.SETUP_FAILED.record()
-                value = localSession
+                value = null
                 kotlinx.coroutines.delay(60_000L)
             }
         }
