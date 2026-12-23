@@ -75,7 +75,7 @@ fun HomeScreen(
         }
     }
 
-    var adDismissed by androidx.compose.runtime.saveable.rememberSaveable(user?.id) {
+    var adDismissed by androidx.compose.runtime.remember(user?.id) {
         androidx.compose.runtime.mutableStateOf(false)
     }
     val nativeAd = if (adDismissed) null else rememberNativeAd(NativeAdPlacement.HOME, user?.id)

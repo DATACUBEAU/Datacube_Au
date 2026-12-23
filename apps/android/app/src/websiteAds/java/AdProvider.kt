@@ -44,7 +44,7 @@ internal object AdProvider {
         }
         return StartIoNativeAdapter(activity)
     }
-    fun privacy(activity: Activity) {
+    fun privacy(activity: Activity, @Suppress("UNUSED_PARAMETER") onClosed: () -> Unit) {
         activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.start.io/policy/privacy-policy/")))
     }
 }

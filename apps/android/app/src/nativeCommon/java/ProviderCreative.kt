@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -53,20 +54,26 @@ internal class ProviderCreative(
         if (!closed.get()) {
             AndroidView(
                 factory = { context ->
-                    view ?: try {
-                        bind(context).also {
-                            view = it
-                            AdStage.BOUND.record(placement)
-                        }
+                    // Compose owns the container. The SDK view lives only as
+                    // long as this creative, even across lazy-list recycling.
+                    val holder = FrameLayout(context)
+                    try {
+                        val child = view ?: bind(context).also { view = it }
+                        holder.addView(child, FrameLayout.LayoutParams.MATCH_PARENT,
+                            FrameLayout.LayoutParams.WRAP_CONTENT)
+                        AdStage.BOUND.record(placement)
                     } catch (_: Exception) {
                         AdStage.BIND_FAILED.record(placement)
                         bindingFailed.complete(Unit)
-                        View(context)
                     }
+                    holder
                 },
+                onReset = null,
+                onRelease = { holder -> holder.removeAllViews() },
                 modifier = Modifier.onGloballyPositioned { coordinates ->
                     // Visible layout bounds are never counted as an SDK impression.
-                    if (view != null && !visible && coordinates.isAttached && !coordinates.boundsInWindow().isEmpty) {
+                    if (!closed.get() && !bindingFailed.isCompleted && view != null && !visible &&
+                        coordinates.isAttached && !coordinates.boundsInWindow().isEmpty) {
                         visible = true
                         AdStage.VISIBLE_BOUNDS.record(placement)
                     }

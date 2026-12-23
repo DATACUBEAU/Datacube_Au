@@ -4,7 +4,10 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
@@ -26,6 +29,37 @@ private fun Context.online(): Boolean {
         NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
 }
 
+// Observe only while a supported screen is resumed. A new validated network
+// cancels stale loads and rechecks membership before another request.
+@Composable
+private fun rememberAdNetwork(activity: Activity): Network? {
+    val manager = activity.getSystemService(ConnectivityManager::class.java) ?: return null
+    var validated by remember(activity) {
+        mutableStateOf(manager.activeNetwork?.takeIf { activity.online() })
+    }
+    DisposableEffect(activity) {
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                validated = network.takeIf {
+                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                }
+            }
+
+            override fun onLost(network: Network) {
+                if (validated == network) validated = null
+            }
+        }
+        // Keep the existing polling path if callback registration is unavailable.
+        val registered = runCatching {
+            manager.registerDefaultNetworkCallback(callback, Handler(Looper.getMainLooper()))
+        }.isSuccess
+        onDispose {
+            if (registered) runCatching { manager.unregisterNetworkCallback(callback) }
+        }
+    }
+    return validated
+}
+
 private fun Context.choices() = getSharedPreferences("au_native_choices_v1", Context.MODE_PRIVATE)
 private var consentRevision by mutableIntStateOf(0)
 
@@ -45,7 +79,7 @@ internal fun NativeAdPrivacy(account: String) {
         consentRevision++
     }) { Text("Withdraw previous consent") }
     if (!restricted) TextButton(onClick = {
-        runCatching { AdProvider.privacy(activity) }
+        runCatching { AdProvider.privacy(activity) { consentRevision++ } }
     }) { Text("Ad privacy options") }
 }
 
@@ -64,7 +98,10 @@ internal fun rememberProductionAds(account: String, visible: Boolean): NativeAdS
     val networkAllowed = remember(account, consentRevision) {
         prefs.getBoolean(account, true)
     }
-    return key(account, activity, consentRevision) { productionSession(account, activity, config, networkAllowed) }
+    val network = rememberAdNetwork(activity)
+    return key(account, activity, consentRevision, network) {
+        productionSession(account, activity, config, networkAllowed)
+    }
 }
 
 @Composable

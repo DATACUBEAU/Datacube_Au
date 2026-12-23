@@ -72,6 +72,32 @@ class HomeNativeAdTest {
         }
     }
 
+    @Test fun replacingSessionDropsLateResultAndRecoversOnReconnect() {
+        val disconnected = Fixture()
+        val online = Fixture()
+        val session = NativeAdSession(account.id, config, NativeAdRouter(listOf(disconnected)), eligible)
+        val current = mutableStateOf<NativeAdSession?>(session)
+        rule.setContent { Screen(current.value) }
+        rule.runOnIdle {
+            assertEquals(1, disconnected.requests)
+            current.value = null
+        }
+        rule.waitForIdle()
+        rule.runOnIdle {
+            disconnected.loaded.complete(Unit)
+            current.value = session.copy(router = NativeAdRouter(listOf(online)))
+        }
+        rule.onNodeWithText("Advertisement").assertDoesNotExist()
+        rule.runOnIdle {
+            assertEquals(1, online.requests)
+            online.loaded.complete(Unit)
+        }
+        rule.onNodeWithText("Advertisement").assertExists()
+        rule.runOnIdle { current.value = null }
+        rule.onNodeWithText("Advertisement").assertDoesNotExist()
+        rule.runOnIdle { assertEquals(1, online.releases) }
+    }
+
     @Test fun withdrawingEligibilityOrChangingAccountReleasesWithoutAnotherRequest() {
         val adapter = Fixture()
         adapter.loaded.complete(Unit)

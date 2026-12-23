@@ -35,6 +35,7 @@ internal object AdProvider {
     suspend fun prepare(activity: Activity): NativeAdAdapter? {
         val info = UserMessagingPlatform.getConsentInformation(activity)
         val ready = CompletableDeferred<Boolean>()
+        var updateFailed = false
         info.requestConsentInfoUpdate(activity, ConsentRequestParameters.Builder().build(), {
             if (activity.isDestroyed || activity.isFinishing || !ready.isActive) ready.complete(false)
             else UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity) { error ->
@@ -42,10 +43,14 @@ internal object AdProvider {
                 ready.complete(info.canRequestAds())
             }
         }, {
+            updateFailed = true
             AdStage.PRIVACY_UPDATE_ERROR.record()
             ready.complete(info.canRequestAds())
         })
         val allowed = try { ready.await() } finally { ready.cancel() }
+        // A transient update failure before a form opens is retryable. A
+        // completed form with no permission must never trigger a prompt loop.
+        if (updateFailed && !allowed) throw IllegalStateException("Privacy update unavailable")
         if (!allowed || activity.isDestroyed || activity.isFinishing) {
             AdStage.PRIVACY_BLOCKED.record()
             return null
@@ -58,8 +63,8 @@ internal object AdProvider {
         }
         return GoogleNativeAdapter(activity)
     }
-    fun privacy(activity: Activity) {
-        UserMessagingPlatform.showPrivacyOptionsForm(activity) { }
+    fun privacy(activity: Activity, onClosed: () -> Unit) {
+        UserMessagingPlatform.showPrivacyOptionsForm(activity) { onClosed() }
     }
 }
 
@@ -68,6 +73,11 @@ internal class GoogleNativeAdapter(private val context: Context) : NativeAdAdapt
 
     override suspend fun request(placement: NativeAdPlacement): NativeAdRequestResult = awaitCreative { finish ->
         check(Looper.myLooper() == Looper.getMainLooper())
+        if (!UserMessagingPlatform.getConsentInformation(context).canRequestAds()) {
+            AdStage.PRIVACY_BLOCKED.record(placement)
+            finish(null)
+            return@awaitCreative
+        }
         val loader = AdLoader.Builder(context, BuildConfig.NATIVE_UNIT)
             .forNativeAd { ad ->
                 finish(ProviderCreative(placement, bind = { host ->
