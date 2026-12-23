@@ -26,15 +26,21 @@ import au.datacube.app.BuildConfig
 import android.app.Activity
 
 internal object AdProvider {
-    private var initialized = false
-    suspend fun prepare(activity: Activity): NativeAdAdapter {
-        if (!initialized) {
+    private val readiness = AdReadiness()
+    suspend fun prepare(activity: Activity): NativeAdAdapter? {
+        val app = activity.applicationContext
+        val ready = readiness.awaitReady { onReady ->
             com.startapp.sdk.adsbase.StartAppAd.disableSplash()
-            StartAppSDK.init(activity.applicationContext, BuildConfig.NATIVE_APP_ID, false)
+            StartAppSDK.initParams(app, BuildConfig.NATIVE_APP_ID)
+                .setReturnAdsEnabled(false)
+                .setCallback { onReady() }
+                .init()
             // Never infer permission to personalize from a free membership.
-            StartAppSDK.setUserConsent(activity.applicationContext, "pas", System.currentTimeMillis(), false)
-            StartAppSDK.enableReturnAds(false)
-            initialized = true
+            StartAppSDK.setUserConsent(app, "pas", System.currentTimeMillis(), false)
+        }
+        if (!ready) {
+            AdStage.SETUP_TIMEOUT.record()
+            return null
         }
         return StartIoNativeAdapter(activity)
     }
@@ -50,18 +56,23 @@ internal class StartIoNativeAdapter(private val context: Context) : NativeAdAdap
         check(Looper.myLooper() == Looper.getMainLooper())
         val loader = StartAppNativeAd(context)
         loader.setPreferences(NativeAdPreferences().setAdsNumber(1).setAutoBitmapDownload(true))
+        AdStage.SDK_LOAD.record(placement)
         val accepted = loader.loadAd(object : AdEventListener {
-            override fun onFailedToReceiveAd(ad: Ad?) = finish(null)
+            override fun onFailedToReceiveAd(ad: Ad?) {
+                AdStage.LOAD_FAILED.record(placement)
+                finish(null)
+            }
             override fun onReceiveAd(ad: Ad) {
-                val asset = loader.nativeAds.firstOrNull()
+                val asset = loader.nativeAds?.firstOrNull()
                 if (asset == null) {
+                    AdStage.EMPTY.record(placement)
                     finish(null)
                     return
                 }
                 val privacy = runCatching { StartAppNativeAd.getPrivacyURL()?.let(Uri::parse) }
                     .getOrNull()?.takeIf { it.scheme == "https" && !it.host.isNullOrBlank() }
                     ?: Uri.parse("https://www.start.io/policy/privacy-policy/")
-                finish(ProviderCreative(bind = { host ->
+                finish(ProviderCreative(placement, bind = { host ->
                     val column = LinearLayout(host).apply { orientation = LinearLayout.VERTICAL }
                     val privacyButton = column.line("Ad privacy")
                     privacyButton.setOnClickListener {
@@ -83,6 +94,9 @@ internal class StartIoNativeAdapter(private val context: Context) : NativeAdAdap
                 }, release = { if (it != null) asset.unregisterView() }))
             }
         })
-        if (!accepted) finish(null)
+        if (!accepted) {
+            AdStage.REJECTED.record(placement)
+            finish(null)
+        }
     }
 }

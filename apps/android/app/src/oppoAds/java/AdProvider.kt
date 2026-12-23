@@ -31,20 +31,31 @@ import com.google.android.gms.ads.MobileAds
 import kotlinx.coroutines.CompletableDeferred
 
 internal object AdProvider {
+    private val readiness = AdReadiness()
     suspend fun prepare(activity: Activity): NativeAdAdapter? {
         val info = UserMessagingPlatform.getConsentInformation(activity)
         val ready = CompletableDeferred<Boolean>()
         info.requestConsentInfoUpdate(activity, ConsentRequestParameters.Builder().build(), {
             if (activity.isDestroyed || activity.isFinishing || !ready.isActive) ready.complete(false)
             else UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity) { error ->
-                ready.complete(error == null && info.canRequestAds())
+                if (error != null) AdStage.PRIVACY_UPDATE_ERROR.record()
+                ready.complete(info.canRequestAds())
             }
-        }, { ready.complete(false) })
+        }, {
+            AdStage.PRIVACY_UPDATE_ERROR.record()
+            ready.complete(info.canRequestAds())
+        })
         val allowed = try { ready.await() } finally { ready.cancel() }
-        if (!allowed) return null
-        val initialized = CompletableDeferred<Unit>()
-        MobileAds.initialize(activity.applicationContext) { initialized.complete(Unit) }
-        initialized.await()
+        if (!allowed || activity.isDestroyed || activity.isFinishing) {
+            AdStage.PRIVACY_BLOCKED.record()
+            return null
+        }
+        val app = activity.applicationContext
+        if (!readiness.awaitReady { onReady -> MobileAds.initialize(app) { onReady() } }) {
+            AdStage.SETUP_TIMEOUT.record()
+            // Retry transient SDK timeouts separately from a declined privacy form.
+            throw IllegalStateException("Initialization timed out")
+        }
         return GoogleNativeAdapter(activity)
     }
     fun privacy(activity: Activity) {
@@ -57,9 +68,9 @@ internal class GoogleNativeAdapter(private val context: Context) : NativeAdAdapt
 
     override suspend fun request(placement: NativeAdPlacement): NativeAdRequestResult = awaitCreative { finish ->
         check(Looper.myLooper() == Looper.getMainLooper())
-        AdLoader.Builder(context, BuildConfig.NATIVE_UNIT)
+        val loader = AdLoader.Builder(context, BuildConfig.NATIVE_UNIT)
             .forNativeAd { ad ->
-                finish(ProviderCreative(bind = { host ->
+                finish(ProviderCreative(placement, bind = { host ->
                     val root = NativeAdView(host)
                     val column = LinearLayout(host).apply { orientation = LinearLayout.VERTICAL }
                     root.addView(column)
@@ -89,10 +100,20 @@ internal class GoogleNativeAdapter(private val context: Context) : NativeAdAdapt
                 }))
             }
             .withAdListener(object : AdListener() {
-                override fun onAdFailedToLoad(error: LoadAdError) = finish(null)
+                override fun onAdFailedToLoad(error: LoadAdError) {
+                    val stage = when (error.code) {
+                        AdRequest.ERROR_CODE_NO_FILL -> AdStage.NO_FILL
+                        AdRequest.ERROR_CODE_NETWORK_ERROR -> AdStage.NETWORK_ERROR
+                        AdRequest.ERROR_CODE_INVALID_REQUEST -> AdStage.INVALID_REQUEST
+                        else -> AdStage.LOAD_FAILED
+                    }
+                    stage.record(placement)
+                    finish(null)
+                }
+                override fun onAdImpression() = AdStage.SDK_IMPRESSION.record(placement)
             })
             .build()
-            .loadAd(AdRequest.Builder().build())
+        AdStage.SDK_LOAD.record(placement)
+        loader.loadAd(AdRequest.Builder().build())
     }
 }
-

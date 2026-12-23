@@ -12,6 +12,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -36,23 +39,51 @@ internal suspend fun awaitCreative(start: ((NativeAdCreative?) -> Unit) -> Unit)
 
 /** Bind once when the slot becomes visible. Recycling the Home row reuses that SDK view. */
 internal class ProviderCreative(
+    private val placement: NativeAdPlacement,
     private val bind: (Context) -> View,
     private val release: (View?) -> Unit
 ) : NativeAdCreative {
+    private val bindingFailed = kotlinx.coroutines.CompletableDeferred<Unit>()
+    override suspend fun awaitBindingFailure() { bindingFailed.await() }
+    private var visible = false
     private var view: View? = null
     private val closed = AtomicBoolean()
 
     @Composable override fun Content() {
         if (!closed.get()) {
-            AndroidView(factory = { context -> view ?: bind(context).also { view = it } })
+            AndroidView(
+                factory = { context ->
+                    view ?: try {
+                        bind(context).also {
+                            view = it
+                            AdStage.BOUND.record(placement)
+                        }
+                    } catch (_: Exception) {
+                        AdStage.BIND_FAILED.record(placement)
+                        bindingFailed.complete(Unit)
+                        View(context)
+                    }
+                },
+                modifier = Modifier.onGloballyPositioned { coordinates ->
+                    // Visible layout bounds are never counted as an SDK impression.
+                    if (view != null && !visible && coordinates.isAttached && !coordinates.boundsInWindow().isEmpty) {
+                        visible = true
+                        AdStage.VISIBLE_BOUNDS.record(placement)
+                    }
+                }
+            )
         }
     }
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         val cleanup = Runnable {
-            release(view)
-            view = null
+            try {
+                release(view)
+                AdStage.RELEASED.record(placement)
+            } catch (_: Exception) {
+                AdStage.RELEASE_FAILED.record(placement)
+            } finally { view = null }
         }
         if (Looper.myLooper() == Looper.getMainLooper()) cleanup.run()
         else Handler(Looper.getMainLooper()).post(cleanup)
@@ -68,4 +99,3 @@ internal fun LinearLayout.line(value: String): TextView =
         it.setPadding(0, context.dp(5), 0, context.dp(5))
         addView(it)
     }
-

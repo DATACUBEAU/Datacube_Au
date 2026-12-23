@@ -17,6 +17,7 @@ internal sealed interface NativeAdRequestResult {
  * this single load until it leaves composition or eligibility is withdrawn. */
 internal interface NativeAdCreative : AutoCloseable {
     @androidx.compose.runtime.Composable fun Content()
+    suspend fun awaitBindingFailure() { kotlinx.coroutines.awaitCancellation() }
 }
 
 internal class NativeAdRouter(adapters: List<NativeAdAdapter> = emptyList()) {
@@ -40,6 +41,7 @@ internal class NativeAdRouter(adapters: List<NativeAdAdapter> = emptyList()) {
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (_: Exception) {
+            AdStage.REQUEST_EXCEPTION.record(placement)
             NativeAdRequestResult.UNAVAILABLE
         }
     }
