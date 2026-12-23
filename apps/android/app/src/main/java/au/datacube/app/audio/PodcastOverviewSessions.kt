@@ -98,6 +98,20 @@ class PodcastOverviewSession(private val documentId: String) {
         private set
     private val pendingSeek = AtomicLong(-1L)
     private var playbackRevision = 0
+    val chapterTimes = androidx.compose.runtime.mutableStateMapOf<Int, Long>()
+    var bookmarkedTurn by mutableStateOf<Int?>(null)
+    var playbackRate by mutableStateOf<Float?>(null)
+        private set
+    var mobileNarrator by mutableStateOf<Boolean?>(null)
+        private set
+
+    fun playFrom(context: Context, turn: Int, mobile: Boolean, speed: Float) {
+        if (generating || turn !in turns.indices) return
+        stopPlayback()
+        resumeTurn = turn
+        play(context, mobile, speed)
+    }
+
     fun seek(target: Long) {
         if (!listening || durationMs <= 0) return
         val bounded = target.coerceIn(0L,durationMs)
@@ -111,6 +125,10 @@ class PodcastOverviewSession(private val documentId: String) {
         val token = ++playbackRevision
         val dialogue = turns.toList()
         val startTurn = resumeTurn.coerceIn(0, dialogue.lastIndex)
+        playbackRate = speed
+        mobileNarrator = mobileVoice
+        chapterTimes.clear()
+        chapterTimes[startTurn] = 0L
         playbackError = null
         voiceNotice = null
         paused = false
@@ -138,6 +156,7 @@ class PodcastOverviewSession(private val documentId: String) {
                         if (token == playbackRevision) {
                             activeSpeakerIndex = (offset+index).coerceIn(0,dialogue.lastIndex)
                             resumeTurn = activeSpeakerIndex
+                            if (activeSpeakerIndex !in chapterTimes) chapterTimes[activeSpeakerIndex] = positionMs
                         }
                     }
                 }
@@ -190,6 +209,8 @@ class PodcastOverviewSession(private val documentId: String) {
                     } catch (_: Exception) { useAndroid = true }
                     if (useAndroid) {
                         offset = activeSpeakerIndex.coerceAtLeast(startTurn)
+                        chapterTimes.clear()
+                        chapterTimes[offset] = 0L
                         voiceNotice = "Kokoro stalled · Android voice continues from the current part; timeline restarts for remaining audio"
                         positionMs = 0L; durationMs = 0L; waveform = emptyList()
                         pendingSeek.set(-1L)
@@ -200,7 +221,11 @@ class PodcastOverviewSession(private val documentId: String) {
                     ProgressiveAndroidSpeech.play(app, dialogue.drop(offset), speed, directory,
                         distinguishSpeakers = false, isPaused = { pauseRequested },
                         takeSeekMs = { pendingSeek.getAndSet(-1L).takeIf { it >= 0L } },
-                        onProgress = progress, onWaveform = levels, onSpeaker = onSpeaker, onStage = onStage)
+                        onProgress = progress, onWaveform = levels, onSpeaker = onSpeaker, onStage = onStage,
+                        onBoundary = { index, start ->
+                            if (token == playbackRevision && offset + index !in chapterTimes)
+                                chapterTimes[offset + index] = start
+                        })
                 }
                 if (token == playbackRevision) { resumeTurn = 0; playbackStage = "Completed" }
             } catch (cancelled: CancellationException) { throw cancelled }
@@ -347,14 +372,21 @@ class PodcastOverviewSession(private val documentId: String) {
                 currentCoroutineContext().ensureActive()
                 if (saved) transcriptLifetime.runIfCurrent(ticket) {
                     resumeTurn = 0
+                    positionMs = 0L
+                    durationMs = 0L
+                    chapterTimes.clear()
+                    bookmarkedTurn = null
+                    playbackStage = ""
+                    playbackError = null
+                    voiceNotice = null
                     turns.clear()
                     turns.addAll(parsed)
-                    LocalNotificationService(app).showAiReady("$documentId-podcast", "Podcast conversation is ready", TaskDestination.document(documentId, 4))
+                    LocalNotificationService(app).showAiReady("$documentId-podcast", "Podcast is ready", TaskDestination.document(documentId, 4))
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                error = failure.message ?: "AU couldn't prepare the conversation. Try again."
+                error = failure.message ?: "AU couldn't prepare the podcast. Try again."
             } finally {
                 generating = false
                 stage = ""

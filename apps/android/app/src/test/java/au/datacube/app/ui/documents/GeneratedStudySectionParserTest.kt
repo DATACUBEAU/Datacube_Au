@@ -35,8 +35,18 @@ class GeneratedStudySectionParserTest {
         val sections = GeneratedStudySectionParser.parse(
             "First paragraph with a useful explanation.\n\nSecond useful paragraph."
         )
-        assertEquals(2, sections.size)
-        assertEquals("Section 1", sections.first().topic)
+        assertEquals("", sections.single().topic)
+        assertTrue(sections.single().details.contains("Second useful paragraph."))
+    }
+
+    @Test fun handlesBoldTopicsHighlightsAndSummary() {
+        val sections = GeneratedStudySectionParser.parse(
+            "**TOPIC: Optimization**\nUse **gradient descent** [2].\nSummary: **Gradients** matter."
+        )
+        assertEquals("Optimization", sections.first().topic)
+        assertEquals("Use **gradient descent**.", sections.first().details)
+        assertEquals("Summary", sections.last().topic)
+        assertEquals("**Gradients** matter.", sections.last().details)
     }
 
     @Test fun fallbackConceptMapNeverPromotesProseAfterEmptyHeading() {
@@ -53,5 +63,20 @@ class GeneratedStudySectionParserTest {
                 "## TOPIC: Alpha\r\nTOPIC: Alpha\nTOPIC: Beta| gamma\nTOPIC: **\nTOPIC: " +
                     "X".repeat(90) + "\nTOPIC: Fourth\nTOPIC: Fifth"
             ))
+    }
+
+    @Test fun mapKeepsKeyTermsUnderTheCorrectParent() {
+        val tree = """
+            [TREE] Motion
+            1 | 0 | Laws |
+            2 | 1 | First | Includes
+            3 | 1 | Second | Includes
+            4 | 2 | Inertia | Describes
+            5 | 3 | Force | Relates
+            [/TREE]
+        """.trimIndent()
+        val map = requireNotNull(studyMap(tree))
+        assertEquals("Laws", map.first)
+        assertEquals(listOf("First" to listOf("Inertia"), "Second" to listOf("Force")), map.second)
     }
 }

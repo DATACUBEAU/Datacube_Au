@@ -202,7 +202,7 @@ private fun ToolPage(title: String, subtitle: String, content: @Composable Colum
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        if (title.isNotBlank()) Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
             if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -1169,8 +1169,8 @@ fun DocumentChatWorkspace(
 }
 
 @Composable
-private fun GeneratedSourceList(sources: List<SourceSnippet>) {
-    var expanded by remember { mutableStateOf(false) }
+private fun GeneratedSourceList(sources: List<SourceSnippet>, expandedByDefault: Boolean = false) {
+    var expanded by remember(sources) { mutableStateOf(expandedByDefault) }
     if (sources.isEmpty()) return
     TextButton(onClick = { expanded = !expanded }) {
         Icon(Icons.Outlined.MenuBook, contentDescription = null)
@@ -1217,7 +1217,6 @@ fun SmartNoteWorkspace(
         GeneratedStudySessions.get(documentId, GeneratedStudyMode.NOTES)
     }
     var editing by remember(documentId) { mutableStateOf(false) }
-    var sourcesOpen by remember(documentId) { mutableStateOf(false) }
     var conceptTree by remember(documentId) { mutableStateOf(false) }
     var customInstruction by remember(documentId) { mutableStateOf("") }
     val orderPreferences = remember(context) {
@@ -1245,13 +1244,12 @@ fun SmartNoteWorkspace(
             notesFirst = notesFirst)
         if (session.working) {
             editing = false
-            sourcesOpen = false
             conceptTree = !notesFirst
             customInstruction = ""
             notesSpeech.stop()
         }
     }
-    val visibleResult = if (session.working || session.restoring) "" else session.response
+    val visibleResult = if (session.restoring) "" else if (session.working) session.finishedNotes else session.response
     val candidateConceptBlock = remember(visibleResult) {
         Regex("""(?s)\[TREE] [^\n]+\n.*?\[/TREE]""").find(visibleResult)?.value
             ?: Regex("""(?s)\[WORKFLOW] [^\n]+\n.*?\[/WORKFLOW]""").find(visibleResult)?.value
@@ -1275,7 +1273,8 @@ fun SmartNoteWorkspace(
 
     val hasResult = conceptBlock != null || notesText.isNotBlank()
     val showForm = !session.working && !session.restoring && (editing || !hasResult)
-    ToolPage("Smart Notes", if (showForm) "Choose how much of the document to cover." else "") {
+    key(showForm, session.working, session.restoring) {
+    ToolPage("Smart Notes", "") {
         if (showOrderDialog && showForm) {
             DataCubeDialog(
                 onDismissRequest = { showOrderDialog = false },
@@ -1293,7 +1292,7 @@ fun SmartNoteWorkspace(
                 dismissButton = { TextButton(onClick = { startNotesGeneration(false, fromDialog = true) }) { Text("Diagram first") } }
             )
         }
-        AuReadAloudBar(notesSpeech)
+        if (!showForm && !conceptTree) AuReadAloudBar(notesSpeech)
         if (textPreview.isNullOrBlank()) {
             SourceUnavailableCard(previewLoading, null)
         } else {
@@ -1308,7 +1307,6 @@ fun SmartNoteWorkspace(
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Optional instructions") },
                     placeholder = { Text("e.g. Focus on the core ideas of physics") },
-                    supportingText = { Text("Leave blank for the default document-grounded notes.") },
                     minLines = 1,
                     maxLines = 3
                 )
@@ -1318,7 +1316,6 @@ fun SmartNoteWorkspace(
                             GeneratedStudyMode.NOTES, customInstruction = customInstruction.trim(), quickNotes = true)
                         if (session.working) {
                             editing = false
-                            sourcesOpen = false
                             conceptTree = false
                             customInstruction = ""
                             notesSpeech.stop()
@@ -1342,7 +1339,7 @@ fun SmartNoteWorkspace(
                 ) {
                     Icon(Icons.Outlined.Notes, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Full notes and diagram")
+                    Text(if (session.processedBlocks > 0 && session.error != null) "Resume full notes" else "Full notes and diagram")
                 }
                 Text("Scans the whole document. You can resume a paused scan.",
                     style = MaterialTheme.typography.bodySmall)
@@ -1364,158 +1361,95 @@ fun SmartNoteWorkspace(
                     if (session.working) TextButton(onClick = session::stop) { Text("Stop") }
                 }
             }
+            if (session.working && sections.isNotEmpty()) {
+                NoteSheet(sections, documentName, diagram = false, block = null)
+            }
             if (!session.working && !session.restoring) session.error?.let { message ->
                 Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
             if (hasResult && !editing && !session.restoring && !session.working) {
-                val diagramVisible = conceptBlock != null && (conceptTree || notesText.isBlank())
+                val diagramVisible = conceptTree || notesText.isBlank()
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    if (notesText.isNotBlank() && conceptBlock != null) {
-                        Surface(Modifier.weight(1f), shape = RoundedCornerShape(24.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f)) {
-                            Row(Modifier.padding(4.dp)) {
-                                listOf("Notes", "Diagram").forEachIndexed { index, title ->
-                                    val active = diagramVisible == (index == 1)
-                                    Surface(selected = active, onClick = { conceptTree = index == 1; sourcesOpen = false },
-                                        modifier = Modifier.weight(1f), shape = RoundedCornerShape(20.dp),
-                                        color = androidx.compose.animation.animateColorAsState(
-                                            if (active) MaterialTheme.colorScheme.primaryContainer
-                                            else Color.Transparent, label = "Study selection").value) {
-                                        Row(Modifier.heightIn(min = 44.dp), horizontalArrangement = Arrangement.Center,
-                                            verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(if (index == 0) Icons.Outlined.Notes else Icons.Outlined.DeviceHub,
-                                                null, Modifier.size(17.dp))
-                                            Spacer(Modifier.width(5.dp))
-                                            Text(title, style = MaterialTheme.typography.labelLarge)
-                                        }
-                                    }
-                                }
-                            }
+                    Box(Modifier.weight(1f)) {
+                        StudySwitcher(listOf("Diagram", "Notes"), if (diagramVisible) 0 else 1) {
+                            conceptTree = it == 0
+                            if (conceptTree) notesSpeech.stop()
                         }
-                    } else Text(if (diagramVisible) "Diagram" else "Notes", Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleMedium)
-                    if (!diagramVisible) AuReadAloudAction(notesSpeech, 0, notesText)
-                    IconButton(onClick = { editing = true; sourcesOpen = false; notesSpeech.stop() }) {
+                    }
+                    if (!diagramVisible) AuReadAloudAction(notesSpeech, 0, StudyFormat.clean(notesText))
+                    IconButton(onClick = { editing = true; notesSpeech.stop() }) {
                         Icon(Icons.Outlined.Edit, "New instructions")
                     }
                 }
-                if (diagramVisible && conceptBlock != null) {
-                    AuRichResponse(conceptBlock)
-                } else {
-                    sections.forEach { section ->
-                        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(section.topic, style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold)
-                            if (section.details.isNotBlank()) {
-                                Spacer(Modifier.height(10.dp))
-                                AuRichResponse(section.details)
-                            }
-                        }
-                    }
-                }
-                if (session.sources.isNotEmpty()) {
-                    TextButton(onClick = { sourcesOpen = !sourcesOpen }) {
-                        Text(if (sourcesOpen) "Hide sources" else if (session.processedBlocks > 0) "Sources" else "Selected passages")
-                    }
-                    AnimatedVisibility(visible = sourcesOpen) { GeneratedSourceList(session.sources) }
-                }
+                session.previewNotice?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
+                NoteSheet(sections, documentName, diagramVisible, conceptBlock)
+                if (session.sources.isNotEmpty()) GeneratedSourceList(session.sources)
             }
         }
+    }
     }
 }
 
 @Composable
 fun PredictionWorkspace(
-    documentName: String,
-    textPreview: String?,
-    previewLoading: Boolean,
-    documentId: String = documentName,
-    onOpenModels: () -> Unit = {}
+    documentName: String, textPreview: String?, previewLoading: Boolean,
+    documentId: String = documentName, onOpenModels: () -> Unit = {}, openPractice: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    val session = remember(documentId) {
-        GeneratedStudySessions.get(documentId, GeneratedStudyMode.REVISION)
-    }
+    val session = remember(documentId) { GeneratedStudySessions.get(documentId, GeneratedStudyMode.REVISION) }
+    val practice = remember(documentId) { GeneratedStudySessions.get(documentId, GeneratedStudyMode.PRACTICE) }
     val ready = LocalGenerativeEngine.installed(context)
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) session.attach(context, uri)
     }
-    val sections = remember(session.response) {
-        GeneratedStudySectionParser.parse(session.response)
+    fun generate() {
+        session.generate(context, documentId, documentName, textPreview.orEmpty(), GeneratedStudyMode.REVISION)
     }
-
-    ToolPage("Prediction", "Generate evidence-based revision priorities and practice questions.") {
-        if (textPreview.isNullOrBlank()) {
-            SourceUnavailableCard(previewLoading, null)
-        } else {
-            ToolCard {
-                if (!ready) StudyModelSetup(onOpenModels)
-                OutlinedButton(
-                    onClick = { picker.launch(arrayOf("application/pdf", "text/plain", "text/markdown")) },
-                    enabled = !session.attaching && !session.working,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Outlined.AttachFile, null)
-                    Spacer(Modifier.width(7.dp))
-                    Text(if (session.attachmentLabel == null) "Attach optional reference"
-                        else "Change reference")
-                }
-                session.attachmentLabel?.let { name ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(name, Modifier.weight(1f), maxLines = 1,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        TextButton(onClick = session::removeAttachment) { Text("Remove") }
-                    }
-                }
-                if (session.attaching) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text("Reading reference…",
-                        style = MaterialTheme.typography.bodySmall)
-                }
-                Button(
-                    onClick = {
-                        session.generate(
-                            context, documentId, documentName,
-                            textPreview, GeneratedStudyMode.REVISION
-                        )
-                    },
-                    enabled = ready && !session.working && !session.attaching,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                ) {
-                    Icon(Icons.Outlined.BarChart, null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (session.response.isBlank()) "Generate revision forecast"
-                        else "Regenerate forecast")
-                }
-                if (session.working) {
-                    Spacer(Modifier.height(9.dp))
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text(session.stage, style = MaterialTheme.typography.bodySmall)
-                    au.datacube.app.ui.common.AuElapsedFeedback(session.stage)
-                    TextButton(onClick = session::stop) { Text("Stop") }
-                }
-                session.error?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall)
+    val result = !session.working && session.response.isNotBlank()
+    var sourcesOpen by remember(documentId, result) { mutableStateOf(false) }
+    key(session.working, result) {
+        ToolPage("", "") {
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                Text("Exam prediction",Modifier.weight(1f),style=MaterialTheme.typography.headlineSmall,
+                    fontWeight=FontWeight.Bold)
+                if (result) TextButton(onClick={ sourcesOpen = !sourcesOpen }) {
+                    Text("Sources (" + (session.sources.size + if (session.attachmentLabel != null) 1 else 0) + ")")
                 }
             }
-            if (session.response.isNotBlank()) {
-                Text("Revision priorities", style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold)
-                sections.forEachIndexed { index, section ->
-                    ToolCard {
-                        Text("${index + 1}. ${section.topic}",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(9.dp))
-                        AuRichResponse(section.details)
+            if (textPreview.isNullOrBlank()) SourceUnavailableCard(previewLoading, null)
+            else if (session.working) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text("Finding revision priorities…")
+                TextButton(onClick=session::stop) { Text("Stop") }
+            } else {
+                if (!ready) StudyModelSetup(onOpenModels)
+                if (!result || sourcesOpen) {
+                    if (result) GeneratedSourceList(session.sources, expandedByDefault = true)
+                    OutlinedButton(onClick = { picker.launch(arrayOf("application/pdf","text/plain","text/markdown")) },
+                        enabled = !session.attaching, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Outlined.AttachFile, null)
+                        Text(if(session.attachmentLabel == null) "Attach optional reference" else "Change reference")
                     }
+                    session.attachmentLabel?.let { name ->
+                        Row(verticalAlignment=Alignment.CenterVertically) {
+                            Text(name,Modifier.weight(1f),maxLines=1)
+                            TextButton(onClick=session::removeAttachment) { Text("Remove") }
+                        }
+                    }
+                    if (session.attaching) LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
-                Text("This is a study aid, not a guarantee of future exam questions.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                GeneratedSourceList(session.sources)
+                session.error?.let { Text(it,color=MaterialTheme.colorScheme.error) }
+                if (result) {
+                    ForecastSheet(documentId, session.response, session.sources, !practice.working) { questions ->
+                        practice.review(questions)
+                        openPractice()
+                    }
+                    OutlinedButton(onClick=::generate, enabled=ready && !session.attaching,modifier=Modifier.fillMaxWidth()) {
+                        Icon(Icons.Outlined.Refresh,null)
+                        Text("Regenerate")
+                    }
+                } else Button(onClick=::generate,enabled=ready && !session.attaching,
+                    modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)) { Text("Generate prediction") }
             }
         }
     }
@@ -1542,27 +1476,32 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
     val answer = answers[currentIndex].orEmpty()
     val topics = remember(textPreview) { documentTopics(textPreview) }
     val hasReadablePassages = remember(textPreview) { sourceSnippets(textPreview).isNotEmpty() }
-    val questions = remember(session.response, session.sources, questionCount) {
-        GeneratedPracticeParser.parse(session.response, session.sources).take(questionCount)
-    }
-    LaunchedEffect(requested, session.working, session.error, questions.size) {
-        if (requested && !session.working) {
+    val questions = session.practiceSet
+    LaunchedEffect(session.practiceVersion, session.working) {
+        if (!session.working) {
             requested = false
-            if (session.error == null && questions.isNotEmpty()) {
-                started = true; completed = false; currentIndex = 0
-                answers = emptyMap(); showReference = false
+            if (questions.isNotEmpty()) {
+                started = true
+                completed = false
+                currentIndex = 0
+                answers = emptyMap()
+                showReference = false
             }
         }
     }
-
+    key(started, completed, currentIndex, session.working) {
     ToolPage("Practice", "Test your understanding with questions based on this document.") {
-        if (textPreview.isNullOrBlank()) SourceUnavailableCard(previewLoading, null)
-        else if (!hasReadablePassages) {
+        if (questions.isEmpty() && textPreview.isNullOrBlank()) SourceUnavailableCard(previewLoading, null)
+        else if (questions.isEmpty() && !hasReadablePassages) {
             ToolCard {
                 Text("No readable passages found", style = MaterialTheme.typography.titleLarge)
                 Text("AU needs readable document text to generate practice questions.")
             }
-        } else if (!started) {
+        } else if (session.working) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text("Preparing questions from your document…")
+            TextButton(onClick = { requested = false; session.stop() }) { Text("Stop") }
+        } else if (!started || questions.isEmpty()) {
             ToolCard {
                 Text("Practice setup", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.height(14.dp))
@@ -1599,13 +1538,7 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
                     Icon(Icons.Outlined.PlayArrow, contentDescription = null); Spacer(Modifier.width(8.dp)); Text("Generate practice")
                 }
                 if (!ready) StudyModelSetup(onOpenModels)
-                if (session.working) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text(session.stage.ifBlank { "Preparing practice questions" }, style = MaterialTheme.typography.bodySmall)
-                    StudyActivityTimeline(session.activitySteps, session.working)
-                    au.datacube.app.ui.common.AuElapsedFeedback(session.stage)
-                    TextButton(onClick = { requested = false; session.stop() }) { Text("Stop") }
-                } else if (!requested && session.error == null && questions.isNotEmpty()) {
+                if (!requested && session.error == null && questions.isNotEmpty()) {
                     OutlinedButton(onClick = {
                         started = true; completed = false; currentIndex = 0
                         answers = emptyMap(); showReference = false
@@ -1684,6 +1617,7 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
             }
         }
     }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1723,7 +1657,7 @@ private fun ChoiceDropdown(value: String, options: List<String>, onSelect: (Stri
 fun PodcastWorkspace(documentId: String, documentName: String, textPreview: String?, previewLoading: Boolean) {
     val context = LocalContext.current
     val playbackSpeed = remember(context) { OfflineNarrationPreferences(context).speed }
-    ToolPage("Podcast", "A narrated story from $documentName") {
+    ToolPage("", "") {
         if (textPreview.isNullOrBlank()) SourceUnavailableCard(previewLoading, null)
         else PodcastConversationPanel(documentId, documentName, textPreview, playbackSpeed)
     }

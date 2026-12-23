@@ -46,6 +46,7 @@ private val workspaceTabs = listOf(
     "Podcast"
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DocumentWorkspaceScreen(
     document: LocalDocument,
@@ -267,6 +268,20 @@ fun DocumentWorkspaceScreen(
         }
 
 
+        if (!immersive) {
+            ScrollableTabRow(selectedTabIndex = selectedTab, edgePadding = 4.dp,
+                containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.primary) {
+                workspaceTabs.forEachIndexed { i, label ->
+                    Tab(selected = selectedTab == i, onClick = {
+                        focusManager.clearFocus()
+                        keyboard?.hide()
+                        openTool(i)
+                    }, selectedContentColor = MaterialTheme.colorScheme.primary,
+                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = { Text(label, maxLines = 1, fontWeight = FontWeight.SemiBold) })
+                }
+            }
+        }
         when (selectedTab) {
             0 -> DocumentChatWorkspace(
                 documentId = document.id,
@@ -293,14 +308,14 @@ fun DocumentWorkspaceScreen(
                 } else null
             )
             1 -> SmartNoteWorkspace(document.name, textPreview, previewLoading, document.id, onOpenModels)
-            2 -> PredictionWorkspace(document.name, textPreview, previewLoading, document.id, onOpenModels)
+            2 -> PredictionWorkspace(document.name, textPreview, previewLoading, document.id, onOpenModels) { openTool(3) }
             3 -> PracticeWorkspace(document.name, textPreview, previewLoading, document.id, onOpenModels)
             4 -> PodcastWorkspace(document.id, document.name, textPreview, previewLoading)
         }
     }
     if(guideTools) {
         AuSpotlightOverlay(toolsSpotlight,TourTarget.DOCUMENT_TOOLS,"Study your way",
-            "AU Chat answers questions. Smart Note creates notes. Prediction suggests revision priorities. Practice tests your understanding. Podcast turns the document into a discussion.",
+            "AU Chat answers questions. Smart Note creates notes. Prediction suggests revision priorities. Practice tests your understanding. Podcast narrates a story from the document.",
             "Open tools",0,1,onNext={guideTools=false;menuExpanded=true},onSkip={guideTools=false})
     }
     }

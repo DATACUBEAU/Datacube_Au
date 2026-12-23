@@ -87,6 +87,7 @@ internal object SequentialDocumentDigest {
         checkpointRoot: File = context.filesDir,
         expectedModelId: String? = null,
         checkExternal: suspend () -> Unit = {},
+        perStepTimeoutMs: Long? = null,
         onProgress: suspend (Int) -> Unit): Result = withContext(Dispatchers.IO) {
         lock(checkpointRoot, documentId).withLock {
             checkExternal()
@@ -140,7 +141,9 @@ internal object SequentialDocumentDigest {
                 val estimate = AuContextBudget.estimate(input)
                 if (estimate <= 2550 && input.length <= 7600) {
                     try {
-                        return generateDigest(input, merge)
+                        return if (perStepTimeoutMs == null) generateDigest(input, merge)
+                        else kotlinx.coroutines.withTimeoutOrNull(perStepTimeoutMs) { generateDigest(input, merge) }
+                            ?: error("This section took too long. Resume Full notes from the saved progress.")
                     } catch (e: Exception) {
                         currentCoroutineContext().ensureActive()
                         if (e is kotlinx.coroutines.CancellationException || input.length < 256 ||

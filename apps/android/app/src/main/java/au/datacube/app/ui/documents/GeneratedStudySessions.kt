@@ -49,46 +49,28 @@ internal data class GeneratedPracticeQuestion(
 )
 
 internal object GeneratedPracticeParser {
-    // Horizontal whitespace only: a missing value must never consume the
-    // next labelled field (or a later question's answer).
-    private val fieldLine = Regex("""(?i)^[ \t]*(QUESTION|ANSWER|SOURCE|TOPIC):[ \t]*(.*)$""")
-    private val sourceNumber = Regex("""(?:([1-9][0-9]*)|\[([1-9][0-9]*)])""")
-
-    fun parse(raw: String, evidence: List<SourceSnippet>): List<GeneratedPracticeQuestion> {
-        val result = mutableListOf<GeneratedPracticeQuestion>()
-        var fields = linkedMapOf<String, String>()
-        var invalid = false
-
-        fun finish() {
-            if (!invalid) {
-                val prompt = fields["QUESTION"].orEmpty()
-                val answer = fields["ANSWER"].orEmpty()
-                val sourceMatch = sourceNumber.matchEntire(fields["SOURCE"].orEmpty())
-                val index = sourceMatch?.let { it.groupValues[1].ifBlank { it.groupValues[2] }.toIntOrNull() }
-                val source = index?.let { evidence.getOrNull(it - 1) }
-                if (prompt.isNotBlank() && answer.isNotBlank() && source != null && source.text.isNotBlank()) {
-                    result += GeneratedPracticeQuestion(prompt.take(500), answer.take(1800), source.text,
-                        source.page, fields["TOPIC"].orEmpty().take(100).ifBlank { "Practice" })
-                }
-            }
-            fields = linkedMapOf()
-            invalid = false
+    fun parse(raw: String, evidence: List<SourceSnippet>): List<GeneratedPracticeQuestion> =
+        StudyFormat.records(raw, evidence.size).mapNotNull { item ->
+            val source = evidence[item.getValue("SOURCE").toInt() - 1]
+            if (source.text.isBlank()) return@mapNotNull null
+            GeneratedPracticeQuestion(item.getValue("QUESTION").take(500), item.getValue("ANSWER").take(1800),
+                source.text, source.page, item["TOPIC"].orEmpty().take(100).ifBlank { "Practice" })
         }
 
-        for (line in raw.lineSequence()) {
-            val match = fieldLine.matchEntire(line)
-            if (match == null) {
-                // Keep only explicit, single-line structured fields.
-                if (fields.isNotEmpty() && line.isNotBlank()) invalid = true
-                continue
+    fun fromPassages(evidence: List<SourceSnippet>, count: Int, focus: String, style: String): List<GeneratedPracticeQuestion> {
+        val terms = if (focus == "All topics") emptyList() else StudyFormat.terms(focus, 8)
+        return evidence.flatMap { source ->
+            StudyFormat.sentences(source.text).mapNotNull { sentence ->
+                if (terms.isNotEmpty() && terms.none { sentence.contains(it, true) }) return@mapNotNull null
+                val term = StudyFormat.gap(sentence)
+                if (term.isEmpty()) return@mapNotNull null
+                val recall = style == "Recall"
+                val prompt = if (recall) "Which word completes this sentence?\n" +
+                    sentence.replace(term, "____", ignoreCase = true)
+                else "How would you explain this statement in your own words?\n“$sentence”"
+                GeneratedPracticeQuestion(prompt, if (recall) term else sentence, sentence, source.page, "From the text")
             }
-            val name = match.groupValues[1].uppercase(java.util.Locale.ROOT)
-            if (name == "QUESTION") finish()
-            if (name != "QUESTION" && "QUESTION" !in fields) continue
-            if (fields.put(name, match.groupValues[2].trim()) != null) invalid = true
-        }
-        finish()
-        return result.distinctBy { it.prompt.lowercase(java.util.Locale.ROOT) }.take(15)
+        }.distinctBy { it.prompt.lowercase() }.take(count.coerceIn(1, 15))
     }
 }
 
@@ -109,28 +91,8 @@ internal object GeneratedStudySectionParser {
             .map { it.replace('|', ' ').replace('*', ' ').trim().take(65) }
             .filter { it.isNotBlank() }.distinct().take(4).toList()
 
-    fun parse(text: String): List<GeneratedStudySection> {
-        if (text.isBlank()) return emptyList()
-        val marker = Regex("""(?im)^(?:#{1,3}[ \t]*)?(?:TOPIC|PRIORITY):[ \t]*(\S[^\r\n]*?)[ \t]*$""")
-        val matches = marker.findAll(text).toList()
-        if (matches.isEmpty()) {
-            return text.split(Regex("""\n\s*\n"""))
-                .map { it.trim() }.filter { it.isNotEmpty() }
-                .take(12).mapIndexed { index, paragraph ->
-                    GeneratedStudySection(
-                        "Section ${index + 1}",
-                        paragraph.take(1_800)
-                    )
-                }
-        }
-        return matches.take(12).mapIndexed { index, match ->
-            val nextStart = matches.getOrNull(index + 1)?.range?.first ?: text.length
-            GeneratedStudySection(
-                topic = match.groupValues[1].trim().take(110),
-                details = text.substring(match.range.last + 1, nextStart).trim().take(2_400)
-            )
-        }
-    }
+    fun parse(text: String): List<GeneratedStudySection> =
+        StudyFormat.sections(text).map { GeneratedStudySection(it[0], it[1]) }
 }
 
 class GeneratedStudySession {
@@ -141,6 +103,20 @@ class GeneratedStudySession {
     var restoring by mutableStateOf(false)
         private set
     var response by mutableStateOf("")
+        private set
+    internal var practiceSet by mutableStateOf<List<GeneratedPracticeQuestion>>(emptyList())
+        private set
+    internal var practiceVersion by mutableStateOf(0)
+        private set
+    internal var previewNotice by mutableStateOf<String?>(null)
+        private set
+    internal fun review(questions: List<GeneratedPracticeQuestion>) {
+        if (disposed || working || questions.isEmpty()) return
+        error = null
+        practiceSet = questions
+        practiceVersion++
+    }
+    internal var finishedNotes by mutableStateOf("")
         private set
     var processedBlocks by mutableStateOf(0)
         private set
@@ -210,6 +186,9 @@ class GeneratedStudySession {
         val app = context.applicationContext
         working = true
         error = null
+        previewNotice = null
+        finishedNotes = ""
+        practiceSet = emptyList()
         activitySteps = emptyList()
         recordStage("Reading document")
         response = ""
@@ -226,15 +205,14 @@ class GeneratedStudySession {
                 val sourceFile = ExtractedTextStore.fileFor(app.filesDir, documentId)
                 val sequential = if (mode == GeneratedStudyMode.NOTES && !quick && sourceFile.isFile) {
                     val hash = requireNotNull(sourceHash) { "The extracted document exceeds the verified local study limit." }
-                    kotlinx.coroutines.withTimeoutOrNull(180_000L) { SequentialDocumentDigest.build(app, documentId, sourceFile, hash,
-                        interactive = true, expectedModelId = modelId,
+                    SequentialDocumentDigest.build(app, documentId, sourceFile, hash,
+                        interactive = true, expectedModelId = modelId, perStepTimeoutMs = 240_000L,
                         onStage = { event -> withContext(Dispatchers.Main) { recordStage(event) } }) { count ->
                         withContext(Dispatchers.Main) {
                             processedBlocks = count
                             recordStage("Saved $count document batches · progress is resumable", addToTimeline = false)
                         }
                     }
-                    } ?: error("Full scan paused after three minutes. Tap Full notes again to resume saved batches, or choose Quick notes.")
                 } else null
                 if (sequential == null) withContext(Dispatchers.Main) { recordStage("Retrieving relevant source passages") }
                 val excerpts = if (sequential != null) emptyList() else if (quick) {
@@ -278,6 +256,9 @@ class GeneratedStudySession {
                     recordStage("Preparing source-grounded study prompt")
                 }
                 val answer = StringBuilder()
+                var partial = ""
+                var questions = emptyList<GeneratedPracticeQuestion>()
+                var notice: String? = null
                 suspend fun generateStage(prompt: String, label: String, tokenBudget: Int): String {
                     val output = StringBuilder()
                     var last = 0L
@@ -290,6 +271,7 @@ class GeneratedStudySession {
                         val now = SystemClock.elapsedRealtime()
                         if (now - last >= 120) {
                             val shown = ModelOutputCleaner.streamingVisible(output.toString(), prepared.evidence.size)
+                            partial = shown
                             withContext(Dispatchers.Main) {
                                 response = if (mode == GeneratedStudyMode.NOTES && answer.isNotBlank()) {
                                     if (label.contains("Diagram")) {
@@ -311,7 +293,18 @@ class GeneratedStudySession {
                 if (mode == GeneratedStudyMode.NOTES) {
                     val sourceForDiagram = sequential?.text ?: prepared.evidence.joinToString("\n\n") { it.text }
                     val diagramPrompt = StudyGenerationPrompt.diagramFromSource(documentName, sourceForDiagram)
-                    val diagramFirst = if (notesFirst || quick) "" else generateStage(diagramPrompt, "Generating diagram", 650)
+                    suspend fun generateDiagram(): String = try {
+                        kotlinx.coroutines.withTimeoutOrNull(120_000L) {
+                            generateStage(diagramPrompt, "Generating diagram", 650)
+                        }.orEmpty()
+                    } catch (failure: Exception) {
+                        currentCoroutineContext().ensureActive()
+                        if (failure is CancellationException ||
+                            !failure.message.orEmpty().contains("token ids are too long", ignoreCase = true)) throw failure
+                        // The note headings still support a map when the visual prompt exceeds the model window.
+                        ""
+                    }
+                    val diagramFirst = if (notesFirst || quick) "" else generateDiagram()
                     if (diagramFirst.isNotBlank()) {
                         answer.append(diagramFirst)
                         withContext(Dispatchers.Main) {
@@ -319,9 +312,27 @@ class GeneratedStudySession {
                             recordStage("Diagram ready · preparing Notes")
                         }
                     }
-                    val notes = if (quick) kotlinx.coroutines.withTimeoutOrNull(180_000L) {
-                        generateStage(prepared.text, "Writing quick notes from selected passages", 480)
-                    } ?: error("Quick notes reached three minutes. Try a smaller model or a shorter selection.") else generateStage(prepared.text, "Generating study notes", 1500)
+                    val notes = if (quick) kotlinx.coroutines.withTimeoutOrNull(120_000L) {
+                        generateStage(prepared.text, "Writing quick notes from selected passages", 380)
+                    } ?: run {
+                        currentCoroutineContext().ensureActive()
+                        val completeLines = Regex("""[.!?](?=\s|$)""").findAll(partial).lastOrNull()
+                            ?.let { partial.take(it.range.last + 1) }
+                            ?.takeIf { it.length > 60 && GeneratedStudySectionParser.parse(it).isNotEmpty() }
+                        if (completeLines != null) {
+                            notice = "Partial preview · selected passages"
+                            completeLines
+                        } else {
+                            notice = "Extracts from selected passages"
+                            prepared.evidence.mapNotNull { passage ->
+                                StudyFormat.sentences(passage.text).firstOrNull()?.let { sentence ->
+                                    "TOPIC: " + StudyFormat.gap(sentence).replaceFirstChar { it.uppercase() } + "\n" + sentence
+                                }
+                            }.distinct().joinToString("\n\n")
+                        }
+                    } else kotlinx.coroutines.withTimeoutOrNull(240_000L) {
+                        generateStage(prepared.text, "Generating study notes", 1500)
+                    } ?: error("Writing took too long. Resume Full notes to reuse saved batches.")
                     check(notes.isNotBlank()) { "AU did not produce readable study notes." }
                     if (notesFirst) answer.append(notes)
                     withContext(Dispatchers.Main) {
@@ -331,21 +342,49 @@ class GeneratedStudySession {
                     check(GeneratedStudySectionParser.parse(notes).isNotEmpty()) {
                         "AU did not produce readable study-note sections."
                     }
+                    withContext(Dispatchers.Main) { finishedNotes = notes }
                     if (sourceHash != null) {
                         PersistentStudyNotes.save(app.filesDir, documentId, sourceHash, notes,
                             prepared.evidence.map { SourceSnippet(it.text, it.page) }, sequential?.blocks ?: 0)
                     }
-                    val diagram = if (quick) "" else if (notesFirst) generateStage(diagramPrompt, "Generating diagram", 650) else diagramFirst
+                    val diagram = when {
+                        quick -> ""
+                        !notesFirst -> diagramFirst
+                        else -> generateDiagram()
+                    }
                     val treeBlock = Regex("""(?s)\[TREE][^\n]*\n.*?\[/TREE]""").find(diagram)?.value
                         ?.takeIf { raw -> au.datacube.app.ui.common.AuResponseParser.parse(raw).any { it is au.datacube.app.ui.common.AuResponseBlock.Tree } }
                     complete = notes + (treeBlock?.let { "\n\n$it" } ?: "")
                     withContext(Dispatchers.Main) { response = complete; recordStage("Checking generated study content") }
                 } else {
-                    complete = generateStage(prepared.text, when (mode) {
-                        GeneratedStudyMode.PRACTICE -> "Generating practice questions"
-                        else -> "Generating revision forecast"
-                    }, when (mode) { GeneratedStudyMode.REVISION -> 1800; GeneratedStudyMode.PRACTICE -> 3072; else -> 1500 })
-                    check(complete.isNotBlank()) { "AU did not produce readable study content." }
+                    if (mode == GeneratedStudyMode.PRACTICE) {
+                        val visibleSources = prepared.evidence.map { SourceSnippet(it.text, it.page) }
+                        complete = try {
+                            kotlinx.coroutines.withTimeoutOrNull(120_000L) {
+                                generateStage(prepared.text, "Generating practice questions",
+                                    (questionCount * 115).coerceIn(480, 1350))
+                            } ?: partial
+                        } catch (failure: Exception) {
+                            if (failure is CancellationException) throw failure
+                            currentCoroutineContext().ensureActive()
+                            // Keep cancellation, model identity and device errors visible.
+                            if (failure.message.orEmpty().let {
+                                !it.contains("token ids are too long", true) && !it.contains("saved-answer limit")
+                            }) throw failure
+                            ""
+                        }
+                        currentCoroutineContext().ensureActive()
+                        questions = GeneratedPracticeParser.parse(complete, visibleSources)
+                            .take(questionCount.coerceIn(1, 15)).ifEmpty {
+                                GeneratedPracticeParser.fromPassages(visibleSources, questionCount, focus, questionStyle)
+                            }
+                        check(questions.isNotEmpty()) {
+                            "No complete passage matched. Choose All topics or try a text-searchable page."
+                        }
+                    } else {
+                        complete = generateStage(prepared.text, "Generating revision forecast", 1200)
+                        check(complete.isNotBlank()) { "AU did not produce readable study content." }
+                    }
                     withContext(Dispatchers.Main) { response = complete; recordStage("Checking generated study content") }
                 }
                 if (mode == GeneratedStudyMode.NOTES) {
@@ -373,17 +412,6 @@ class GeneratedStudySession {
                                 it is au.datacube.app.ui.common.AuResponseBlock.Tree
                             }) complete += "\n\n$tree"
                         }
-                        if (!quick && au.datacube.app.ui.common.AuResponseParser.parse(complete).none {
-                                it is au.datacube.app.ui.common.AuResponseBlock.Tree ||
-                                    it is au.datacube.app.ui.common.AuResponseBlock.Workflow
-                            }) withContext(Dispatchers.Main) {
-                            error = "Notes are ready. AU couldn’t identify a diagram. Use Edit to try a more specific topic."
-                        }
-                    }
-                }
-                if (mode == GeneratedStudyMode.PRACTICE) {
-                    check(GeneratedPracticeParser.parse(complete, sources).isNotEmpty()) {
-                        "AU could not generate valid practice questions. Try again."
                     }
                 }
                 if (mode == GeneratedStudyMode.NOTES && sourceHash != null) {
@@ -393,6 +421,11 @@ class GeneratedStudySession {
                 withContext(Dispatchers.Main) {
                     currentCoroutineContext().ensureActive()
                     publishIfActive {
+                        if (mode == GeneratedStudyMode.PRACTICE) {
+                            practiceSet = questions
+                            practiceVersion++
+                        }
+                        previewNotice = notice
                         response = complete.take(18_000)
                         recordStage("Ready")
                         LocalNotificationService(app).showAiReady("$documentId-${mode.name}", when (mode) {
@@ -408,6 +441,7 @@ class GeneratedStudySession {
                 withContext(Dispatchers.Main) {
                     currentCoroutineContext().ensureActive()
                     publishIfActive {
+                        response = finishedNotes
                         recordStage("Failed: Study generation could not be completed")
                         error = failure.message ?: "AU could not generate study content."
                         runCatching { LocalNotificationService(app).showAiReady("$documentId-${mode.name}", "Study generation needs attention. Open AU to review.", mode.destination(documentId)) }
@@ -419,7 +453,7 @@ class GeneratedStudySession {
         job.invokeOnCompletion { cause ->
             scope.launch(Dispatchers.Main) {
                 if (!disposed && generation === job) {
-                    if (cause is CancellationException) recordStage("Stopped")
+                    if (cause is CancellationException) { response = finishedNotes; recordStage("Stopped") }
                     working = false
                     generation = null
                 }
@@ -450,6 +484,7 @@ class GeneratedStudySession {
         if (disposed) return
         disposed = true
         scope.cancel()
+        practiceSet = emptyList()
         generation = null
         response = ""
         sources = emptyList()

@@ -34,6 +34,7 @@ internal object ProgressiveAndroidSpeech {
         isPaused: () -> Boolean, takeSeekMs: () -> Long?,
         onProgress: suspend (Long, Long) -> Unit,
         onWaveform: suspend (List<Float>) -> Unit,
+        onBoundary: (Int, Long) -> Unit = { _, _ -> },
         onSpeaker: suspend (Int) -> Unit = {},
         onStage: suspend (String) -> Unit = {},
         onStarted: suspend () -> Unit = {}
@@ -59,6 +60,7 @@ internal object ProgressiveAndroidSpeech {
                         check(duration > 0) { "Android voice returned empty audio." }
                         val part = Part(file, duration, speaker, SpeechWaveform.sample(listOf(file to duration),24))
                         withContext(Dispatchers.Main.immediate) {
+                            if (parts.lastOrNull()?.speaker != speaker) onBoundary(speaker, total)
                             parts += part
                             total += duration
                             onWaveform(combinedWave(parts))

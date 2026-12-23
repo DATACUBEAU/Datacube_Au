@@ -62,6 +62,25 @@ class StudyGenerationPromptTest {
         assertTrue(prepared.text.length <= 18_000)
     }
 
+    @Test fun numberedMarkdownQuestionsKeepTheirSource() {
+        val raw = "1. **Question:** What changes? \n**Answer:** Velocity.\n**Source:** [1]\n**Topic:** Motion"
+        val question = GeneratedPracticeParser.parse(raw, listOf(SourceSnippet("The velocity changes.", 12))).single()
+        assertEquals("What changes?", question.prompt)
+        assertEquals("Velocity.", question.modelAnswer)
+        assertEquals(12, question.page)
+    }
+
+    @Test fun recallFallbackUsesACompleteMatchingSentence() {
+        val sentence = "An external force changes the velocity of a moving object."
+        val sources = listOf(SourceSnippet("$sentence A broken fragment", 8))
+        val question = GeneratedPracticeParser.fromPassages(sources, 5, "Force", "Recall").single()
+        assertEquals(sentence, question.reference)
+        assertEquals(8, question.page)
+        assertTrue(question.prompt.contains("____"))
+        assertTrue(sentence.contains(question.modelAnswer))
+        assertTrue(GeneratedPracticeParser.fromPassages(sources, 5, "Genetics", "Recall").isEmpty())
+    }
+
     @Test fun practiceParserRejectsUnlistedSourcesAndMissingAnswers() {
         val evidence = listOf(SourceSnippet("A verified passage", 7))
         val raw = """
@@ -210,5 +229,12 @@ class StudyGenerationPromptTest {
         assertTrue(au.datacube.app.data.rag.AuTeachingPolicy.VISUALS.contains("[WORKFLOW]"))
         assertFalse(prepared.text.contains("[SKETCH]"))
         assertTrue(prepared.text.contains("selected passages"))
+    }
+
+    @Test fun forecastPracticeKeepsTheCorrectPagePerPriority() {
+        val raw = "PRIORITY: Force\nReview forces.\nQUESTION: What changes?\nANSWER: Velocity.\nSOURCE: 2\nTOPIC: Force\n" +
+            "PRIORITY: Energy\nReview energy.\nQUESTION: What transfers?\nANSWER: Energy.\nSOURCE: 1\nTOPIC: Energy"
+        val evidence = listOf(SourceSnippet("Energy transfers.", 8), SourceSnippet("Velocity changes.", 12))
+        assertEquals(listOf(12, 8), examQuestions(raw, evidence).map { it.page })
     }
 }
