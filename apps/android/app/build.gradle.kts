@@ -61,7 +61,7 @@ val adAppId = when (distributionChannel) {
 val nativeUnit = if (distributionChannel == "oppo") (configuredValue("ADMOB_NATIVE_AD_UNIT_ID") ?: "ca-app-pub-7327532205557721/1256263264") else ""
 // A native unit cannot serve a full-screen interstitial.
 val welcomeAdUnit = if (distributionChannel == "oppo")
-    configuredValue("ADMOB_INTERSTITIAL_AD_UNIT_ID").orEmpty() else ""
+    (configuredValue("ADMOB_INTERSTITIAL_AD_UNIT_ID") ?: "ca-app-pub-7327532205557721/6261457178") else ""
 if (welcomeAdUnit.isNotEmpty()) {
     require(welcomeAdUnit.matches(Regex("ca-app-pub-[0-9]{16}/[0-9]{10}")) &&
         welcomeAdUnit != nativeUnit && welcomeAdUnit.substringBefore('/') == adAppId.substringBefore('~')) {
