@@ -113,13 +113,17 @@ fun PodcastConversationPanel(documentId: String, documentName: String, textPrevi
             TextButton(contentPadding=PaddingValues(3.dp),onClick={
                 val next = listOf(.75f,1f,1.15f,1.25f,1.4f).firstOrNull { it > rate+.01f } ?: .75f
                 rate=next
-                if (listening) session.playFrom(context,active,mobile,next)
+                if (listening && !session.paused) session.playFrom(context, active, mobile, next)
             }) { Text(rate.toString().removeSuffix(".0")+"×",fontWeight=FontWeight.Bold) }
             IconButton(enabled=listening && total>0,onClick={ session.seek(session.positionMs-15000) }) {
                 SkipFifteen(forward = false)
             }
             FilledIconButton(modifier=Modifier.size(64.dp), onClick={
-                if(listening) session.togglePlaybackPause() else session.play(context,mobile,rate)
+                when {
+                    !listening -> session.play(context, mobile, rate)
+                    session.paused && rate != session.playbackRate -> session.playFrom(context, active, mobile, rate)
+                    else -> session.togglePlaybackPause()
+                }
             }, colors=IconButtonDefaults.filledIconButtonColors(containerColor=StudyBlue,contentColor=Color.White)) {
                 Icon(if(listening && !session.paused) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
                     if(listening && !session.paused) "Pause podcast" else "Play podcast", Modifier.size(36.dp))

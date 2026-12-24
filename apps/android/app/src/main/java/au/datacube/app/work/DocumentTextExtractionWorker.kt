@@ -150,8 +150,13 @@ class DocumentTextExtractionWorker(
         // Start follow-up indexing only after extraction clears its own
         // notification; the two workers must not cancel each other's status.
         indexDocumentId?.let { id ->
-            try { LexicalIndexWorker.schedule(applicationContext, id) }
-            catch (_: Exception) { notifications.showDocumentFailed(id) }
+            try {
+                if (database.documents().find(id) != null) LexicalIndexWorker.schedule(applicationContext, id)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (database.documents().find(id) != null) notifications.showDocumentFailed(id)
+            }
         }
         // Use the persisted task outcome, not WorkManager's restricted Result implementation.
         if (database.jobs().find(jobId)?.status == LocalJobStatus.FAILED) trackedDocumentId?.let { id ->

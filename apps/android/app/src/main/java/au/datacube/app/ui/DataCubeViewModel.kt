@@ -235,27 +235,33 @@ class DataCubeViewModel(app: Application) : AndroidViewModel(app) {
             LocalDocumentTextPreview(preview.toString(), truncated)
         }
 
-    fun delete(id: String) {
+    fun delete(id: String, onIncomplete: () -> Unit = {}) {
         DocumentChatSessions.forgetDocument(id)
         DocumentChatSessions.forgetGlobal()
         viewModelScope.launch {
-            val jobs = database.jobs().findForDocument(id)
-            jobs.forEach { job ->
-                jobScheduler.cancel(job.id)
-                database.jobs().markCancelled(job.id, System.currentTimeMillis())
-            }
-            LexicalIndexWorker.cancel(getApplication(), id)
-            LocalSemanticSearch(getApplication()).cancelIndex(id)
-            au.datacube.app.ui.documents.GeneratedStudySessions.clear(id)
-            repository.delete(id)
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    val index = LocalPassageIndex(getApplication())
-                    try { index.remove(id) } finally { index.close() }
+            try {
+                val jobs = repository.jobsForDocument(id)
+                jobs.forEach { job ->
+                    jobScheduler.cancel(job.id)
+                    database.jobs().markCancelled(job.id, System.currentTimeMillis())
                 }
+                LexicalIndexWorker.cancel(getApplication(), id)
+                LocalSemanticSearch(getApplication()).cancelIndex(id)
+                au.datacube.app.ui.documents.GeneratedStudySessions.clear(id)
+                try {
+                    repository.delete(id)
+                } finally {
+                    withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
+                        val index = LocalPassageIndex(getApplication())
+                        try { index.remove(id) } finally { index.close() }
+                    }
+                    LocalNotificationService(getApplication()).cancelDocument(id, jobs.map { it.id })
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                onIncomplete()
             }
-            LocalNotificationService(getApplication())
-                .cancelDocument(id, jobs.map { it.id })
         }
     }
 }

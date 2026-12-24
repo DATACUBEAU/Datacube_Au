@@ -13,9 +13,12 @@ interface LocalJobDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIfAbsent(job: LocalJob): Long
 
-    // UUID-based document linkage in persisted worker payloads. Covers legacy job IDs.
-    @Query("SELECT * FROM local_jobs WHERE payloadJson LIKE '%' || :documentId || '%'")
-    suspend fun findForDocument(documentId: String): List<LocalJob>
+    // Case-sensitive literal lookup. The repository verifies the JSON field before cancellation.
+    @Query("SELECT * FROM local_jobs WHERE instr(payloadJson, '\"' || :documentId || '\"') > 0")
+    suspend fun documentJobCandidates(documentId: String): List<LocalJob>
+
+    @Query("DELETE FROM local_jobs WHERE id = :id")
+    suspend fun deleteById(id: String)
 
     @Query("SELECT * FROM local_jobs WHERE id = :id LIMIT 1")
     suspend fun find(id: String): LocalJob?

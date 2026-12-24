@@ -66,7 +66,7 @@ internal object GeneratedPracticeParser {
                 if (term.isEmpty()) return@mapNotNull null
                 val recall = style == "Recall"
                 val prompt = if (recall) "Which word completes this sentence?\n" +
-                    sentence.replace(term, "____", ignoreCase = true)
+                    StudyFormat.blankTerm(sentence, term)
                 else "How would you explain this statement in your own words?\n“$sentence”"
                 GeneratedPracticeQuestion(prompt, if (recall) term else sentence, sentence, source.page, "From the text")
             }
@@ -95,6 +95,15 @@ internal object GeneratedStudySectionParser {
         StudyFormat.sections(text).map { GeneratedStudySection(it[0], it[1]) }
 }
 
+/** Scoped to the open document. Never serialize private answers into saved activity state. */
+internal class PracticeProgress {
+    val started = mutableStateOf(true)
+    val currentIndex = mutableStateOf(0)
+    val answers = mutableStateOf<Map<Int, String>>(emptyMap())
+    val showReference = mutableStateOf(false)
+    val completed = mutableStateOf(false)
+}
+
 class GeneratedStudySession {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var generation: Job? = null
@@ -106,7 +115,7 @@ class GeneratedStudySession {
         private set
     internal var practiceSet by mutableStateOf<List<GeneratedPracticeQuestion>>(emptyList())
         private set
-    internal var practiceVersion by mutableStateOf(0)
+    internal var practiceProgress by mutableStateOf(PracticeProgress())
         private set
     internal var previewNotice by mutableStateOf<String?>(null)
         private set
@@ -114,7 +123,7 @@ class GeneratedStudySession {
         if (disposed || working || questions.isEmpty()) return
         error = null
         practiceSet = questions
-        practiceVersion++
+        practiceProgress = PracticeProgress()
     }
     internal var finishedNotes by mutableStateOf("")
         private set
@@ -184,11 +193,27 @@ class GeneratedStudySession {
         }
         generation?.cancel()
         val app = context.applicationContext
+        // Keep the last coherent result, including the sources that belong to it.
+        val previousResponse = response
+        val previousSources = sources
+        val previousNotice = previewNotice
+        val previousBlocks = processedBlocks
+        var published = false
+        fun recoverResult() {
+            if (published) return
+            if (previousResponse.isBlank() && finishedNotes.isNotBlank()) {
+                response = finishedNotes
+                return
+            }
+            response = previousResponse
+            sources = previousSources
+            previewNotice = previousNotice
+            processedBlocks = previousBlocks
+        }
         working = true
         error = null
         previewNotice = null
         finishedNotes = ""
-        practiceSet = emptyList()
         activitySteps = emptyList()
         recordStage("Reading document")
         response = ""
@@ -423,16 +448,17 @@ class GeneratedStudySession {
                     publishIfActive {
                         if (mode == GeneratedStudyMode.PRACTICE) {
                             practiceSet = questions
-                            practiceVersion++
+                            practiceProgress = PracticeProgress()
                         }
                         previewNotice = notice
                         response = complete.take(18_000)
+                        published = true
                         recordStage("Ready")
-                        LocalNotificationService(app).showAiReady("$documentId-${mode.name}", when (mode) {
+                        runCatching { LocalNotificationService(app).showAiReady("$documentId-${mode.name}", when (mode) {
                             GeneratedStudyMode.NOTES -> if (quick) "Quick notes are ready" else "Smart Notes are ready"
                             GeneratedStudyMode.REVISION -> "Revision forecast is ready"
                             GeneratedStudyMode.PRACTICE -> "Practice questions are ready"
-                        }, mode.destination(documentId))
+                        }, mode.destination(documentId)) }
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -441,7 +467,7 @@ class GeneratedStudySession {
                 withContext(Dispatchers.Main) {
                     currentCoroutineContext().ensureActive()
                     publishIfActive {
-                        response = finishedNotes
+                        recoverResult()
                         recordStage("Failed: Study generation could not be completed")
                         error = failure.message ?: "AU could not generate study content."
                         runCatching { LocalNotificationService(app).showAiReady("$documentId-${mode.name}", "Study generation needs attention. Open AU to review.", mode.destination(documentId)) }
@@ -453,7 +479,8 @@ class GeneratedStudySession {
         job.invokeOnCompletion { cause ->
             scope.launch(Dispatchers.Main) {
                 if (!disposed && generation === job) {
-                    if (cause is CancellationException) { response = finishedNotes; recordStage("Stopped") }
+                    if (cause is CancellationException && !published) { recoverResult(); recordStage("Stopped") }
+                    finishedNotes = ""
                     working = false
                     generation = null
                 }
@@ -485,6 +512,9 @@ class GeneratedStudySession {
         disposed = true
         scope.cancel()
         practiceSet = emptyList()
+        practiceProgress = PracticeProgress()
+        finishedNotes = ""
+        previewNotice = null
         generation = null
         response = ""
         sources = emptyList()

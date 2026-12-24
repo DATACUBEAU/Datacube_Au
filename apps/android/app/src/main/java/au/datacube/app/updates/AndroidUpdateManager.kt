@@ -138,13 +138,14 @@ object AndroidUpdateManager {
         val destination = updateFile(context, release)
         if (destination.isFile) {
             if (destination.length() == release.sizeBytes && hashFile(destination) == release.sha256) {
-                try {
-                    verifyPackage(context, destination, release.versionCode)
-                    markVerified(context, release)
-                    onProgress(100)
-                    return@withContext destination
-                } catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) { destination.delete() }
+                // Identical bytes will not fix a signer/version mismatch. Surface the
+                // verification failure and keep valid files on reporting failures.
+                try { verifyPackage(context, destination, release.versionCode) }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (failure: Exception) { destination.delete(); throw failure }
+                markVerified(context, release)
+                onProgress(100)
+                return@withContext destination
             }
             destination.delete()
         }

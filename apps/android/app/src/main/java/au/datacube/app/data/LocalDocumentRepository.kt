@@ -10,6 +10,7 @@ import java.util.UUID
 import java.security.MessageDigest
 import org.json.JSONObject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -40,6 +41,7 @@ class LocalDocumentRepository(
         val folder = File(filesDir, "documents").apply { mkdirs() }
         val target = File(folder, id + "." + extension)
 
+        var retained = false
         try {
             val digest = MessageDigest.getInstance("SHA-256")
             val input = resolver.openInputStream(uri)
@@ -109,47 +111,78 @@ class LocalDocumentRepository(
 
             // The document receipt and every initial processing job commit together.
             // WorkManager is scheduled only after this transaction succeeds.
-            val persistedDocument = database.withTransaction {
-                // Check and insert in one transaction so repeated or concurrent
-                // imports of the same content cannot create duplicate library rows.
-                val existing = database.documents().findByContentHash(sha256, extension)
-                if (existing != null) {
-                    existing
-                } else {
-                    database.documents().insert(document)
-                    jobs.forEach { database.jobs().insert(it) }
-                    document
-                }
+            currentCoroutineContext().ensureActive()
+            // A cancelled dispatcher handoff after a successful Room commit must
+            // never unlink the library's private copy. Only protect the commit.
+            val persistedDocument = withContext(NonCancellable) {
+                database.withTransaction {
+                    // Check and insert in one transaction so repeated or concurrent
+                    // imports of the same content cannot create duplicate library rows.
+                    val existing = database.documents().findByContentHash(sha256, extension)
+                    if (existing != null) {
+                        existing
+                    } else {
+                        database.documents().insert(document)
+                        jobs.forEach { database.jobs().insert(it) }
+                        document
+                    }
+                }.also { retained = it.id == document.id }
             }
-            if (persistedDocument.id != document.id) target.delete()
             ImportedDocument(persistedDocument, if (persistedDocument.id == document.id) jobs else emptyList())
-        } catch (error: Throwable) {
-            target.delete()
-            throw error
+        } finally {
+            if (!retained) target.delete()
         }
     }
 
+    suspend fun jobsForDocument(id: String): List<LocalJob> =
+        database.jobs().documentJobCandidates(id).filter { job ->
+            runCatching { JSONObject(job.payloadJson).optString("documentId") == id }.getOrDefault(false)
+        }
+
     suspend fun delete(id: String) = withContext(Dispatchers.IO) {
-        database.documents().find(id)?.let { document ->
-            database.documents().delete(id)
-            File(document.privatePath).delete()
-        }
-        if (id.matches(Regex("[A-Za-z0-9_-]{1,80}"))) {
+        require(id.matches(Regex("[A-Za-z0-9_-]{1,80}")))
+        currentCoroutineContext().ensureActive()
+        // After the library entry disappears a retry must still be able to locate
+        // the files. Finish all independent cleanup even if one store fails.
+        withContext(NonCancellable) {
+            val document = database.withTransaction {
+                val existing = database.documents().find(id)
+                jobsForDocument(id).forEach { database.jobs().deleteById(it.id) }
+                database.documents().delete(id)
+                existing
+            }
+            var incomplete = false
+            suspend fun remove(action: suspend () -> Unit) {
+                try { action() } catch (_: Exception) { incomplete = true }
+            }
+            fun unlink(file: File) {
+                check(file.delete() || !file.exists()) { "File cleanup incomplete" }
+            }
+            if (document != null) {
+                remove { unlink(File(document.privatePath)) }
+            } else {
+                // Imports use a UUID and the validated lowercase extension.
+                for (ext in SUPPORTED_EXTENSIONS) remove { unlink(File(filesDir, "documents/$id.$ext")) }
+            }
             val extracted = ExtractedTextStore.fileFor(filesDir, id)
-            extracted.delete()
-            ExtractedTextStore.clearEarlyPreview(extracted)
-            PdfExtractionCheckpoint.clear(extracted)
+            remove { unlink(extracted) }
+            remove {
+                val preview = ExtractedTextStore.earlyFileFor(extracted)
+                unlink(preview)
+                unlink(File(preview.parentFile, preview.name + ".tmp"))
+            }
+            remove { PdfExtractionCheckpoint.clear(extracted) }
+            val threads = LocalConversationThreads(filesDir)
+            remove { au.datacube.app.data.rag.AuPresentationCheckpoint.deleteDocument(filesDir, id) }
+            remove { au.datacube.app.ui.documents.PersistentStudyNotes.delete(filesDir, id) }
+            remove { au.datacube.app.ui.documents.QuickReviewStore.delete(filesDir, id) }
+            remove { threads.clear(id) }
+            remove { threads.clearCollectionDocumentChats(id) }
+            remove { au.datacube.app.audio.PodcastOverviewSession.delete(id, filesDir) }
+            remove { threads.redactDeletedDocument(id) }
+            remove { au.datacube.app.ui.voice.LocalVoiceNoteRecorder.clearOwner(filesDir, id) }
+            check(!incomplete) { "Document cleanup incomplete" }
         }
-        // Erase persisted chat turns and citations even after an interrupted prior deletion.
-        val threads = LocalConversationThreads(filesDir)
-        au.datacube.app.data.rag.AuPresentationCheckpoint.deleteDocument(filesDir, id)
-        au.datacube.app.ui.documents.PersistentStudyNotes.delete(filesDir,id)
-        au.datacube.app.ui.documents.QuickReviewStore.delete(filesDir,id)
-        threads.clear(id)
-        threads.clearCollectionDocumentChats(id)
-        au.datacube.app.audio.PodcastOverviewSession.delete(id, filesDir)
-        threads.redactDeletedDocument(id)
-        au.datacube.app.ui.voice.LocalVoiceNoteRecorder.clearOwner(filesDir, id)
     }
 
     companion object {

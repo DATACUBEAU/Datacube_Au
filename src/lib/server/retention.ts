@@ -15,6 +15,7 @@ import {
   type RetentionScope,
   type RetentionTargetType,
 } from '@/lib/server/retention-policy';
+import { assertDeletionBillingSettled } from '@/lib/server/account-deletion';
 import { isProtectedOwnerUserId } from '@/lib/admin/protected-owner';
 import { requireRetentionLeaseDecision, RetentionLeaseUnavailableError } from '@/lib/server/retention-lease';
 
@@ -1698,7 +1699,7 @@ async function processUserDeletion(
     { table: 'au_weekly_feature_usage', columns: ['owner_id'] },
     { table: 'au_usage_daily', columns: ['owner_id', 'user_id'] },
     { table: 'memory_summaries', columns: ['user_id'] },
-    { table: 'admin_access_logs', columns: ['user_id'] },
+    // The auth foreign key anonymizes admin audit entries on account removal.
     { table: 'usage_counters', columns: ['user_id'] },
     { table: 'usage_totals', columns: ['user_id'] },
     { table: 'au_user_entitlements', columns: ['user_id'] },
@@ -1707,7 +1708,7 @@ async function processUserDeletion(
     { table: 'au_plan_transitions', columns: ['user_id'] },
     { table: 'billing_subscriptions', columns: ['user_id'] },
     { table: 'billing_customers', columns: ['user_id'] },
-    { table: 'billing_transactions', columns: ['user_id'] },
+    // Preserve settled transaction records as in self-service account cleanup.
     { table: 'au_user_profiles', columns: ['user_id'] },
     { table: 'au_users', columns: ['id'] },
   ];
@@ -2122,6 +2123,9 @@ export async function deleteUserAccountWithRetention(
   }
 
   const supabase = input?.supabase || createSupabaseAdminClient();
+  // Manual and bulk admin deletions must respect the same billing safeguards
+  // as the account holder's deletion request, before any document removal.
+  await assertDeletionBillingSettled(supabase, userId);
   const overview = await buildOverview(supabase, 10);
   const existingUser = overview.userSnapshots.find((row) => row.userId === userId) || null;
   const allDocuments = existingUser
@@ -2188,6 +2192,7 @@ export async function deleteUserAccountWithRetention(
       }
     }
 
+    await assertDeletionBillingSettled(supabase, userId);
     const result = await processUserDeletion(
       supabase,
       targetUser,

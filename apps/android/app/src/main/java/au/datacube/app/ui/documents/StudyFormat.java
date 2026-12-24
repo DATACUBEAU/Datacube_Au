@@ -30,7 +30,12 @@ final class StudyFormat {
         "having", "follows", "book", "text", "might", "become", "since", "whereas", "until",
         "allows", "here", "otherwise"));
     static String plain(String s) {
-        return s.replace("**","").replace("__","").replace("\u0060","").trim();
+        // Strip paired emphasis only. Preserve blanks, identifiers and exponents.
+        return s.replaceAll("(?<![\\p{L}\\d_])(?:\\*\\*([^*]+)\\*\\*|__([^_]+)__)(?![\\p{L}\\d_])", "$1$2").replace("\u0060","").trim();
+    }
+    private static boolean usable(String value) {
+        return value != null && !value.isEmpty() &&
+            !value.matches("(?i)^(?:[.\\s_…-]+|[\\[<]?(?:question|answer|your (?:question|answer)(?: here)?|n/a|null)[\\]>]?)$");
     }
     private static String prefix(String s) {
         return s.trim().replaceFirst("^(?:(?:[-*•]|#{1,6}|\\d+[.)])\\s+)","").trim();
@@ -60,7 +65,7 @@ final class StudyFormat {
             if (key.equals("QUESTION")) {
                 String q=fields.get("QUESTION"), answer=fields.get("ANSWER");
                 Matcher source=SOURCE.matcher(fields.containsKey("SOURCE") ? fields.get("SOURCE") : "");
-                if (!invalid && q!=null && !q.isEmpty() && answer!=null && !answer.isEmpty() && source.matches()) {
+                if (!invalid && usable(q) && usable(answer) && source.matches()) {
                     String id=source.group(1)==null ? source.group(2) : source.group(1);
                     if (id.length()<=6 && Integer.parseInt(id)<=sourceCount && seen.add(q.toLowerCase(Locale.ROOT))) {
                         fields.put("SOURCE",id);
@@ -104,8 +109,16 @@ final class StudyFormat {
             if (term.length()>best.length() && term.length()<=32) best=term;
         return best;
     }
+    static String blankTerm(String sentence, String term) {
+        Matcher words = TERM.matcher(sentence);
+        StringBuffer result = new StringBuffer();
+        while (words.find()) {
+            if (words.group().equalsIgnoreCase(term)) words.appendReplacement(result, "____");
+        }
+        return words.appendTail(result).toString();
+    }
     static String clean(String text) {
-        return text.replaceAll("(?<=\\S)\\s*\\[\\d{1,2}](?=\\s|[.,;!?]|$)","").trim();
+        return text.replaceAll("(?<=\\S)\\s+\\[\\d{1,2}](?=\\s|[.,;!?]|$)","").trim();
     }
     static List<String[]> sections(String raw) {
         List<String[]> result=new ArrayList<>();

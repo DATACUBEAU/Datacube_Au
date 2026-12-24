@@ -119,6 +119,9 @@ internal object QuickReviewStore {
     }
 
     suspend fun delete(root: File, documentId: String) = withContext(Dispatchers.IO) {
-        lock.withLock { folder(root, documentId).deleteRecursively() }
+        lock.withLock {
+            val directory = folder(root, documentId)
+            check(directory.deleteRecursively() || !directory.exists()) { "Quick review cleanup incomplete" }
+        }
     }
 }

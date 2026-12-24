@@ -274,6 +274,18 @@ private fun AuthenticatedWorkspace(
     val navController = rememberNavController()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    fun removeDocument(id: String) {
+        documentsViewModel.delete(id) {
+            scope.launch {
+                val result = snackbar.showSnackbar(
+                    message = "Some document data could not be removed.",
+                    actionLabel = "Retry",
+                    withDismissAction = true
+                )
+                if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) removeDocument(id)
+            }
+        }
+    }
     val context = LocalContext.current
     LaunchedEffect(authState.error) { authState.error?.let { snackbar.showSnackbar(it) } }
     LaunchedEffect(authState.user?.id) { authState.user?.id?.let { au.datacube.app.ui.common.ResponseFeedbackStore.schedule(context,it) } }
@@ -731,7 +743,7 @@ private fun AuthenticatedWorkspace(
                     onOpenCollection = { id -> navController.navigate("collection/$id") },
                     onDeleteCollection = documentsViewModel::deleteCollection,
                     onOpenDocument = { id -> navController.navigate("document/$id") },
-                    onDelete = documentsViewModel::delete
+                    onDelete = ::removeDocument
                 )
             }
             composable(Screen.Collection.route) { entry ->

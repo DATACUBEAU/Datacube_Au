@@ -1,6 +1,7 @@
 package au.datacube.app.work
 
 import android.content.Context
+import androidx.room.withTransaction
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ListenableWorker
 import au.datacube.app.data.rag.LexicalIndexWorker
@@ -43,18 +44,22 @@ class LocalJobScheduler(context: Context) {
     suspend fun enqueueRecoverable() {
         database.documents().findTextDocumentsMissingExtraction().forEach { document ->
             val now = System.currentTimeMillis()
-            database.jobs().insertIfAbsent(
-                LocalJob(
-                    id = "text-extract-${document.id}",
-                    kind = LocalJobKind.DOCUMENT_TEXT_EXTRACTION,
-                    status = LocalJobStatus.QUEUED,
-                    payloadJson = JSONObject().put("documentId", document.id).toString(),
-                    progress = 0.0,
-                    attempts = 0,
-                    createdAtEpochMs = now,
-                    updatedAtEpochMs = now
+            // A delete may have committed since the initial recovery scan.
+            database.withTransaction {
+                if (database.documents().find(document.id) == null) return@withTransaction
+                database.jobs().insertIfAbsent(
+                    LocalJob(
+                        id = "text-extract-${document.id}",
+                        kind = LocalJobKind.DOCUMENT_TEXT_EXTRACTION,
+                        status = LocalJobStatus.QUEUED,
+                        payloadJson = JSONObject().put("documentId", document.id).toString(),
+                        progress = 0.0,
+                        attempts = 0,
+                        createdAtEpochMs = now,
+                        updatedAtEpochMs = now
+                    )
                 )
-            )
+            }
         }
 
         database.jobs().findRecoverable().forEach { job ->

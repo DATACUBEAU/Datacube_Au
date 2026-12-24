@@ -1,5 +1,3 @@
-import { NextResponse } from 'next/server';
-
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 const OWNER = 'DATACUBEAU';
@@ -46,18 +44,17 @@ async function readBoundedJson(reply: Response, maximumBytes: number): Promise<u
   }
 }
 
-async function readRelease(release: GithubRelease) {
+async function readRelease(release: GithubRelease, signal: AbortSignal) {
     const asset = release.assets?.find((item) => item.name === ASSET_NAME);
     const apk = release.assets?.find((item) => item.name === 'DataCube-AU-Android-arm64.apk');
     if (!asset?.browser_download_url || !apk?.browser_download_url || !release.tag_name ||
         !asset.size || asset.size > MAX_MANIFEST_BYTES) return null;
     const manifestLink = new URL(asset.browser_download_url);
-    if (manifestLink.protocol !== 'https:' || manifestLink.hostname !== 'github.com' ||
-        manifestLink.pathname !== `/${OWNER}/${REPOSITORY}/releases/download/${release.tag_name}/${ASSET_NAME}`) {
+    if (manifestLink.href !== `https://github.com/${OWNER}/${REPOSITORY}/releases/download/${release.tag_name}/${ASSET_NAME}`) {
       throw new Error('Unexpected release manifest destination');
     }
     const manifestReply = await fetch(manifestLink, {
-      cache: 'no-store', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      cache: 'no-store', signal,
     });
     const data = await readBoundedJson(manifestReply, MAX_MANIFEST_BYTES) as Record<string, unknown>;
     const expectedUrl = `https://github.com/${OWNER}/${REPOSITORY}/releases/download/${release.tag_name}/DataCube-AU-Android-arm64.apk`;
@@ -91,6 +88,7 @@ async function readRelease(release: GithubRelease) {
 /** Serve the highest validated Android version, not merely the most recently published release. */
 export async function GET() {
   try {
+    // Share a single budget across the catalog and all manifest batches.
     const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
     const reply = await fetch(API, {
       headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'DataCube-AU-Update-Manifest' },
@@ -102,16 +100,15 @@ export async function GET() {
     const releases = catalog as GithubRelease[];
     const candidates = releases.filter((candidate) =>
       !candidate.draft &&
-      /^android-test-[a-f0-9]{12}$/.test(candidate.tag_name || '') &&
-      candidate.assets?.some((asset) => asset.name === ASSET_NAME && (asset.size || 0) > 0) &&
-      candidate.assets?.some((asset) => asset.name === 'DataCube-AU-Android-arm64.apk' && (asset.size || 0) > 0)
+      /^android-test-[a-f0-9]{12}$/.test(candidate.tag_name || '')
     );
     if (!candidates.length) {
-      return NextResponse.json({ error: 'No verified Android update published' }, { status: 404 });
+      return Response.json({ error: 'No verified Android update published' }, { status: 404 });
     }
     // Validate the newest published candidate first. If it is incomplete or
     // malformed, fail closed rather than silently offering an older APK.
-    const newest = await readRelease(candidates[0]);
+    const newest = await readRelease(candidates[0], signal);
+    signal.throwIfAborted();
     if (!newest) throw new Error('The newest Android release is incomplete');
 
     // GitHub orders releases by publication time, not by the app's versionCode.
@@ -120,20 +117,22 @@ export async function GET() {
     let latest = newest;
     for (let i = 1; i < candidates.length; i += 5) {
       const results = await Promise.all(
-        candidates.slice(i, i + 5).map((release) => readRelease(release).catch(() => null))
+        candidates.slice(i, i + 5).map((release) => readRelease(release, signal).catch(() => null))
       );
+      // A catalog timeout must not be reported as a successful version check.
+      signal.throwIfAborted();
       for (const result of results) {
         if (result && result.versionCode > latest.versionCode) latest = result;
       }
     }
-    return NextResponse.json(latest, {
+    return Response.json(latest, {
       headers: {
         'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff',
       },
     });
   } catch {
-    return NextResponse.json({ error: 'Update information is temporarily unavailable' },
+    return Response.json({ error: 'Update information is temporarily unavailable' },
       { status: 503, headers: { 'Cache-Control': 'no-store' } });
   }
 }

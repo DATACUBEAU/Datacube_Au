@@ -6,8 +6,8 @@ export default function FeaturesPage() {
     <PublicAuHeader active="/features"/>
     <main className="mx-auto w-full max-w-7xl flex-1 px-5 py-10 sm:py-14 lg:px-8">
       <section className="mb-8 max-w-2xl">
-        <h1 className="font-headline text-4xl font-bold tracking-tight sm:text-5xl">Not just chat.</h1>
-        <p className="mt-3 text-lg text-muted-foreground">See what AU brings to your study sessions.</p>
+        <h1 className="font-headline text-4xl font-bold tracking-tight sm:text-5xl">Study with DataCube AU</h1>
+        <p className="mt-3 text-lg text-muted-foreground">Native Android app for reading documents, making notes and practising questions offline.</p>
       </section>
       <AuFeatureGallery/>
       <section className="mt-12">

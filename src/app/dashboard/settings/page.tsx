@@ -29,6 +29,8 @@ import Link from 'next/link';
 import { useSupabaseUser } from '@/hooks/use-supabase-auth';
 import { supabase } from '@/lib/supabase-client/client';
 import { Switch } from '@/components/ui/switch';
+import { clearUserScopedClientCaches, clearClientAuthStorageArtifacts } from '@/lib/auth/session-storage';
+import { clearServerAuthSessionCookie } from '@/lib/auth/session-cookie';
 import { explicitSignOut } from '@/lib/auth/explicit-signout';
 import { useEffectiveEntitlements } from '@/hooks/use-effective-entitlements';
 import { getRetentionPolicyNotice } from '@/lib/plans/subscription-policy';
@@ -86,6 +88,7 @@ export default function SettingsPage() {
   const [showSignOutPopup, setShowSignOutPopup] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [showDeletePopup, setShowDeletePopup] = useState(false);
+  const [deletionSubject, setDeletionSubject] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
 
@@ -314,12 +317,14 @@ export default function SettingsPage() {
   };
 
   const startDeleteFlow = () => {
+    if (!user?.id) return;
+    setDeletionSubject(user.id);
     setDeleteConfirmText('');
     setShowDeletePopup(true);
   };
 
   const handleDeleteConfirm = async () => {
-    if (isDeleting || deleteConfirmText !== 'DELETE MY ACCOUNT') return;
+    if (!user?.id || deletionSubject !== user.id || isDeleting || deleteConfirmText !== 'DELETE MY ACCOUNT') return;
     setIsDeleting(true);
 
     try {
@@ -327,23 +332,27 @@ export default function SettingsPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ confirmation: deleteConfirmText }),
+        body: JSON.stringify({ confirmation: deleteConfirmText, expectedUserId: deletionSubject }),
       });
 
       const data = await res.json().catch(() => ({}));
 
-      if (!res.ok) {
+      if (!res.ok || data?.ok !== true) {
         throw new Error(data?.message || 'Account deletion failed.');
       }
 
-      // Clear all local storage
-      if (typeof localStorage !== 'undefined') {
-        localStorage.clear();
+      // Do not erase unrelated preferences or enqueue new activity for a deleted user.
+      try {
+        await clearUserScopedClientCaches(user.id);
+      } catch {
+        console.warn('[account-delete] Local cache cleanup incomplete');
       }
+      clearClientAuthStorageArtifacts();
+      clearServerAuthSessionCookie();
 
       toast({
         title: 'Account Deleted',
-        description: 'Your account has been permanently removed.',
+        description: data.message || 'Your account has been removed. Local device files are not affected.',
       });
 
       // Redirect to home
@@ -614,7 +623,7 @@ export default function SettingsPage() {
                   <div className="space-y-1">
                     <p className="text-sm font-semibold text-destructive">Delete Account</p>
                     <p className="text-xs text-muted-foreground">
-                      Permanently delete your account and all associated data including documents, chat history, generated content, and billing records. This action cannot be undone.
+                      Permanently delete your account and online study data. Files on your devices stay on those devices.
                     </p>
                   </div>
                   <Button
@@ -728,7 +737,7 @@ export default function SettingsPage() {
       </AlertDialog>
 
       {/* Account Deletion Confirmation */}
-      <AlertDialog open={showDeletePopup} onOpenChange={(open) => {
+      <AlertDialog open={showDeletePopup && deletionSubject === user?.id} onOpenChange={(open) => {
         if (!isDeleting) {
           setShowDeletePopup(open);
           if (!open) setDeleteConfirmText('');
@@ -743,15 +752,10 @@ export default function SettingsPage() {
             <AlertDialogDescription asChild>
               <div className="space-y-3">
                 <p className="text-base">
-                  This will <strong>permanently</strong> delete your account and all your data:
+                  This permanently removes the account for <strong>{user?.email || 'this user'}</strong>, its online study data and preferences.
+                  Files stored on your devices remain there. Financial transactions and required audit records may be retained.
                 </p>
-                <ul className="list-disc pl-5 space-y-1 text-sm text-muted-foreground">
-                  <li>All uploaded documents and generated content</li>
-                  <li>Chat history and conversation threads</li>
-                  <li>Knowledge hub, predictions, and practice exams</li>
-                  <li>Billing records and subscription</li>
-                  <li>Your user profile and preferences</li>
-                </ul>
+                <p>Turn off automatic renewal and resolve pending payments before deleting your account.</p>
                 <div className="rounded-md bg-destructive/10 border border-destructive/30 p-3 mt-3">
                   <p className="text-sm font-semibold text-destructive">
                     ⚠️ This action is irreversible. There is no recovery.
@@ -779,7 +783,7 @@ export default function SettingsPage() {
             <Button
               variant="destructive"
               onClick={() => void handleDeleteConfirm()}
-              disabled={isDeleting || deleteConfirmText !== 'DELETE MY ACCOUNT'}
+              disabled={!user?.id || deletionSubject !== user.id || isDeleting || deleteConfirmText !== 'DELETE MY ACCOUNT'}
             >
               {isDeleting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Trash2 className="mr-2 h-4 w-4" />}
               {isDeleting ? 'Deleting...' : 'Permanently Delete Account'}

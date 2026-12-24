@@ -1463,32 +1463,20 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
         GeneratedStudySessions.get(documentId, GeneratedStudyMode.PRACTICE)
     }
     val ready = LocalGenerativeEngine.installed(context)
-    var requested by remember(documentId) { mutableStateOf(false) }
     var questionCount by remember(documentId) { mutableIntStateOf(5) }
     var questionStyle by remember(documentId) { mutableStateOf("Explain") }
     var focus by remember(documentId) { mutableStateOf("All topics") }
     var customInstruction by remember(documentId) { mutableStateOf("") }
-    var started by remember(documentId) { mutableStateOf(false) }
-    var currentIndex by remember(documentId) { mutableIntStateOf(0) }
-    var answers by remember(documentId) { mutableStateOf<Map<Int, String>>(emptyMap()) }
-    var showReference by remember(documentId) { mutableStateOf(false) }
-    var completed by remember(documentId) { mutableStateOf(false) }
+    val progress = session.practiceProgress
+    var started by progress.started
+    var currentIndex by progress.currentIndex
+    var answers by progress.answers
+    var showReference by progress.showReference
+    var completed by progress.completed
     val answer = answers[currentIndex].orEmpty()
     val topics = remember(textPreview) { documentTopics(textPreview) }
     val hasReadablePassages = remember(textPreview) { sourceSnippets(textPreview).isNotEmpty() }
     val questions = session.practiceSet
-    LaunchedEffect(session.practiceVersion, session.working) {
-        if (!session.working) {
-            requested = false
-            if (questions.isNotEmpty()) {
-                started = true
-                completed = false
-                currentIndex = 0
-                answers = emptyMap()
-                showReference = false
-            }
-        }
-    }
     key(started, completed, currentIndex, session.working) {
     ToolPage("Practice", "Test your understanding with questions based on this document.") {
         if (questions.isEmpty() && textPreview.isNullOrBlank()) SourceUnavailableCard(previewLoading, null)
@@ -1500,7 +1488,7 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
         } else if (session.working) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
             Text("Preparing questions from your document…")
-            TextButton(onClick = { requested = false; session.stop() }) { Text("Stop") }
+            TextButton(onClick = { session.stop() }) { Text("Stop") }
         } else if (!started || questions.isEmpty()) {
             ToolCard {
                 Text("Practice setup", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
@@ -1528,7 +1516,6 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
                 )
                 Spacer(Modifier.height(16.dp))
                 Button(onClick = {
-                    requested = true
                     session.generate(context, documentId, documentName, textPreview.orEmpty(),
                         GeneratedStudyMode.PRACTICE, questionCount, questionStyle, focus,
                         customInstruction.trim())
@@ -1538,11 +1525,11 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
                     Icon(Icons.Outlined.PlayArrow, contentDescription = null); Spacer(Modifier.width(8.dp)); Text("Generate practice")
                 }
                 if (!ready) StudyModelSetup(onOpenModels)
-                if (!requested && session.error == null && questions.isNotEmpty()) {
+                if (questions.isNotEmpty()) {
                     OutlinedButton(onClick = {
                         started = true; completed = false; currentIndex = 0
                         answers = emptyMap(); showReference = false
-                    }, Modifier.fillMaxWidth()) { Text("Start generated practice") }
+                    }, Modifier.fillMaxWidth()) { Text("Start saved questions") }
                 }
                 session.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }

@@ -72,7 +72,8 @@ internal fun NativeAdPrivacy(account: String) {
     Text("Free memberships include ads. Ad-free memberships do not.", style = MaterialTheme.typography.bodySmall)
     if (restricted) TextButton(onClick = {
         // Only an explicit user action can undo a refusal saved by older releases.
-        prefs.edit().remove(account).apply()
+        // Retain this explicit choice so it can be withdrawn again.
+        prefs.edit().putBoolean(account, true).apply()
         consentRevision++
     }) { Text("Allow ads") }
     if (!restricted && prefs.contains(account)) TextButton(onClick = {

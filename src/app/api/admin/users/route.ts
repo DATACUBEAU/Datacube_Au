@@ -22,6 +22,7 @@ import {
   type ManagedUserRecord,
   type UserRole,
 } from '@/lib/server/admin-user-management';
+import { AccountDeletionBlocked } from '@/lib/server/account-deletion';
 import { deleteUserAccountWithRetention } from '@/lib/server/retention';
 import {
   ADMIN_OVERRIDE_PLANS,
@@ -744,13 +745,19 @@ async function handleDeleteUser(
 ) {
   assertProtectedOwnerDeletionAllowed(userId);
   const lookup = await supabaseAdmin.auth.admin.getUserById(userId);
-  const email = lookup.error ? null : lookup.data.user?.email ?? null;
-
-  await deleteUserAccountWithRetention(userId, {
-    email,
-    initiatedBy,
-    supabase: supabaseAdmin as any,
-  });
+  if (lookup.error || lookup.data?.user?.id !== userId) {
+    throw new ApiError(503, 'account_lookup_failed');
+  }
+  try {
+    await deleteUserAccountWithRetention(userId, {
+      email: lookup.data.user.email ?? null,
+      initiatedBy,
+      supabase: supabaseAdmin as any,
+    });
+  } catch (error) {
+    if (error instanceof AccountDeletionBlocked) throw new ApiError(409, error.code);
+    throw error;
+  }
   return NextResponse.json({ ok: true, userId });
 }
 
@@ -1145,8 +1152,8 @@ export async function POST(req: NextRequest) {
         try {
             await handleDeleteUser(userId, supabaseAdmin, actor.userId);
           successCount += 1;
-        } catch (error: any) {
-          failures.push({ userId, error: String(error?.message || 'delete_failed') });
+        } catch (error) {
+          failures.push({ userId, error: error instanceof ApiError ? error.message : 'delete_failed' });
         }
       }
 
