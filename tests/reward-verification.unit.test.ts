@@ -23,6 +23,8 @@ async function main() {
   assert.equal(await verifier.verify(probe), null);
   const spaced = signed(payload.replace('reward_item=image','reward_item=AU%20feature%20uses'));
   assert.deepEqual(await verifier.verify(spaced.replace(/%20/g,'+')), await verifier.verify(callback));
+  const literal = signed(payload.replace('reward_item=image','reward_item=AU feature uses'));
+  assert.deepEqual(await verifier.verify(literal.replace(/ /g,'%20')), await verifier.verify(callback));
   assert.equal(await verifier.verify(spaced.replace('feature','other')), null);
   assert.deepEqual(await verifier.verify(callback), {provider:'admob', intentId, transactionId:'abcdef123'});
   assert.equal(await verifier.verify(callback.replace('reward_amount=1','reward_amount=9')), null);

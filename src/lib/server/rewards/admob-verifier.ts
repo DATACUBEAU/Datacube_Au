@@ -69,12 +69,19 @@ async function signedFields(rawCallback: string, lookupKey: (id: string) => Prom
       // Some URL serializers normalize spaces in the human-readable item name.
       // Only restore that field's equivalent encoding. Never change grant identifiers.
       const item = /(^|&)reward_item=([^&]*)/;
-      const restored = ['%20', '+'].some(space => {
+      const restored = ['%20', '+', ' '].some(space => {
         const candidate = signed.replace(item, field => field.replace(/%20|\+/g, space));
         return candidate !== signed && valid(candidate);
       });
       if (!restored) {
-        if (diagnostic) console.warn('reward probe: invalid signature');
+        if (diagnostic) {
+          const known = new Set(['ad_network','ad_unit','custom_data','reward_amount','reward_item','timestamp','transaction_id','user_id']);
+          const shape = signed.split('&').map(field => {
+            const name = field.split('=')[0];
+            return known.has(name) ? name + (field.includes('%') ? '(escaped)' : field.includes('+') ? '(plus)' : '') : 'other';
+          });
+          console.warn('reward probe: invalid signature', shape.join(','));
+        }
         return null;
       }
     }
