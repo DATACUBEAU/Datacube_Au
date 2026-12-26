@@ -67,6 +67,32 @@ internal object AdProvider {
         }
         return GoogleNativeAdapter(activity)
     }
+    suspend fun loadReward(activity: Activity): RewardVideo? {
+        val info = UserMessagingPlatform.getConsentInformation(activity)
+        if (!info.canRequestAds() || BuildConfig.REWARDED_UNIT.isBlank()) return null
+        val result = CompletableDeferred<RewardVideo?>()
+        com.google.android.gms.ads.rewarded.RewardedAd.load(activity, BuildConfig.REWARDED_UNIT,
+            AdRequest.Builder().build(), object : com.google.android.gms.ads.rewarded.RewardedAdLoadCallback() {
+                override fun onAdFailedToLoad(error: LoadAdError) { result.complete(null) }
+                override fun onAdLoaded(ad: com.google.android.gms.ads.rewarded.RewardedAd) {
+                    result.complete(RewardVideo { intent ->
+                        if (!info.canRequestAds() || activity.isFinishing || activity.isDestroyed) return@RewardVideo false
+                        val closed = CompletableDeferred<Boolean>()
+                        ad.setServerSideVerificationOptions(
+                            com.google.android.gms.ads.rewarded.ServerSideVerificationOptions.Builder()
+                                .setCustomData(intent).build())
+                        ad.fullScreenContentCallback = object : FullScreenContentCallback() {
+                            override fun onAdFailedToShowFullScreenContent(error: AdError) { closed.complete(false) }
+                            override fun onAdDismissedFullScreenContent() { closed.complete(true) }
+                        }
+                        ad.show(activity) { /* Only the verified server receipt grants access. */ }
+                        closed.await()
+                    })
+                }
+            })
+        return try { result.await() } finally { result.cancel() }
+    }
+
     suspend fun loadWelcome(activity: Activity): WelcomeAd? {
         val unit = BuildConfig.WELCOME_AD_UNIT
         if (unit.isBlank()) return null

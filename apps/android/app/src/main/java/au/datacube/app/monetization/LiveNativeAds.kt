@@ -182,5 +182,10 @@ private fun productionSession(account: String, activity: Activity, config: Nativ
             }
         }
     }
+    val live = session
+    if (live != null) {
+        DisposableEffect(live) { onDispose { live.preloads.close() } }
+        LaunchedEffect(live) { live.preloads.warm(live) }
+    }
     return session?.takeIf { it.accountId == account }
 }

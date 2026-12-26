@@ -1,0 +1,70 @@
+import { randomUUID } from 'node:crypto';
+import type { NextRequest } from 'next/server';
+import { requireUserFromRequest } from '@/app/api/proxy/_supabase-auth';
+import { createSupabaseAdminClient } from '@/lib/server/supabase-admin';
+import { getEffectiveEntitlementsSnapshot } from '@/lib/server/effective-entitlements';
+import { readBoundedWebhookBody } from '@/lib/server/webhook-body';
+import { createAdMobVerifier } from '@/lib/server/rewards/admob-verifier';
+import { acceptReward, type RewardIntent, type RewardStore } from '@/lib/server/rewards/reward-engine';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+const reply = (data: unknown, status = 200) => Response.json(data, {
+  status, headers: { 'Cache-Control': 'private, no-store' },
+});
+const unit = process.env.ADMOB_REWARDED_AD_UNIT_ID?.trim() ?? '';
+const configured = unit.length > 0 && /^ca-app-pub-[0-9]{16}\/[0-9]{10}$/.test(unit) &&
+  !unit.startsWith('ca-app-pub-3940256099942544/');
+const verifier = createAdMobVerifier(undefined, new Set([unit.split('/')[1], unit]));
+
+// Accept the original signed query only. No device callback can issue a grant.
+export async function GET(req: NextRequest) {
+  if (!configured) return reply({}, 503);
+  try {
+    const db = createSupabaseAdminClient();
+    const store: RewardStore = {
+      async findIntent(id) {
+        const { data, error } = await db.rpc('au_reward_intent_v2', { p_id: id });
+        if (error) throw error;
+        return data as RewardIntent | null;
+      },
+      async grantOnce(receipt) {
+        const { data, error } = await db.rpc('au_reward_verify_v2', {
+          p_id: receipt.intentId, p_transaction: receipt.transactionId,
+        });
+        if (error || !['granted', 'duplicate', 'rejected'].includes(data)) throw new Error('grant unavailable');
+        return data;
+      },
+    };
+    const result = await acceptReward('admob', req.url.slice(req.url.indexOf('?') + 1), { admob: verifier }, store);
+    return reply({}, result === 'rejected' ? 400 : 200);
+  } catch { return reply({}, 503); }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const auth = await requireUserFromRequest(req);
+    if (!auth.ok || auth.source !== 'header') return reply({}, 401);
+    const raw = await readBoundedWebhookBody(req, 1024);
+    if (!raw) return reply({}, 400);
+    const body = new URLSearchParams(raw);
+    const feature = body.get('feature');
+    const action = body.get('action');
+    if (!feature || !['image','voice','podcast'].includes(feature) ||
+        !action || !['status','intent','use'].includes(action) ||
+        body.get('channel') !== 'oppo' || body.get('unit') !== unit || !configured ||
+        process.env.AU_REWARDS_V2 !== 'enabled') return reply({}, 403);
+    const db = createSupabaseAdminClient();
+    const account = await getEffectiveEntitlementsSnapshot(db, auth.userId);
+    if (account.userId !== auth.userId) return reply({}, 403);
+    if (['pro','promo_pro','premium','admin'].includes(account.plan)) return reply({ state: 'exempt' });
+    if (account.plan !== 'free') return reply({}, 403);
+    const operation = body.get('operation');
+    if (action === 'use' && (!operation || !/^[a-f0-9-]{36}$/.test(operation))) return reply({}, 400);
+    const { data, error } = await db.rpc('au_reward_action_v2', {
+      p_account: auth.userId, p_feature: feature, p_action: action, p_id: action === 'use' ? operation : randomUUID(),
+    });
+    if (error || !data?.state) return reply({}, 503);
+    return reply(data);
+  } catch { return reply({}, 503); }
+}

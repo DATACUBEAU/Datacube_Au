@@ -90,21 +90,48 @@ internal object LocalMembershipClient {
         send(renew(token))
     }
 
+    suspend fun reward(account: String, feature: String, action: String): JSONObject = withContext(Dispatchers.IO) {
+        SupabaseClient.auth.awaitInitialization()
+        val session = current(account)
+        val token = if (session.expiresAt <= Clock.System.now()) refresh(account, session.accessToken)
+            else session.accessToken
+        val operation = java.util.UUID.randomUUID()
+        val payload = "channel=oppo&feature=$feature&action=$action&operation=$operation&unit=" +
+            java.net.URLEncoder.encode(BuildConfig.REWARDED_UNIT, "UTF-8")
+        val response = withSessionRetry(token, { refresh(account, it) }) {
+            JSONObject(exchange("/api/rewards", it, payload))
+        }
+        current(account)
+        response
+    }
+
     private fun request(account: String, native: Boolean, token: String): LocalMembershipStatus {
+        val channel = DistributionAdChannel.current()
+        val declared = channel.name.lowercase(java.util.Locale.ROOT)
+        val path = "/api/entitlements/local-membership?channel=" + declared + (if (native) "&native=1" else "")
+        return parse(exchange(path, token), account, channel, native)
+    }
+
+    private fun exchange(path: String, token: String, payload: String? = null): String {
         val base = URI(BuildConfig.AUTH_WEBSITE_URL)
         require(base.scheme == "https" && base.host != null && base.userInfo == null &&
             base.rawPath in listOf("", "/") && base.rawQuery == null && base.rawFragment == null)
-        val channel = DistributionAdChannel.current()
-        val declared = channel.name.lowercase(java.util.Locale.ROOT)
-        val connection = base.resolve("/api/entitlements/local-membership?channel=" + declared + (if (native) "&native=1" else "")).toURL().openConnection() as HttpsURLConnection
+        val connection = base.resolve(path).toURL().openConnection() as HttpsURLConnection
         try {
             connection.instanceFollowRedirects = false
             connection.useCaches = false
-            connection.requestMethod = "GET"
+            connection.requestMethod = if (payload == null) "GET" else "POST"
             connection.connectTimeout = 10_000
             connection.readTimeout = 10_000
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("Authorization", "Bearer " + token)
+            if (payload != null) {
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                val bytes = payload.toByteArray(Charsets.UTF_8)
+                connection.setFixedLengthStreamingMode(bytes.size)
+                connection.outputStream.use { it.write(bytes) }
+            }
             val code = connection.responseCode
             if (code == 401) throw MembershipUnauthorized()
             check(code == 200) { "Membership HTTP $code" }
@@ -119,7 +146,7 @@ internal object LocalMembershipClient {
                 }
                 result.toString()
             }
-            return parse(raw, account, channel, native)
+            return raw
         } finally { connection.disconnect() }
     }
 }

@@ -162,6 +162,7 @@ internal fun VoiceNoteComposer(
         }
     }
 
+    val voiceAccess = au.datacube.app.monetization.rememberRewardAction("voice", "voice notes")
     fun send() {
         if (!canUseSession() || !recording || busy || millis < 1000 || !currentConfig.enabled || !currentConfig.supportsAudio) return
         stopPreview()
@@ -325,7 +326,16 @@ internal fun VoiceNoteComposer(
                     Spacer(Modifier.width(8.dp))
                     Text(if (paused) "Resume" else "Pause")
                 }
-                FilledIconButton(onClick = ::send, enabled = !busy && millis >= 1000 && currentConfig.enabled && currentConfig.supportsAudio) {
+                FilledIconButton(onClick = {
+                    if (au.datacube.app.BuildConfig.REWARDED_UNIT.isBlank()) send()
+                    else {
+                        if (!paused) pauseRecording()
+                        if (paused) scope.launch {
+                            preparationJob?.join()
+                            if (canUseSession() && paused && !busy) voiceAccess { send() }
+                        }
+                    }
+                }, enabled = !busy && millis >= 1000 && currentConfig.enabled && currentConfig.supportsAudio) {
                     Icon(Icons.Outlined.Send, "Send recording")
                 }
             }

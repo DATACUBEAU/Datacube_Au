@@ -26,6 +26,7 @@ import au.datacube.app.BuildConfig
 import android.app.Activity
 
 internal object AdProvider {
+    suspend fun loadReward(activity: android.app.Activity): RewardVideo? = null
     private val readiness = AdReadiness()
     suspend fun prepare(activity: Activity): NativeAdAdapter? {
         val app = activity.applicationContext

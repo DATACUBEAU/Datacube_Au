@@ -91,7 +91,7 @@ async function main() {
     id: 'fixture-'+feature, accountId:'account-A', feature, provider:'admob',
     expiresAt:now+3*REWARD_WINDOW_MS,
   }));
-  intents.push({...intents[0],id:'second-image'}, {...intents[0],id:'third-image'},
+  intents.push({...intents[0],id:'refill-image'}, {...intents[0],id:'second-image'}, {...intents[0],id:'third-image'},
     {...intents[0],id:'other-account',accountId:'account-B'});
   const ledger = new SyntheticRewardLedger(intents);
   const simulate = (id: string, time: number) => acceptReward('admob',id,{
@@ -124,6 +124,12 @@ async function main() {
   assert.equal(ledger.reserve('account-A','image','sixth',time),'rejected');
   assert.equal(ledger.balance('account-A','voice',time),5);
   assert.equal(ledger.reserve('account-A','voice','rollback',time-1),'rejected');
+  const after30 = now + 30*60*1000;
+  assert.equal(await simulate('refill-image',after30),'granted');
+  assert.deepEqual(ledger.snapshot('account-A','image',after30),{
+    issuedAt:now,expiresAt:now+REWARD_WINDOW_MS,remaining:5
+  });
+  assert.equal(await simulate('refill-image',after30),'duplicate');
   assert.equal(ledger.balance('account-A','image',now+REWARD_WINDOW_MS),0);
   assert.equal(ledger.balance('account-A','voice',now+REWARD_WINDOW_MS),5);
   assert.equal(await simulate('second-image',now+REWARD_WINDOW_MS),'duplicate');

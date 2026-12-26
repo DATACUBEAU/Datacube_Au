@@ -5,7 +5,7 @@ import type { RewardVerifier, VerifiedReceipt } from './reward-engine';
 /** Verify the original signed callback before trusting any fields.
  * The injected key resolver must use Google's official key service and cache
  * its keys for at most 24 hours. Never accept keys supplied by a callback.
- * This adapter is not registered with a live endpoint yet.
+ * The rewards endpoint supplies the configured unit allowlist.
  */
 export function createAdMobVerifier(
   resolveKey: ((keyId: string) => Promise<string | null>) | undefined,

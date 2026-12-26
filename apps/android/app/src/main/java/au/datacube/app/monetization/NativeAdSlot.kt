@@ -30,7 +30,9 @@ internal data class NativeAdSession(
     val configuration: NativeAdConfiguration,
     val router: NativeAdRouter,
     val eligibility: NativeAdEligibility
-)
+) {
+    internal val preloads = NativePreloads()
+}
 
 // No provider calls before the account, channel and consent checks complete.
 internal val LocalNativeAdSession = staticCompositionLocalOf<NativeAdSession?> { null }
@@ -65,7 +67,7 @@ internal fun rememberNativeAd(placement: NativeAdPlacement, accountId: String?):
                 val timedOut: Boolean
                 try {
                     val completed = kotlinx.coroutines.withTimeoutOrNull(30_000L) {
-                        received = session.router.request(session.configuration, placement, session.eligibility)
+                        received = session.preloads.take(session, placement)
                         true
                     }
                     timedOut = completed == null

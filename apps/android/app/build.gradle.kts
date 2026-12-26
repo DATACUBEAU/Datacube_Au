@@ -68,6 +68,13 @@ if (welcomeAdUnit.isNotEmpty()) {
         "Provide a distinct interstitial unit for this publisher"
     }
 }
+// Only use a dedicated rewarded placement after the verification backend is ready.
+val rewardedUnit = if (distributionChannel == "oppo") configuredValue("ADMOB_REWARDED_AD_UNIT_ID").orEmpty() else ""
+if (rewardedUnit.isNotBlank()) {
+    require(rewardedUnit.matches(Regex("ca-app-pub-[0-9]{16}/[0-9]{10}")) &&
+        rewardedUnit !in setOf(nativeUnit, welcomeAdUnit) &&
+        rewardedUnit.substringBefore('/') == adAppId.substringBefore('~'))
+}
 val withNativeSdk = adCompileCheck || (!unsignedDistributionReview && (adAppId.isNotEmpty() || nativeUnit.isNotEmpty()))
 if (withNativeSdk) {
     if (distributionChannel == "website") require(adAppId.matches(Regex("[0-9]{6,16}"))) { "Invalid STARTIO_APP_ID" }
@@ -128,6 +135,7 @@ android {
      buildConfigField("String", "SUPABASE_ANON_KEY", buildConfigLiteral(supabaseAnonKey))
      buildConfigField("String", "AUTH_WEBSITE_URL", buildConfigLiteral(authWebsiteUrl))
      buildConfigField("String", "NATIVE_APP_ID", buildConfigLiteral(if (withNativeSdk) adAppId else ""))
+     buildConfigField("String", "REWARDED_UNIT", buildConfigLiteral(if (withNativeSdk) rewardedUnit else ""))
      buildConfigField("String", "WELCOME_AD_UNIT", buildConfigLiteral(if (withNativeSdk) welcomeAdUnit else ""))
      buildConfigField("String", "NATIVE_UNIT", buildConfigLiteral(if (withNativeSdk) nativeUnit else ""))
      manifestPlaceholders["nativeAdMobAppId"] = adAppId

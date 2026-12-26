@@ -51,7 +51,10 @@ export class SyntheticRewardLedger implements RewardStore {
     this.transactionReceipts.add(transaction);
     const scope = this.scope(grant.accountId,grant.feature);
     const current = this.windows.get(scope);
-    if (current && now < current.grant.expiresAt) return 'rejected';
+    if (current && now < current.grant.expiresAt) {
+      if (current.remaining !== 0) return 'rejected';
+      grant = {...grant, issuedAt:current.grant.issuedAt, expiresAt:current.grant.expiresAt};
+    }
     this.windows.set(scope,{grant:{...grant},remaining:grant.units});
     return 'granted';
   }

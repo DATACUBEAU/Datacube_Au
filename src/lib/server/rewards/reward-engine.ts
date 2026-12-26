@@ -40,8 +40,8 @@ export interface RewardStore {
    * Unique provider + transaction ID and unique intent ID are required in persistent storage.
    * Duplicate callbacks must return duplicate without crediting the balance twice.
    * Persist rejected verified receipts too, so an active-window rejection cannot
-   * be replayed after expiry. Serialize by account + feature; never stack or
-   * extend an unexpired window, even when its balance is exhausted.
+   * be replayed after expiry. Serialize by account + feature; allow a fresh verified
+   * refill only at zero and preserve the original deadline.
    * Issue/expiry timestamps must be derived from authoritative server time.
    */
   grantOnce(grant: RewardGrant, now: number): Promise<'granted' | 'duplicate' | 'rejected'>;
