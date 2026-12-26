@@ -36,7 +36,7 @@ fun PodcastConversationPanel(documentId: String, documentName: String, textPrevi
     val listening = session.listening
     val active = session.activeSpeakerIndex.takeIf { it >= 0 } ?: session.resumeTurn
     val chapter = (active downTo 0).firstOrNull { turns.getOrNull(it)?.speaker == PodcastSpeaker.HOST } ?: 0
-    val podcastAccess = au.datacube.app.monetization.rememberRewardAction("podcast", "podcast generations")
+    val podcastAccess = au.datacube.app.monetization.rememberRewardAction(au.datacube.app.monetization.RewardFeature.PODCAST)
     fun generate() {
         transcript = false
         podcastAccess { session.generate(context, documentName, textPreview.orEmpty()) }

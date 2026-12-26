@@ -162,7 +162,7 @@ internal fun VoiceNoteComposer(
         }
     }
 
-    val voiceAccess = au.datacube.app.monetization.rememberRewardAction("voice", "voice notes")
+    val voiceAccess = au.datacube.app.monetization.rememberRewardAction(au.datacube.app.monetization.RewardFeature.VOICE)
     fun send() {
         if (!canUseSession() || !recording || busy || millis < 1000 || !currentConfig.enabled || !currentConfig.supportsAudio) return
         stopPreview()

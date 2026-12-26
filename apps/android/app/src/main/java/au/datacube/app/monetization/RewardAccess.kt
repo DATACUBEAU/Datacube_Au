@@ -13,7 +13,24 @@ internal fun interface RewardVideo {
     suspend fun show(intent: String): Boolean
 }
 
+internal enum class RewardFeature(val wire: String, val label: String) {
+    IMAGE("image", "image attachments"),
+    VOICE("voice", "voice notes"),
+    PODCAST("podcast", "podcast generations")
+}
+
 internal class RewardHost(val account: String) {
+    // One main-thread owner from the first balance check through dismissal or debit.
+    private var owner: Any? = null
+    fun claim(token: Any): Boolean {
+        if (owner != null || showing) return false
+        owner = token
+        return true
+    }
+    fun release(token: Any) {
+        if (owner === token) owner = null
+    }
+
     var video by mutableStateOf<RewardVideo?>(null)
     var active by mutableStateOf(false)
     var showing by mutableStateOf(false)
@@ -58,16 +75,21 @@ internal fun rememberRewardHost(account: String, session: NativeAdSession?): Rew
 
 /** Access is debited at operation start. A dismissal alone never grants a use. */
 @Composable
-internal fun rememberRewardAction(feature: String, label: String): (() -> Unit) -> Unit {
+internal fun rememberRewardAction(feature: RewardFeature): (() -> Unit) -> Unit {
     val host = LocalRewardHost.current ?: return { action -> action() }
     val activity = LocalContext.current.hostActivity()
     return key(host, feature) {
+        val label = feature.label
+        val token = remember { Any() }
+        DisposableEffect(host, token) {
+            onDispose { host.release(token) }
+        }
         val scope = rememberCoroutineScope()
         var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
         var message by remember { mutableStateOf<String?>(null) }
         var busy by remember { mutableStateOf(false) }
         var deadline by remember { mutableStateOf<Instant?>(null) }
-        suspend fun request(action: String) = LocalMembershipClient.reward(host.account, feature, action)
+        suspend fun request(action: String) = LocalMembershipClient.reward(host.account, feature.wire, action)
         fun runAction(watch: Boolean) {
             if (busy || pending == null) return
             busy = true
@@ -116,12 +138,15 @@ internal fun rememberRewardAction(feature: String, label: String): (() -> Unit) 
                   catch (_: Exception) {
                     pending = null
                     message = "Access could not be confirmed. Try again to check your balance."
-                } finally { busy = false }
+                } finally {
+                    busy = false
+                    if (pending == null) host.release(token)
+                }
             }
         }
         val notice = message
         if (notice != null) {
-            fun cancel() { pending = null; message = null }
+            fun cancel() { pending = null; message = null; host.release(token) }
             AlertDialog(onDismissRequest = { cancel() }, title = { Text("Study access") },
                 text = { Text(if (pending != null && host.video == null) notice + " No ad is ready yet. You can cancel and try again." else notice) },
                 confirmButton = {
@@ -135,7 +160,7 @@ internal fun rememberRewardAction(feature: String, label: String): (() -> Unit) 
             AlertDialog(onDismissRequest = {}, text = { Text("Checking access…") }, confirmButton = {})
         }
         val launch: (() -> Unit) -> Unit = { action ->
-            if (pending == null && !busy && !host.showing) {
+            if (pending == null && !busy && host.claim(token)) {
                 pending = action
                 runAction(false)
             }

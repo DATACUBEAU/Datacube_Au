@@ -67,7 +67,7 @@ internal fun GistAttachmentMenu(
     val latestError by rememberUpdatedState(onError)
     val latestPreparing by rememberUpdatedState(onPreparing)
 
-    val imageAccess = au.datacube.app.monetization.rememberRewardAction("image", "image attachments")
+    val imageAccess = au.datacube.app.monetization.rememberRewardAction(au.datacube.app.monetization.RewardFeature.IMAGE)
     fun prepare(image: Boolean = false, load: suspend () -> GistAttachment) {
         if (busy || !latestEnabled || (image && !latestSupportsImages)) return
         busy = true

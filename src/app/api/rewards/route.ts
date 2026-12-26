@@ -5,7 +5,7 @@ import { createSupabaseAdminClient } from '@/lib/server/supabase-admin';
 import { getEffectiveEntitlementsSnapshot } from '@/lib/server/effective-entitlements';
 import { readBoundedWebhookBody } from '@/lib/server/webhook-body';
 import { createAdMobVerifier } from '@/lib/server/rewards/admob-verifier';
-import { acceptReward, type RewardIntent, type RewardStore } from '@/lib/server/rewards/reward-engine';
+import { acceptReward, REWARD_UNITS, type RewardIntent, type RewardStore } from '@/lib/server/rewards/reward-engine';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -21,6 +21,12 @@ const verifier = createAdMobVerifier(undefined, new Set([unit.split('/')[1], uni
 export async function GET(req: NextRequest) {
   if (!configured) return reply({}, 503);
   try {
+    const raw = req.url.slice(req.url.indexOf('?') + 1);
+    // The dashboard sends a signed test without a user grant. Never touch the ledger.
+    if (new URLSearchParams(raw).get('custom_data') === 'au_dashboard_probe_v2') {
+      const receipt = await verifier.verify(raw);
+      return reply({}, receipt?.intentId === 'au_dashboard_probe_v2' ? 200 : 400);
+    }
     const db = createSupabaseAdminClient();
     const store: RewardStore = {
       async findIntent(id) {
@@ -36,7 +42,7 @@ export async function GET(req: NextRequest) {
         return data;
       },
     };
-    const result = await acceptReward('admob', req.url.slice(req.url.indexOf('?') + 1), { admob: verifier }, store);
+    const result = await acceptReward('admob', raw, { admob: verifier }, store);
     return reply({}, result === 'rejected' ? 400 : 200);
   } catch { return reply({}, 503); }
 }
@@ -50,7 +56,7 @@ export async function POST(req: NextRequest) {
     const body = new URLSearchParams(raw);
     const feature = body.get('feature');
     const action = body.get('action');
-    if (!feature || !['image','voice','podcast'].includes(feature) ||
+    if (!feature || !Object.prototype.hasOwnProperty.call(REWARD_UNITS, feature) ||
         !action || !['status','intent','use'].includes(action) ||
         body.get('channel') !== 'oppo' || body.get('unit') !== unit || !configured ||
         process.env.AU_REWARDS_V2 !== 'enabled') return reply({}, 403);
