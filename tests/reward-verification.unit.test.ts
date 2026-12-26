@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { createAdMobKeyResolver } from '../src/lib/server/rewards/admob-keys';
-import { createAdMobVerifier } from '../src/lib/server/rewards/admob-verifier';
+import { createAdMobVerifier, verifyDashboardProbe } from '../src/lib/server/rewards/admob-verifier';
 import { acceptReward, REWARD_WINDOW_MS, type RewardStore, type RewardGrant, type RewardIntent, type RewardFeature } from '../src/lib/server/rewards/reward-engine';
 import { SyntheticRewardLedger } from '../src/lib/server/rewards/synthetic-window';
 
@@ -16,6 +16,11 @@ async function main() {
     sign('sha256', Buffer.from(query), privateKey).toString('base64url') + '&key_id=123';
   const verifier = createAdMobVerifier(async id => id === '123' ? pem : null, new Set(['test-unit']));
   const callback = signed(payload);
+  const probe = signed('ad_unit=sample&custom_data=au_dashboard_probe_v2&transaction_id=sample');
+  assert.equal(await verifyDashboardProbe(probe, async () => pem), true);
+  assert.equal(await verifyDashboardProbe(callback, async () => pem), false);
+  assert.equal(await verifyDashboardProbe(probe.replace('sample','modified'), async () => pem), false);
+  assert.equal(await verifier.verify(probe), null);
   assert.deepEqual(await verifier.verify(callback), {provider:'admob', intentId, transactionId:'abcdef123'});
   assert.equal(await verifier.verify(callback.replace('reward_amount=1','reward_amount=9')), null);
   assert.equal(await verifier.verify(callback.replace('key_id=123','key_id=999')), null);

@@ -4,7 +4,8 @@ import { requireUserFromRequest } from '@/app/api/proxy/_supabase-auth';
 import { createSupabaseAdminClient } from '@/lib/server/supabase-admin';
 import { getEffectiveEntitlementsSnapshot } from '@/lib/server/effective-entitlements';
 import { readBoundedWebhookBody } from '@/lib/server/webhook-body';
-import { createAdMobVerifier } from '@/lib/server/rewards/admob-verifier';
+import { createAdMobKeyResolver } from '@/lib/server/rewards/admob-keys';
+import { createAdMobVerifier, verifyDashboardProbe } from '@/lib/server/rewards/admob-verifier';
 import { acceptReward, REWARD_UNITS, type RewardIntent, type RewardStore } from '@/lib/server/rewards/reward-engine';
 
 export const runtime = 'nodejs';
@@ -15,7 +16,8 @@ const reply = (data: unknown, status = 200) => Response.json(data, {
 const unit = process.env.ADMOB_REWARDED_AD_UNIT_ID?.trim() ?? '';
 const configured = unit.length > 0 && /^ca-app-pub-[0-9]{16}\/[0-9]{10}$/.test(unit) &&
   !unit.startsWith('ca-app-pub-3940256099942544/');
-const verifier = createAdMobVerifier(undefined, new Set([unit.split('/')[1], unit]));
+const lookupKey = createAdMobKeyResolver();
+const verifier = createAdMobVerifier(lookupKey, new Set([unit.split('/')[1], unit]));
 
 // Accept the original signed query only. No device callback can issue a grant.
 export async function GET(req: NextRequest) {
@@ -24,8 +26,7 @@ export async function GET(req: NextRequest) {
     const raw = req.url.slice(req.url.indexOf('?') + 1);
     // The dashboard sends a signed test without a user grant. Never touch the ledger.
     if (new URLSearchParams(raw).get('custom_data') === 'au_dashboard_probe_v2') {
-      const receipt = await verifier.verify(raw);
-      return reply({}, receipt?.intentId === 'au_dashboard_probe_v2' ? 200 : 400);
+      return reply({}, await verifyDashboardProbe(raw, lookupKey) ? 200 : 400);
     }
     const db = createSupabaseAdminClient();
     const store: RewardStore = {
