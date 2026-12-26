@@ -26,7 +26,8 @@ export async function GET(req: NextRequest) {
     const raw = req.url.slice(req.url.indexOf('?') + 1);
     // The dashboard sends a signed test without a user grant. Never touch the ledger.
     if (new URLSearchParams(raw).get('custom_data') === 'au_dashboard_probe_v2') {
-      return reply({}, await verifyDashboardProbe(raw, lookupKey) ? 200 : 400);
+      const valid = await verifyDashboardProbe(raw, lookupKey);
+      return reply({}, valid ? 200 : 422);
     }
     const db = createSupabaseAdminClient();
     const store: RewardStore = {

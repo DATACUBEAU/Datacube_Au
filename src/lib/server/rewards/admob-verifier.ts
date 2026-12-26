@@ -35,15 +35,19 @@ export function createAdMobVerifier(
 export async function verifyDashboardProbe(
   raw: string, lookupKey: (id: string) => Promise<string | null>,
 ): Promise<boolean> {
-  const params = await signedFields(raw, lookupKey);
+  // Distinguish provider test failures without collecting callback parameters.
+  const params = await signedFields(raw, lookupKey, true);
   return params?.get('custom_data') === 'au_dashboard_probe_v2';
 }
 
-async function signedFields(rawCallback: string, lookupKey: (id: string) => Promise<string | null>) {
+async function signedFields(rawCallback: string, lookupKey: (id: string) => Promise<string | null>, diagnostic = false) {
   if (rawCallback.length > 8192) return null;
   // Accept a raw query string (without ?). Never reserialize or reorder it.
   const match = /^(.*)&signature=([A-Za-z0-9_-]+(?:=|%3[Dd]){0,2})&key_id=([0-9]{1,20})$/.exec(rawCallback);
-  if (!match || !match[1]) return null;
+  if (!match || !match[1]) {
+    if (diagnostic) console.warn('reward probe: malformed signature envelope');
+    return null;
+  }
   const [, signed, signature, keyId] = match;
   const params = new URLSearchParams(signed);
   const seen = new Set<string>();
@@ -52,11 +56,28 @@ async function signedFields(rawCallback: string, lookupKey: (id: string) => Prom
     seen.add(name);
   }
   const pem = await lookupKey(keyId);
-  if (!pem) return null;
+  if (!pem) {
+    if (diagnostic) console.warn('reward probe: unknown signing key');
+    return null;
+  }
   try {
     const key = createPublicKey(pem);
     if (key.asymmetricKeyType !== 'ec' || key.asymmetricKeyDetails?.namedCurve !== 'prime256v1') return null;
-    if (!verify('sha256', Buffer.from(signed, 'utf8'), key, Buffer.from(decodeURIComponent(signature), 'base64url'))) return null;
+    const bytes = Buffer.from(decodeURIComponent(signature), 'base64url');
+    const valid = (input: string) => verify('sha256', Buffer.from(input, 'utf8'), key, bytes);
+    if (!valid(signed)) {
+      // Some URL serializers normalize spaces in the human-readable item name.
+      // Only restore that field's equivalent encoding. Never change grant identifiers.
+      const item = /(^|&)reward_item=([^&]*)/;
+      const restored = ['%20', '+'].some(space => {
+        const candidate = signed.replace(item, field => field.replace(/%20|\+/g, space));
+        return candidate !== signed && valid(candidate);
+      });
+      if (!restored) {
+        if (diagnostic) console.warn('reward probe: invalid signature');
+        return null;
+      }
+    }
   } catch {
     return null;
   }
