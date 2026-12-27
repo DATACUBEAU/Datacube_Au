@@ -2,6 +2,7 @@ package au.datacube.app.ui.home
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.background
@@ -22,6 +23,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.zIndex
 import au.datacube.app.ui.common.WorkspaceTopBar
+import au.datacube.app.ui.common.ActionGlyph
 import au.datacube.app.ui.common.auTourTarget
 import au.datacube.app.ui.common.TourTarget
 import androidx.compose.ui.graphics.Color
@@ -52,7 +54,9 @@ fun HomeScreen(
     onNavigateSettings: () -> Unit,
     onSendPromptToDocument: (String, String) -> Unit = { _, _ -> },
     onOpenModels: (() -> Unit)? = null,
-    modelSetupRevision: Int = 0
+    modelSetupRevision: Int = 0,
+    workspacePill: androidx.compose.runtime.State<Float>? = null,
+    importLabel: String? = null
 ) {
     var quickPrompt by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
     val chatPress = androidx.compose.runtime.remember { MutableInteractionSource() }
@@ -171,7 +175,11 @@ fun HomeScreen(
                         Text("No documents yet", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                         Text("Upload a file to start exploring your documents.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(12.dp))
-                        Button(onClick = onImportDocument) { Icon(Icons.Outlined.Add, null); Text(" Upload Documents") }
+                        Button(onClick = onImportDocument, enabled = importLabel == null) {
+                            ActionGlyph(importLabel != null, "Import in progress") { Icon(Icons.Outlined.Add, null) }
+                            Spacer(Modifier.width(8.dp))
+                            Text(importLabel ?: "Upload documents")
+                        }
                     }
                 }
             }
@@ -203,10 +211,7 @@ fun HomeScreen(
                                 Spacer(Modifier.height(6.dp))
                                 val progress = entry.extractionProgress?.toFloat()
                                 if (progress != null && entry.extractionStatus == LocalJobStatus.RUNNING) {
-                                    LinearProgressIndicator(
-                                        progress = { progress.coerceIn(0f, 1f) },
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
+                                    au.datacube.app.ui.common.ExtractionProgress(progress)
                                 } else {
                                     LinearProgressIndicator(Modifier.fillMaxWidth())
                                 }
@@ -234,6 +239,7 @@ fun HomeScreen(
 
 
     WorkspaceTopBar(
+        workspacePill = workspacePill,
         documentSelected = false,
         onHome = {},
         onDocuments = onNavigateToDocuments,
@@ -259,6 +265,7 @@ fun HomeScreen(
                 Spacer(Modifier.width(8.dp))
                 Box(Modifier.weight(1f)) {
                     OutlinedButton(
+                        enabled = importLabel == null || recentDocuments.isNotEmpty(),
                         onClick = { if (recentDocuments.isEmpty()) onImportDocument() else documentMenuExpanded = true },
                         modifier = Modifier.fillMaxWidth(),
                         contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
@@ -273,7 +280,8 @@ fun HomeScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Icon(Icons.Outlined.ArrowDropDown, "Choose document")
+                        val angle by animateFloatAsState(if (documentMenuExpanded) 180f else 0f, label = "document-menu")
+                        Icon(Icons.Outlined.ArrowDropDown, "Choose document", Modifier.rotate(angle))
                     }
                     DropdownMenu(expanded = documentMenuExpanded, onDismissRequest = { documentMenuExpanded = false },
                         shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
@@ -289,7 +297,8 @@ fun HomeScreen(
                             )
                         }
                         DropdownMenuItem(
-                            text = { Text("Upload another document") },
+                            enabled = importLabel == null,
+                            text = { Text(importLabel ?: "Upload another document") },
                             onClick = {
                                 documentMenuExpanded = false
                                 onImportDocument()
@@ -317,10 +326,12 @@ fun HomeScreen(
                 }
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onImportDocument) {
-                    Icon(Icons.Outlined.Add, "Upload documents", tint = MaterialTheme.colorScheme.onSurface)
+                IconButton(onClick = onImportDocument, enabled = importLabel == null) {
+                    ActionGlyph(importLabel != null, importLabel.orEmpty()) {
+                        Icon(Icons.Outlined.Add, "Upload documents", tint = MaterialTheme.colorScheme.onSurface)
+                    }
                 }
-                Text("Document AU", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                Text(importLabel ?: "Document AU", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
                 Spacer(Modifier.weight(1f))
                 FilledIconButton(
                     enabled = selectedReady && quickPrompt.isNotBlank(),

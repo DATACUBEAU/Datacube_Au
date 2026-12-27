@@ -270,6 +270,7 @@ private fun AuthenticatedWorkspace(
     onNotificationOpened: () -> Unit
 ) {
     val documents by documentsViewModel.documents.collectAsStateWithLifecycle()
+    val importLabel by documentsViewModel.importLabel.collectAsStateWithLifecycle()
     val collections by documentsViewModel.collections.collectAsStateWithLifecycle()
     val navController = rememberNavController()
     val snackbar = remember { SnackbarHostState() }
@@ -596,6 +597,7 @@ private fun AuthenticatedWorkspace(
         multiPicker.launch(mimeTypes)
     }
     fun requestImport(collectionId:String? = null) {
+        if (documentsViewModel.importLabel.value != null) return
         val state = au.datacube.app.ui.models.ModelSetupGuide.readiness(context)
         if (state.needsSetup) {
             pendingCollection = collectionId
@@ -620,6 +622,11 @@ private fun AuthenticatedWorkspace(
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
+    // A single animation survives replacement of the two destination layouts.
+    val workspacePill = androidx.compose.animation.core.animateFloatAsState(
+        if (currentRoute == Screen.Documents.route) 1f else 0f,
+        animationSpec = tween(220), label = "workspace-selection")
+
     LaunchedEffect(notificationRoute, currentRoute != null) {
         val route = au.datacube.app.notifications.TaskDestination.navigationRoute(notificationRoute, accountId)
         if (route != null && currentRoute != null) {
@@ -695,17 +702,25 @@ private fun AuthenticatedWorkspace(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
         )
         Scaffold(modifier = Modifier.weight(1f)) { padding ->
+        fun switchesTabs(from: String?, to: String?) =
+            (from == Screen.Home.route && to == Screen.Documents.route) ||
+                (from == Screen.Documents.route && to == Screen.Home.route)
         NavHost(
             navController = navController,
             startDestination = Screen.Home.route,
             modifier = Modifier.padding(padding),
-            enterTransition = { if(tourStep!=null) fadeIn(tween(100)) else fadeIn(tween(170)) + slideInHorizontally(tween(170)) { it / 18 } },
-            exitTransition = { if(tourStep!=null) fadeOut(tween(100)) else fadeOut(tween(130)) + slideOutHorizontally(tween(130)) { -it / 24 } },
-            popEnterTransition = { fadeIn(tween(170)) + slideInHorizontally(tween(170)) { -it / 24 } },
-            popExitTransition = { if(tourStep!=null) fadeOut(tween(100)) else fadeOut(tween(130)) + slideOutHorizontally(tween(130)) { it / 24 } }
+            enterTransition = { if (tourStep != null || switchesTabs(initialState.destination.route, targetState.destination.route))
+                fadeIn(tween(130)) else fadeIn(tween(170)) + slideInHorizontally(tween(170)) { it / 18 } },
+            exitTransition = { if (tourStep != null || switchesTabs(initialState.destination.route, targetState.destination.route))
+                fadeOut(tween(130)) else fadeOut(tween(130)) + slideOutHorizontally(tween(130)) { -it / 24 } },
+            popEnterTransition = { if (switchesTabs(initialState.destination.route, targetState.destination.route))
+                fadeIn(tween(130)) else fadeIn(tween(170)) + slideInHorizontally(tween(170)) { -it / 24 } },
+            popExitTransition = { if (tourStep != null || switchesTabs(initialState.destination.route, targetState.destination.route))
+                fadeOut(tween(130)) else fadeOut(tween(130)) + slideOutHorizontally(tween(130)) { it / 24 } }
         ) {
             composable(Screen.Home.route) {
                 HomeScreen(
+                    workspacePill = workspacePill, importLabel = importLabel,
                     user = authState.user,
                     recentDocuments = documents,
                     onImportDocument = { requestImport() },
@@ -734,11 +749,15 @@ private fun AuthenticatedWorkspace(
             }
             composable(Screen.Documents.route) {
                 DocumentsScreen(
+                    workspacePill = workspacePill, importLabel = importLabel,
                     accountId = accountId,
                     documents = documents,
                     collections = collections,
                     onImport = { requestImport() },
-                    onNavigateHome = { navController.navigate(Screen.Home.route) },
+                    onNavigateHome = {
+                        if (!navController.popBackStack(Screen.Home.route, false))
+                            navController.navigate(Screen.Home.route) { launchSingleTop = true }
+                    },
                     onNavigateSettings = { navController.navigate(Screen.Settings.route) },
                     onNavigateToDiscs = { navController.navigate("discs") },
                     onCreateCollection = { name, done -> documentsViewModel.createCollection(name, done = done) },

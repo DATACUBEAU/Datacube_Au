@@ -1,7 +1,14 @@
 package au.datacube.app.ui.common
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.runtime.State
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14,7 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 
@@ -27,7 +34,8 @@ fun WorkspaceTopBar(
     onSettings: () -> Unit,
     modifier: Modifier = Modifier,
     onDiscs: () -> Unit = {},
-    discsSelected: Boolean = false
+    discsSelected: Boolean = false,
+    workspacePill: State<Float>? = null
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -42,8 +50,17 @@ fun WorkspaceTopBar(
             shadowElevation = 5.dp,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
+            val accent = MaterialTheme.colorScheme.primaryContainer
             Row(
-                Modifier.padding(6.dp),
+                Modifier.padding(6.dp).drawBehind {
+                    val gap = 5.dp.roundToPx().toFloat()
+                    val available = (size.width - gap).coerceAtLeast(0f)
+                    val t = workspacePill?.value ?: if (documentSelected) 1f else 0f
+                    val width = available * (.4f + .2f * t)
+                    val start = (available * .4f + gap) * t
+                    val x = if (layoutDirection == LayoutDirection.Rtl) size.width - start - width else start
+                    drawRoundRect(accent, Offset(x, 0f), Size(width, size.height), CornerRadius(size.height / 2))
+                },
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 NavPill("AU", Icons.Outlined.Home, !documentSelected,
@@ -83,22 +100,16 @@ private fun NavPill(
     onClick: () -> Unit,
     modifier: Modifier
 ) {
-    val background by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.primaryContainer
-        else MaterialTheme.colorScheme.surface,
-        label = "navigation-background"
-    )
     val textColor by animateColorAsState(
         if (selected) MaterialTheme.colorScheme.onPrimaryContainer
         else MaterialTheme.colorScheme.onSurfaceVariant,
         label = "navigation-label"
     )
-    val scale by animateFloatAsState(if (selected) 1f else 0.97f, label = "navigation-scale")
     Surface(
         onClick = onClick,
-        modifier = modifier.scale(scale),
+        modifier = modifier.heightIn(min = 48.dp).semantics { this.selected = selected },
         shape = RoundedCornerShape(24.dp),
-        color = background
+        color = Color.Transparent
     ) {
         Row(Modifier.padding(horizontal = 4.dp, vertical = 11.dp),
             horizontalArrangement = Arrangement.Center,

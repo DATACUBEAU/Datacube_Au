@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
 import au.datacube.app.ui.common.WorkspaceTopBar
+import au.datacube.app.ui.common.ActionGlyph
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,6 +44,8 @@ fun DocumentsScreen(
     onDeleteCollection: (String) -> Unit,
     onOpenDocument: (String) -> Unit,
     accountId: String? = null,
+    workspacePill: androidx.compose.runtime.State<Float>? = null,
+    importLabel: String? = null,
     onDelete: (String) -> Unit
 ) {
     var adDismissed by remember(accountId) { mutableStateOf(false) }
@@ -131,10 +134,10 @@ fun DocumentsScreen(
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = onImport, modifier = Modifier.weight(1f).heightIn(min = 76.dp).auTourTarget(TourTarget.UPLOAD), shape = RoundedCornerShape(16.dp), contentPadding = PaddingValues(10.dp)) {
-                    Icon(Icons.Outlined.AddCircle, null)
+                Button(onClick = onImport, enabled = importLabel == null, modifier = Modifier.weight(1f).heightIn(min = 76.dp).auTourTarget(TourTarget.UPLOAD), shape = RoundedCornerShape(16.dp), contentPadding = PaddingValues(10.dp)) {
+                    ActionGlyph(importLabel != null, "Import in progress") { Icon(Icons.Outlined.AddCircle, null) }
                     Spacer(Modifier.width(7.dp))
-                    Column { Text("Upload Documents", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis); Text("Add one or more files", style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                    Column { Text(importLabel ?: "Upload Documents", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis); Text(if (importLabel == null) "Add one or more files" else "Saving locally", style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                 }
                 OutlinedButton(onClick = { createDialog = true }, modifier = Modifier.weight(1f).heightIn(min = 76.dp), shape = RoundedCornerShape(16.dp), contentPadding = PaddingValues(10.dp)) {
                     Icon(Icons.Outlined.CreateNewFolder, null, tint = DataCubeColors.Blue)
@@ -192,7 +195,7 @@ fun DocumentsScreen(
                     Column(Modifier.fillMaxWidth().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Outlined.Description, null, tint = DataCubeColors.Blue, modifier = Modifier.size(36.dp))
                         Text("Your documents will appear here", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Button(onClick = onImport) { Text("Upload a document") }
+                        Button(onClick = onImport, enabled = importLabel == null) { Text(importLabel ?: "Upload a document") }
                     }
                 }
             }
@@ -235,10 +238,7 @@ fun DocumentsScreen(
                                 if (progress == null || processing.extractionStatus != LocalJobStatus.RUNNING) {
                                     LinearProgressIndicator(Modifier.fillMaxWidth())
                                 } else {
-                                    LinearProgressIndicator(
-                                        progress = { progress },
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
+                                    au.datacube.app.ui.common.ExtractionProgress(progress)
                                 }
                                 Text("Opens when text is ready",
                                     style = MaterialTheme.typography.labelSmall,
@@ -252,6 +252,7 @@ fun DocumentsScreen(
         }
     }
     WorkspaceTopBar(
+        workspacePill = workspacePill,
         documentSelected = true,
         onHome = onNavigateHome,
         onDocuments = {},

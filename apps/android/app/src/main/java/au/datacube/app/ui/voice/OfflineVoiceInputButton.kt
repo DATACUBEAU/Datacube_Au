@@ -22,6 +22,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import au.datacube.app.ui.common.pressFeedback
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -130,7 +134,9 @@ fun OfflineVoiceInputButton(
         )
     }
 
+    val micTouch = remember { MutableInteractionSource() }
     IconButton(
+        interactionSource = micTouch,
         modifier = modifier.size(48.dp),
         enabled = enabled,
         onClick = {
@@ -149,12 +155,15 @@ fun OfflineVoiceInputButton(
             }
         }
     ) {
-        Icon(
-            imageVector = if (listening) Icons.Outlined.Stop
-                else if (supported) Icons.Outlined.Mic else Icons.Outlined.MicOff,
-            contentDescription = if (listening) "Stop offline dictation"
-                else if (supported) "Dictate a question offline"
-                else "Offline voice input unavailable"
-        )
+        Crossfade(listening, modifier = Modifier.pressFeedback(micTouch),
+            animationSpec = tween(130), label = "dictation") { capturing ->
+            Icon(
+                imageVector = if (capturing) Icons.Outlined.Stop
+                    else if (supported) Icons.Outlined.Mic else Icons.Outlined.MicOff,
+                contentDescription = if (capturing) "Stop offline dictation"
+                    else if (supported) "Dictate a question offline"
+                    else "Offline voice input unavailable"
+            )
+        }
     }
 }

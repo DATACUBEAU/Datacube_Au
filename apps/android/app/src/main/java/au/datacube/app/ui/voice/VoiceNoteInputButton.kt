@@ -29,6 +29,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import au.datacube.app.ui.common.pressFeedback
+import au.datacube.app.ui.common.ActionGlyph
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -237,7 +242,8 @@ internal fun VoiceNoteComposer(
     if (!active) {
         Column(Modifier.fillMaxWidth()) {
         normalContent {
-            IconButton(enabled = currentConfig.enabled, modifier = Modifier.size(48.dp), onClick = {
+            val micTouch = remember { MutableInteractionSource() }
+            IconButton(interactionSource = micTouch, enabled = currentConfig.enabled, modifier = Modifier.size(48.dp), onClick = {
                 if (!currentConfig.supportsAudio) error = "Select an installed Gemma 4 E2B or E4B model to record voice notes."
                 else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) start()
                 else if (permissionTarget == null) {
@@ -245,7 +251,7 @@ internal fun VoiceNoteComposer(
                     permission.launch(Manifest.permission.RECORD_AUDIO)
                 }
             }) {
-                Icon(if (currentConfig.supportsAudio) Icons.Outlined.Mic else Icons.Outlined.MicOff, "Record a voice note")
+                Icon(if (currentConfig.supportsAudio) Icons.Outlined.Mic else Icons.Outlined.MicOff, "Record a voice note", Modifier.pressFeedback(micTouch))
             }
         }
         error?.let {
@@ -323,9 +329,13 @@ internal fun VoiceNoteComposer(
                 FilledTonalButton(onClick = { if (paused) resumeRecording() else pauseRecording() },
                     enabled = !busy && !recorder.captureFailed && millis < WavePcm.MAX_SECONDS * 1000,
                     modifier = Modifier.weight(1f), shape = RoundedCornerShape(16.dp)) {
-                    Icon(if (paused) Icons.Outlined.Mic else Icons.Outlined.Pause, null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (paused) "Resume" else "Pause")
+                    Crossfade(paused, animationSpec = tween(130), label = "voice-pause") { resume ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(if (resume) Icons.Outlined.Mic else Icons.Outlined.Pause, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (resume) "Resume" else "Pause")
+                        }
+                    }
                 }
                 FilledIconButton(onClick = {
                     if (rewardHost == null) voiceAccess { send() }
@@ -337,7 +347,9 @@ internal fun VoiceNoteComposer(
                         }
                     }
                 }, enabled = !busy && millis >= 1000 && currentConfig.enabled && currentConfig.supportsAudio) {
-                    Icon(Icons.Outlined.Send, "Send recording")
+                    ActionGlyph(busy, "Preparing recording") {
+                        Icon(Icons.Outlined.Send, "Send recording")
+                    }
                 }
             }
             if (busy) Text("Preparing recording…", style = MaterialTheme.typography.labelSmall)

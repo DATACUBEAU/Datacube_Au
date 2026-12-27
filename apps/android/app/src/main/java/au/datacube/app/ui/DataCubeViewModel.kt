@@ -42,6 +42,16 @@ class DataCubeViewModel(app: Application) : AndroidViewModel(app) {
     private val repository by lazy { LocalDocumentRepository(database, app.filesDir) }
     private val jobScheduler by lazy { LocalJobScheduler(app) }
 
+    // Null outside the copy/enqueue phase. Text extraction has its own job state.
+    private val importStatus = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    val importLabel: StateFlow<String?> = importStatus
+
+    private fun beginBatch(size: Int, done: (Result<Int>) -> Unit): Boolean {
+        if (importStatus.compareAndSet(null, "Importing 1 of $size")) return true
+        done(Result.failure(IllegalStateException("Import already in progress.")))
+        return false
+    }
+
     val documents: StateFlow<List<LocalDocumentProcessing>> =
         flow { emitAll(database.documents().observeAllWithProcessing()) }.flowOn(Dispatchers.IO).stateIn(
             viewModelScope,
@@ -76,11 +86,13 @@ class DataCubeViewModel(app: Application) : AndroidViewModel(app) {
             done(Result.success(0))
             return
         }
+        if (!beginBatch(uris.size, done)) return
         viewModelScope.launch {
             var importedCount = 0
             try {
                 val resolver = getApplication<Application>().contentResolver
                 for (uri in uris) {
+                    importStatus.value = "Importing ${importedCount + 1} of ${uris.size}"
                     val displayName = withContext(Dispatchers.IO) {
                         resolver.query(
                             uri,
@@ -105,7 +117,7 @@ class DataCubeViewModel(app: Application) : AndroidViewModel(app) {
                     "Imported " + importedCount + " of " + uris.size + " files. " + reason,
                     error
                 )))
-            }
+            } finally { importStatus.value = null }
         }
     }
 
@@ -168,12 +180,14 @@ class DataCubeViewModel(app: Application) : AndroidViewModel(app) {
             done(Result.success(0))
             return
         }
+        if (!beginBatch(uris.size, done)) return
         viewModelScope.launch {
             var importedCount = 0
             try {
                 // Copy and enqueue sequentially: large batches never fan out dozens
                 // of simultaneous file streams or database writes on the UI thread.
                 for (uri in uris) {
+                    importStatus.value = "Importing ${importedCount + 1} of ${uris.size}"
                     val displayName = withContext(Dispatchers.IO) {
                         getApplication<Application>().contentResolver
                             .query(
@@ -203,7 +217,7 @@ class DataCubeViewModel(app: Application) : AndroidViewModel(app) {
                 throw cancelled
             } catch (error: Exception) {
                 done(Result.failure(IllegalStateException("Imported $importedCount of ${uris.size} files. ${error.message ?: "Import failed."}", error)))
-            }
+            } finally { importStatus.value = null }
         }
     }
 

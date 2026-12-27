@@ -1,5 +1,6 @@
 package au.datacube.app.ui.profile
 
+import au.datacube.app.ui.common.StudySwitch
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -31,7 +32,7 @@ fun AuPersonalizationDialog(accountId: String, onDismiss: () -> Unit) {
                         Text("Use saved preferences")
                         Text("Optional, stored on this device for your account.", style = MaterialTheme.typography.bodySmall)
                     }
-                    Switch(checked = enabled, onCheckedChange = { enabled = it })
+                    StudySwitch(checked = enabled, onCheckedChange = { enabled = it })
                 }
                 OutlinedTextField(name, { name = it.take(60) }, label = { Text("Preferred name (optional)") },
                     singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth())
