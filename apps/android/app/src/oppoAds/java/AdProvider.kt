@@ -76,16 +76,19 @@ internal object AdProvider {
                 override fun onAdFailedToLoad(error: LoadAdError) { result.complete(null) }
                 override fun onAdLoaded(ad: com.google.android.gms.ads.rewarded.RewardedAd) {
                     result.complete(RewardVideo { intent ->
-                        if (!info.canRequestAds() || activity.isFinishing || activity.isDestroyed) return@RewardVideo false
-                        val closed = CompletableDeferred<Boolean>()
+                        if (!info.canRequestAds() || activity.isFinishing || activity.isDestroyed) return@RewardVideo RewardPlayback.FAILED
+                        val closed = CompletableDeferred<RewardPlayback>()
+                        var completed = false
                         ad.setServerSideVerificationOptions(
                             com.google.android.gms.ads.rewarded.ServerSideVerificationOptions.Builder()
                                 .setCustomData(intent).build())
                         ad.fullScreenContentCallback = object : FullScreenContentCallback() {
-                            override fun onAdFailedToShowFullScreenContent(error: AdError) { closed.complete(false) }
-                            override fun onAdDismissedFullScreenContent() { closed.complete(true) }
+                            override fun onAdFailedToShowFullScreenContent(error: AdError) { closed.complete(RewardPlayback.FAILED) }
+                            override fun onAdDismissedFullScreenContent() {
+                                closed.complete(if (completed) RewardPlayback.COMPLETED else RewardPlayback.DISMISSED)
+                            }
                         }
-                        ad.show(activity) { /* Only the verified server receipt grants access. */ }
+                        ad.show(activity) { completed = true }
                         closed.await()
                     })
                 }

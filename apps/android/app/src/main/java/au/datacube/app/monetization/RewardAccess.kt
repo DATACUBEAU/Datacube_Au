@@ -10,8 +10,11 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
+// Playback signals only control how long to wait. The server alone grants uses.
+internal enum class RewardPlayback { FAILED, DISMISSED, COMPLETED }
+
 internal fun interface RewardVideo {
-    suspend fun show(intent: String): Boolean
+    suspend fun show(intent: String): RewardPlayback
 }
 
 internal data class RewardReply(val state: String, val deadline: Instant? = null, val intent: String? = null)
@@ -49,7 +52,7 @@ internal class RewardHost(val account: String) {
         return try { notice.choice.await() } finally { prompt = null }
     }
 
-    private suspend fun confirm(request: suspend (String) -> RewardReply): Boolean {
+    private suspend fun confirm(request: suspend (String) -> RewardReply, poll: Boolean): Boolean {
         // An unavailable or delayed callback must never cause an automatic second ad.
         val verified = withTimeoutOrNull(20_000L) {
             while (true) {
@@ -57,7 +60,7 @@ internal class RewardHost(val account: String) {
                     catch (e: CancellationException) { throw e }
                     catch (_: Exception) { return@withTimeoutOrNull false }
                 if (state == "active" || state == "exempt") break
-                if (state != "watch") return@withTimeoutOrNull false
+                if (!poll || state != "watch") return@withTimeoutOrNull false
                 delay(2_000L)
             }
             true
@@ -94,9 +97,21 @@ internal class RewardHost(val account: String) {
                     val id = checkNotNull(ticket.intent)
                     showing = true
                     discard()
-                    try { check(ad.show(id)) } finally { showing = false }
-                    while (!confirm(request)) {
-                        if (!ask(RewardPrompt("The server hasn’t confirmed this reward yet. You can check again without watching another ad.", "Check again"))) return false
+                    val playback = try { ad.show(id) } finally { showing = false }
+                    if (playback == RewardPlayback.FAILED) {
+                        ask(RewardPrompt("The ad could not open. No use was spent."))
+                        return false
+                    }
+                    // Dismissal may precede the earned callback. Do one immediate
+                    // check and let the user decide whether to wait for a late receipt.
+                    var verified = confirm(request, poll = playback == RewardPlayback.COMPLETED)
+                    while (!verified) {
+                        val retry = RewardPrompt(
+                            "No reward has been confirmed. If you finished the ad, check again without replaying it.",
+                            "Check again"
+                        )
+                        if (!ask(retry)) return false
+                        verified = confirm(request, poll = false)
                     }
                 }
                 "active", "exempt" -> Unit // Another device or a membership change resolved it.

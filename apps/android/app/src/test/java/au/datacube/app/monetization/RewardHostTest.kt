@@ -13,7 +13,11 @@ class RewardHostTest {
         for (feature in RewardFeature.entries) {
             val calls = mutableListOf<String>()
             var shows = 0
-            host.preload(RewardVideo { id -> shows++; id == "ticket" }, 0L)
+            host.preload(RewardVideo { id ->
+                shows++
+                check(id == "ticket")
+                RewardPlayback.COMPLETED
+            }, 0L)
             val result = async(start = CoroutineStart.UNDISPATCHED) {
                 host.authorize(feature, request = { verb ->
                     calls += verb
@@ -60,7 +64,10 @@ class RewardHostTest {
             val host = RewardHost("account")
             var shows = 0
             val calls = mutableListOf<String>()
-            host.preload(RewardVideo { shows++; scenario != "failed" }, 0L)
+            host.preload(RewardVideo {
+                shows++
+                if (scenario == "failed") RewardPlayback.FAILED else RewardPlayback.COMPLETED
+            }, 0L)
             val result = async(start = CoroutineStart.UNDISPATCHED) {
                 host.authorize(RewardFeature.IMAGE, request = { verb ->
                     calls += verb
@@ -78,6 +85,37 @@ class RewardHostTest {
             check(shows == if (scenario in listOf("failed", "unverified")) 1 else 0)
             check(calls.count { it == "use" } == 1)
             if (scenario == "declined") check(calls == listOf("use"))
+        }
+    }
+
+    @Test fun dismissalChecksOnceAndOnlyAVerifiedRetryCanSpend() = runBlocking {
+        for (retry in listOf(false, true)) {
+            val host = RewardHost("account")
+            var checks = 0
+            var uses = 0
+            var shows = 0
+            host.preload(RewardVideo {
+                shows++
+                RewardPlayback.DISMISSED
+            }, 0L)
+            val result = async(start = CoroutineStart.UNDISPATCHED) {
+                host.authorize(RewardFeature.VOICE, request = { verb ->
+                    when (verb) {
+                        "use" -> if (++uses == 1) RewardReply("watch") else RewardReply("allowed")
+                        "intent" -> RewardReply("ready", intent = "ticket")
+                        "status" -> if (++checks == 1) RewardReply("watch") else RewardReply("active")
+                        else -> error("unexpected request")
+                    }
+                }, canShow = { true }, now = { 1L })
+            }
+            checkNotNull(host.prompt).choice.complete(true)
+            yield()
+            val recheck = checkNotNull(host.prompt)
+            check(!recheck.needsVideo && checks == 1 && uses == 1)
+            recheck.choice.complete(retry)
+            check(result.await() == retry)
+            check(shows == 1 && !host.busy && !host.showing)
+            check(checks == uses && uses == if (retry) 2 else 1)
         }
     }
 }
