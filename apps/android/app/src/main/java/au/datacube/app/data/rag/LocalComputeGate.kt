@@ -131,9 +131,7 @@ internal object LocalComputeGate {
         val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         if (manager != null) {
             val memory = ActivityManager.MemoryInfo().also { manager.getMemoryInfo(it) }
-            val legacyKeep = AuEffort.MAXIMUM.forMemory(memory.totalMem, memory.availMem,
-                manager.isLowRamDevice || memory.lowMemory) == AuEffort.MAXIMUM
-            val keep = if (engine == Engine.SPEECH) legacyKeep else canRetainCompeting(
+            val keep = canRetainCompeting(
                 memory.totalMem, memory.availMem, manager.isLowRamDevice || memory.lowMemory,
                 engine, alreadyResident, allocationBytes)
             if (!keep) {

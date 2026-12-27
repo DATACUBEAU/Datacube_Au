@@ -15,6 +15,9 @@ import org.junit.Test
 class LocalComputeGateTest {
     @Test fun modelResidencyUsesHeadroomNotReasoningEffort() {
         val gib = 1024L * 1024 * 1024
+        val speech = LocalComputeGate.Engine.SPEECH
+        assertEquals(false, LocalComputeGate.canRetainCompeting(3*gib, gib/2, true, speech, false, 0))
+        assertEquals(false, LocalComputeGate.canRetainCompeting(4*gib, gib, false, speech, true, 0))
         val chat = LocalComputeGate.Engine.CHAT
         val search = LocalComputeGate.Engine.EMBEDDING
         assertEquals(true,LocalComputeGate.canRetainCompeting(8*gib,2*gib,false,search,false,180L*1024*1024))

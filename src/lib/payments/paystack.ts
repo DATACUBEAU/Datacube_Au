@@ -1,3 +1,4 @@
+import { BillingApiError } from '@/lib/server/billing-config';
 import {
   initializePaystackTransaction,
   verifyPaystackTransaction,
@@ -41,6 +42,10 @@ export const paystackGateway: PaymentGateway = {
     const response = await verifyPaystackTransaction(referenceOrTransactionId);
     const data = response.data as any;
     const status = String(data?.status || '').toLowerCase();
+
+    if (status === 'success' && (data?.currency !== 'NGN' || data?.reference !== referenceOrTransactionId)) {
+      throw new BillingApiError(409, 'payment_details_mismatch', 'Payment currency or reference does not match.');
+    }
 
     const subscriptionRaw = data?.subscription;
     const subscriptionCode =

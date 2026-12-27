@@ -722,22 +722,16 @@ async function applyVerifiedPaymentEffects(input: {
     return;
   }
 
-  await markTransaction({
-    supabase,
-    userId,
-    reference,
-    amountKobo: Number(verified.amountKobo || 0),
-    channel: String(verified.channel || payload?.data?.channel || 'unknown'),
-    status: verified.success ? 'success' : String(verified.status || 'pending'),
-    paidAt: verified.paidAt || null,
-    rawEventJson: payload,
-    idempotencyKey,
-    metadata: transactionMetadata,
-  });
-
-  if (!verified.success || !userId) {
+  if (!verified.success) {
+    await markTransaction({
+      supabase, userId, reference, amountKobo: Number(verified.amountKobo || 0),
+      channel: String(verified.channel || payload?.data?.channel || 'unknown'),
+      status: String(verified.status || 'pending'), paidAt: verified.paidAt || null,
+      rawEventJson: payload, idempotencyKey, metadata: transactionMetadata,
+    });
     return;
   }
+  if (!userId) throw new BillingApiError(422, 'payment_unassigned', 'Account verification pending.');
   if (!planKey) {
     throw new BillingApiError(
       422,
@@ -765,6 +759,11 @@ async function applyVerifiedPaymentEffects(input: {
     );
   }
 
+  if (!Number.isSafeInteger(verified.amountKobo) || verified.amountKobo <= 0 ||
+      verified.amountKobo !== plan.amount_kobo) {
+    throw new BillingApiError(409, 'payment_amount_mismatch', 'The payment amount does not match the plan.');
+  }
+
   const metadata = (verified.metadata || payload?.data?.metadata || {}) as Record<string, unknown>;
   const requestedChargeMethod = normalizePaymentMethod(metadata.payment_method) || 'subscription';
   const chargeMethod = coercePaymentMethodForGateway(gateway, requestedChargeMethod);
@@ -783,7 +782,7 @@ async function applyVerifiedPaymentEffects(input: {
   };
 
   try {
-    const { error } = await supabase.rpc('apply_verified_billing_payment', {
+    const { data, error } = await supabase.rpc('apply_verified_billing_payment', {
       p_user_id: userId,
       p_reference: reference,
       p_amount_kobo: Number(verified.amountKobo || 0),
@@ -810,6 +809,7 @@ async function applyVerifiedPaymentEffects(input: {
       p_transition_kind: chargeMethod === 'transfer' ? 'upgrade' : 'renewal',
     });
     if (!error) {
+      if (data?.applied !== true) throw new BillingApiError(503, 'plan_pending', 'Plan activation pending.');
       return;
     }
     if (!isMissingRpcError(error)) {
@@ -901,6 +901,18 @@ async function applyVerifiedPaymentEffects(input: {
     gateway,
     transactionId,
     createdAt: verified.paidAt || new Date().toISOString(),
+  });
+  await markTransaction({
+    supabase,
+    userId,
+    reference,
+    amountKobo: Number(verified.amountKobo || 0),
+    channel: String(verified.channel || payload?.data?.channel || 'unknown'),
+    status: verified.success ? 'success' : String(verified.status || 'pending'),
+    paidAt: verified.paidAt || null,
+    rawEventJson: payload,
+    idempotencyKey,
+    metadata: transactionMetadata,
   });
 }
 
@@ -1270,7 +1282,7 @@ export async function verifyCheckoutPayment(input: {
     const existingStatus = asTrimmedString((existingTx as any)?.status).toLowerCase();
     const expectedAmountKobo = Math.max(0, Math.round(Number((existingTx as any)?.amount_kobo || 0)));
 
-    if (existingStatus === 'success') {
+    if (existingStatus === 'success' && await hasPaymentGrant(input.supabase, input.userId, reference)) {
       return {
         gateway,
         reference,
@@ -1301,7 +1313,7 @@ export async function verifyCheckoutPayment(input: {
     }
 
     const verifiedAmountKobo = Math.max(0, Math.round(Number(verified.amountKobo || 0)));
-    if (expectedAmountKobo > 0 && verifiedAmountKobo > 0 && expectedAmountKobo !== verifiedAmountKobo) {
+    if (verified.success && (expectedAmountKobo <= 0 || expectedAmountKobo !== verifiedAmountKobo)) {
       throw new BillingApiError(
         409,
         'payment_amount_mismatch',
@@ -1935,6 +1947,17 @@ async function markWebhookEventFailed(
   }
 }
 
+// Both browser verification and a signed webhook can report the same charge.
+// A transaction status alone is not proof that Pro was granted. Expired grants
+// still count here so replay cannot extend a historical purchase.
+async function hasPaymentGrant(supabase: SupabaseClient, userId: string, reference: string) {
+  const { data, error } = await supabase.from('entitlement_grants')
+    .select('id').eq('user_id', userId).eq('entitlement', 'pro')
+    .eq('reason', 'charge.success:' + reference).limit(1);
+  if (error) throw error;
+  return Boolean(data?.length);
+}
+
 async function handleSuccessfulPayment(input: {
   supabase: SupabaseClient;
   gateway: PaymentGatewayId;
@@ -1945,7 +1968,7 @@ async function handleSuccessfulPayment(input: {
 }) {
   const { supabase, gateway, verified, payload, idempotencyKey, traceId } = input;
   const reference = String(verified.reference || payload?.data?.reference || '').trim();
-  if (!reference) return;
+  if (!reference) throw new BillingApiError(422, 'missing_reference', 'Missing payment reference.');
 
   const metadata = (verified.metadata || payload?.data?.metadata || {}) as Record<string, unknown>;
   const planKey = resolvePaymentPlanKey({
@@ -1976,20 +1999,29 @@ async function handleSuccessfulPayment(input: {
     subscription_email_token: verified.subscriptionEmailToken || null,
   };
 
-  await applyVerifiedPaymentEffects({
-    supabase,
-    gateway,
-    verified,
-    payload,
-    idempotencyKey,
-    traceId,
-    reference,
-    planKey,
-    userId,
-    customerEmail,
-    transactionId,
-    transactionMetadata,
+  const apply = () => applyVerifiedPaymentEffects({
+    supabase, gateway, verified, payload, idempotencyKey, traceId, reference,
+    planKey, userId, customerEmail, transactionId, transactionMetadata,
   });
+  if (!verified.success || !userId) return apply();
+  if (await hasPaymentGrant(supabase, userId, reference)) return;
+
+  // Serialize all entry points through the existing retryable claim store.
+  // Store no customer data in the coordination record.
+  const claim = await insertWebhookEvent(supabase, {
+    event: 'billing.apply', data: { reference, gateway },
+  });
+  if (!claim.claimToken) {
+    if (await hasPaymentGrant(supabase, userId, reference)) return;
+    throw new BillingApiError(503, 'plan_pending', 'Plan activation pending. Check again shortly.');
+  }
+  try {
+    if (!(await hasPaymentGrant(supabase, userId, reference))) await apply();
+    await markWebhookEventProcessed(supabase, claim.key, claim.claimToken);
+  } catch (error) {
+    await markWebhookEventFailed(supabase, claim.key, claim.claimToken, error).catch(() => undefined);
+    throw error;
+  }
 }
 
 async function processSuccessfulCharge(input: {
