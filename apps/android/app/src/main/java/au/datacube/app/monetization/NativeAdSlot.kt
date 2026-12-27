@@ -1,5 +1,7 @@
 package au.datacube.app.monetization
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -113,7 +115,14 @@ internal fun NativeAdCard(creative: NativeAdCreative, onDismiss: () -> Unit) {
             containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Advertisement", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                Box(Modifier.weight(1f)) {
+                    Text("Advertisement", modifier = Modifier
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest,
+                            androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelMedium)
+                }
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Outlined.Close, contentDescription = "Dismiss advertisement")
                 }

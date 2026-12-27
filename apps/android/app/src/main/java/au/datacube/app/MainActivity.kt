@@ -932,6 +932,10 @@ private fun AuthenticatedWorkspace(
                     onShowSetupGuide = { tutorialOffer=true },
                     onOpenCommunity = { manualCommunity=true },
                     onOpenSubscription = {
+                        val url = BuildConfig.AUTH_WEBSITE_URL.trimEnd('/') + "/dashboard/settings/subscription"
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    },
+                    onOpenUsage = {
                         val url = BuildConfig.AUTH_WEBSITE_URL.trimEnd('/') + "/dashboard/settings/usage"
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                     },

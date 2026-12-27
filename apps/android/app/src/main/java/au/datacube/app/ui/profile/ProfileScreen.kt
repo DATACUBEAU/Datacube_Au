@@ -42,7 +42,8 @@ fun ProfileScreen(
     onOpenSubscription: () -> Unit = {},
     onEnableNotifications: () -> Unit = {},
     onShowSetupGuide: () -> Unit = {},
-    onOpenCommunity: () -> Unit = {}
+    onOpenCommunity: () -> Unit = {},
+    onOpenUsage: () -> Unit = {}
 ) {
     var adDismissed by remember(user?.id) { mutableStateOf(false) }
     val nativeAd = if (adDismissed) null else rememberNativeAd(NativeAdPlacement.SETTINGS, user?.id)
@@ -63,6 +64,10 @@ fun ProfileScreen(
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { NativeAdPrivacy(user.id) } },
             confirmButton = { TextButton(onClick = { showAdPrivacy = false }) { Text("Done") } }
         )
+    }
+    var showRewards by remember(user?.id) { mutableStateOf(false) }
+    if (showRewards && user != null) key(user.id) {
+        RewardUsageSheet(user.id, onOpenUsage) { showRewards = false }
     }
     var showMembership by remember(user?.id) { mutableStateOf(false) }
     if (showMembership && user != null) LocalMembershipDialog(user.id) { showMembership = false }
@@ -198,31 +203,15 @@ fun ProfileScreen(
                     }
                 }
             }
-            if (nativeAd != null) item(key = NativeAdPlacement.SETTINGS) {
-                NativeAdCard(nativeAd, onDismiss = { adDismissed = true })
-            }
             item { SettingsSection("Membership") }
-            item {
-                SettingsEntry(
-                    Icons.Outlined.CreditCard, "Manage subscription", "Usage and plan & billing", onOpenSubscription
-                )
+            if (user != null) item { SettingsEntry(Icons.Outlined.CreditCard, "Membership status", "Check your account plan online", { showMembership = true }) }
+            if (user != null) item {
+                SettingsEntry(Icons.Outlined.BarChart, "Rewards & usage",
+                    "Photo, voice note and podcast balances", { showRewards = true })
             }
             item {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Cloud AU", fontWeight = FontWeight.SemiBold)
-                        Text("Coming soon", color = MaterialTheme.colorScheme.primary,
-                            style = MaterialTheme.typography.labelMedium)
-                        Text("AU currently runs on your device. Cloud models and AU credits are not available yet.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
+                SettingsEntry(Icons.Outlined.CreditCard, "Plan & billing",
+                    "Manage your subscription on the website", onOpenSubscription)
             }
             item { SettingsSection("On-device") }
             item {
@@ -244,7 +233,6 @@ fun ProfileScreen(
             if (au.datacube.app.BuildConfig.NATIVE_APP_ID.isNotBlank() && user != null) item {
                 SettingsEntry(Icons.Outlined.Info, "Ad privacy", "Manage privacy preferences", { showAdPrivacy = true })
             }
-            if (user != null) item { SettingsEntry(Icons.Outlined.CreditCard, "Membership status", "Check your account plan online", { showMembership = true }) }
             if (user != null) item { SettingsEntry(Icons.Outlined.PersonOutline, "AU personalization", "Response style and saved memories", { showPersonalization = true }) }
             if (user != null) item { SettingsEntry(Icons.Outlined.Info, "Device compatibility", "Optional support report", { showDeviceReport = true }) }
             item { SettingsEntry(Icons.Outlined.PersonOutline, "Profile", email, { showProfile = true }) }
@@ -257,6 +245,9 @@ fun ProfileScreen(
                     Spacer(Modifier.width(8.dp))
                     Text("Sign out")
                 }
+            }
+            if (nativeAd != null) item(key = NativeAdPlacement.SETTINGS) {
+                NativeAdCard(nativeAd, onDismiss = { adDismissed = true })
             }
             item {
                 Text(

@@ -232,7 +232,9 @@ async function main() {
 
     assert.equal(subscriptionSource.includes('<UsageMeter />'), false);
     assert.equal(usageSource.includes('export default function UsagePage()'), true);
-    assert.equal(usageSource.includes('Coming soon'), true);
+    assert.equal(usageSource.includes('Coming soon'), false);
+    assert.equal(usageSource.includes('action=summary'), true);
+    assert.equal(usageSource.includes('action=use'), false);
     assert.equal(usageSource.includes('useLimits'), false);
     assert.equal(usageSource.includes('UsageCard'), false);
     assert.equal(subscriptionSource.includes('paymentHistoryLoaded'), true);

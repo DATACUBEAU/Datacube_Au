@@ -58,15 +58,33 @@ export async function POST(req: NextRequest) {
     const body = new URLSearchParams(raw);
     const feature = body.get('feature');
     const action = body.get('action');
-    if (!feature || !Object.prototype.hasOwnProperty.call(REWARD_UNITS, feature) ||
+    // Settings on both clients may only read the signed-in account's balances.
+    // Never accept an operation, placement or feature from a summary request.
+    const summary = raw === 'action=summary';
+    if (!summary && (!feature || !Object.prototype.hasOwnProperty.call(REWARD_UNITS, feature) ||
         !action || !['status','intent','use'].includes(action) ||
         body.get('channel') !== 'oppo' || body.get('unit') !== unit || !configured ||
-        process.env.AU_REWARDS_V2 !== 'enabled') return reply({}, 403);
+        process.env.AU_REWARDS_V2 !== 'enabled')) return reply({}, 403);
     const db = createSupabaseAdminClient();
     const account = await getEffectiveEntitlementsSnapshot(db, auth.userId);
     if (account.userId !== auth.userId) return reply({}, 403);
     if (['pro','promo_pro','premium','admin'].includes(account.plan)) return reply({ state: 'exempt' });
     if (account.plan !== 'free') return reply({}, 403);
+    if (summary) {
+      if (!configured || process.env.AU_REWARDS_V2 !== 'enabled') return reply({ state: 'unavailable' });
+      const balances = await Promise.all(Object.entries(REWARD_UNITS).map(async ([key, limit]) => {
+        const { data, error } = await db.rpc('au_reward_action_v2', {
+          p_account: auth.userId, p_feature: key, p_action: 'status', p_id: randomUUID(),
+        });
+        if (error || !data || !Number.isInteger(data.remaining) || data.remaining < 0 || data.remaining > limit ||
+            data.state !== (data.remaining > 0 ? 'active' : 'watch') ||
+            (data.expiresAt === null ? data.remaining !== 0 : !Number.isFinite(Date.parse(data.expiresAt)))) {
+          throw new Error('Invalid reward status');
+        }
+        return { feature: key, remaining: data.remaining, limit, expiresAt: data.expiresAt };
+      }));
+      return reply({ state: 'summary', balances });
+    }
     const operation = body.get('operation');
     if (action === 'use' && (!operation || !/^[a-f0-9-]{36}$/.test(operation))) return reply({}, 400);
     const { data, error } = await db.rpc('au_reward_action_v2', {

@@ -90,14 +90,20 @@ internal object LocalMembershipClient {
         send(renew(token))
     }
 
-    suspend fun reward(account: String, feature: String, action: String): JSONObject = withContext(Dispatchers.IO) {
+    suspend fun rewardSummary(account: String): JSONObject = rewardRequest(account, "action=summary")
+
+    suspend fun reward(account: String, feature: String, action: String): JSONObject {
+        val operation = java.util.UUID.randomUUID()
+        val payload = "channel=oppo&feature=$feature&action=$action&operation=$operation&unit=" +
+            java.net.URLEncoder.encode(BuildConfig.REWARDED_UNIT, "UTF-8")
+        return rewardRequest(account, payload)
+    }
+
+    private suspend fun rewardRequest(account: String, payload: String): JSONObject = withContext(Dispatchers.IO) {
         SupabaseClient.auth.awaitInitialization()
         val session = current(account)
         val token = if (session.expiresAt <= Clock.System.now()) refresh(account, session.accessToken)
             else session.accessToken
-        val operation = java.util.UUID.randomUUID()
-        val payload = "channel=oppo&feature=$feature&action=$action&operation=$operation&unit=" +
-            java.net.URLEncoder.encode(BuildConfig.REWARDED_UNIT, "UTF-8")
         val response = withSessionRetry(token, { refresh(account, it) }) {
             JSONObject(exchange("/api/rewards", it, payload))
         }
