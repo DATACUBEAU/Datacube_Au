@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Bot, X, Lightbulb, ChevronRight } from 'lucide-react';
+import { Bot, X, Lightbulb } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { usePathname } from 'next/navigation';
 import { useSupabaseUser } from '@/hooks/use-supabase-auth';
@@ -104,10 +104,6 @@ const DEFAULT_STEP: Step = {
   actions: ['Explore the page', 'Open help when needed', 'Dismiss this card anytime'],
 };
 
-const LONG_PRESS_MS = 650;
-const DRAG_THRESHOLD_PX = 6;
-const EDGE_PADDING_PX = 16;
-const DEFAULT_BOTTOM_OFFSET_PX = 24;
 const ONBOARDING_VERSION = '2026-07-29-core-hardening';
 const ONBOARDING_MAYBE_LATER_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
 export const START_PRODUCT_TOUR_EVENT = 'dcau:start-product-tour';
@@ -224,19 +220,10 @@ export function AUAssistant() {
   const [isExpanded, setIsExpanded] = useState(false);
   const [showTourOffer, setShowTourOffer] = useState(false);
   const [onboardingState, setOnboardingState] = useState<OnboardingState | null>(null);
-  const [dismissedCurrentPage, setDismissedCurrentPage] = useState(false);
   const pathname = usePathname();
   const [user] = useSupabaseUser();
   const { authState, runtimeAuthState } = useSmartAuth();
   const [currentStep, setCurrentStep] = useState<Step | null>(null);
-  const [offsetY, setOffsetY] = useState(0);
-
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const buttonRef = useRef<HTMLButtonElement | null>(null);
-  const longPressTimerRef = useRef<number | null>(null);
-  const longPressTriggeredRef = useRef(false);
-  const dragStateRef = useRef<{ startClientY: number; startOffsetY: number; dragging: boolean } | null>(null);
-
   const assistantScope = user?.id || 'guest';
 
   useEffect(() => {
@@ -245,13 +232,6 @@ export function AUAssistant() {
     const settingsKey = `au_assistant_settings_${assistantScope}`;
     const savedSetting = localStorage.getItem(settingsKey);
     setIsVisible(savedSetting !== 'disabled');
-
-    const positionKey = `au_assistant_position_${assistantScope}`;
-    const savedOffset = localStorage.getItem(positionKey);
-    if (savedOffset != null) {
-      const parsed = Number(savedOffset);
-      if (Number.isFinite(parsed)) setOffsetY(parsed);
-    }
 
     const handleSettingsUpdate = (e: CustomEvent) => {
       setIsVisible(e.detail.enabled);
@@ -272,7 +252,6 @@ export function AUAssistant() {
     setOnboardingState(savedOnboarding);
 
     if (!nextStep) {
-      setDismissedCurrentPage(false);
       setIsExpanded(false);
       setShowTourOffer(false);
       return;
@@ -280,7 +259,6 @@ export function AUAssistant() {
 
     const dismissedKey = `au_assistant_dismissed_${assistantScope}_${pageStoragePath(pathname)}`;
     const dismissed = localStorage.getItem(dismissedKey) === 'true';
-    setDismissedCurrentPage(dismissed);
     const tourActive = Boolean(savedOnboarding?.startedAt && !hasCompletedOrSkippedOnboarding(savedOnboarding));
     if (isVisible) setIsExpanded(tourActive && !dismissed);
   }, [assistantScope, pathname, isVisible]);
@@ -360,42 +338,7 @@ export function AUAssistant() {
     };
   }, [assistantScope, onboardingState?.offeredAt, pathname]);
 
-  useEffect(() => {
-    const handleResize = () => {
-      if (!containerRef.current) return;
-      const containerHeight = containerRef.current.getBoundingClientRect().height;
-      const minOffsetY = EDGE_PADDING_PX + DEFAULT_BOTTOM_OFFSET_PX + containerHeight - window.innerHeight;
-      const maxOffsetY = DEFAULT_BOTTOM_OFFSET_PX - EDGE_PADDING_PX;
-      setOffsetY((prev) => Math.min(maxOffsetY, Math.max(minOffsetY, prev)));
-    };
-
-    handleResize();
-    window.addEventListener('resize', handleResize);
-    return () => {
-      window.removeEventListener('resize', handleResize);
-    };
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (longPressTimerRef.current != null) window.clearTimeout(longPressTimerRef.current);
-    };
-  }, []);
-
-  if (!isVisible || !currentStep || shouldSuppressOnboardingForPath(pathname)) return null;
-
-  const hideAssistant = () => {
-    const settingsKey = `au_assistant_settings_${assistantScope}`;
-    localStorage.setItem(settingsKey, 'disabled');
-    window.dispatchEvent(new CustomEvent('au_assistant_settings_updated', { detail: { enabled: false } }));
-    setIsExpanded(false);
-    setIsVisible(false);
-  };
-
-  const persistOffset = (nextOffset: number) => {
-    const positionKey = `au_assistant_position_${assistantScope}`;
-    localStorage.setItem(positionKey, String(nextOffset));
-  };
+  if ((!isExpanded && !showTourOffer) || !isVisible || !currentStep || shouldSuppressOnboardingForPath(pathname)) return null;
 
   const persistOnboarding = (patch: Partial<OnboardingState>) => {
     const next = {
@@ -461,7 +404,6 @@ export function AUAssistant() {
   const dismissCurrentPage = () => {
     const dismissedKey = `au_assistant_dismissed_${assistantScope}_${pageStoragePath(pathname)}`;
     localStorage.setItem(dismissedKey, 'true');
-    setDismissedCurrentPage(true);
     if (onboardingState?.startedAt && !hasCompletedOrSkippedOnboarding(onboardingState)) {
       completeTour();
       return;
@@ -469,95 +411,10 @@ export function AUAssistant() {
     setIsExpanded(false);
   };
 
-  const clampOffset = (nextOffset: number) => {
-    const containerHeight = containerRef.current?.getBoundingClientRect().height ?? 0;
-    const minOffsetY = EDGE_PADDING_PX + DEFAULT_BOTTOM_OFFSET_PX + containerHeight - window.innerHeight;
-    const maxOffsetY = DEFAULT_BOTTOM_OFFSET_PX - EDGE_PADDING_PX;
-    return Math.min(maxOffsetY, Math.max(minOffsetY, nextOffset));
-  };
-
-  const clearLongPressTimer = () => {
-    if (longPressTimerRef.current != null) {
-      window.clearTimeout(longPressTimerRef.current);
-      longPressTimerRef.current = null;
-    }
-  };
-
-  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (e.button !== 0) return;
-    if (!buttonRef.current) return;
-    buttonRef.current.setPointerCapture(e.pointerId);
-    longPressTriggeredRef.current = false;
-
-    dragStateRef.current = {
-      startClientY: e.clientY,
-      startOffsetY: offsetY,
-      dragging: false,
-    };
-
-    clearLongPressTimer();
-    longPressTimerRef.current = window.setTimeout(() => {
-      const state = dragStateRef.current;
-      if (!state || state.dragging) return;
-      longPressTriggeredRef.current = true;
-      hideAssistant();
-    }, LONG_PRESS_MS);
-  };
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
-    const state = dragStateRef.current;
-    if (!state) return;
-
-    const deltaY = e.clientY - state.startClientY;
-    if (!state.dragging && Math.abs(deltaY) >= DRAG_THRESHOLD_PX) {
-      state.dragging = true;
-      clearLongPressTimer();
-      setIsExpanded(false);
-    }
-    if (!state.dragging) return;
-
-    const nextOffset = clampOffset(state.startOffsetY + deltaY);
-    setOffsetY(nextOffset);
-  };
-
-  const handlePointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
-    clearLongPressTimer();
-
-    const state = dragStateRef.current;
-    dragStateRef.current = null;
-
-    if (!state) return;
-    if (longPressTriggeredRef.current) return;
-    if (state.dragging) {
-      const deltaY = e.clientY - state.startClientY;
-      const finalOffset = clampOffset(state.startOffsetY + deltaY);
-      setOffsetY(finalOffset);
-      persistOffset(finalOffset);
-      return;
-    }
-
-    if (dismissedCurrentPage) {
-      const dismissedKey = `au_assistant_dismissed_${assistantScope}_${pageStoragePath(pathname)}`;
-      localStorage.removeItem(dismissedKey);
-      setDismissedCurrentPage(false);
-      setIsExpanded(true);
-      return;
-    }
-
-    setIsExpanded((prev) => !prev);
-  };
-
-  const handlePointerCancel = () => {
-    clearLongPressTimer();
-    dragStateRef.current = null;
-  };
-
   return (
     <AnimatePresence>
       <div
-        ref={containerRef}
         className="pointer-events-none fixed inset-x-3 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-50 flex flex-col items-end gap-2 sm:inset-x-auto sm:right-6 sm:bottom-6"
-        style={{ transform: `translateY(${offsetY}px)` }}
       >
         {showTourOffer && (
           <motion.div
@@ -635,24 +492,6 @@ export function AUAssistant() {
             </div>
           </motion.div>
         )}
-
-        <motion.button
-          ref={buttonRef}
-          initial={{ scale: 0 }}
-          animate={{ scale: 1 }}
-          whileHover={{ scale: 1.05 }}
-          whileTap={{ scale: 0.95 }}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerCancel}
-          className="pointer-events-auto flex h-12 w-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-colors hover:bg-primary/90"
-          type="button"
-          aria-label={isExpanded ? 'Collapse AU guidance' : dismissedCurrentPage ? 'Show AU guidance for this page' : 'Take a product tour'}
-          aria-expanded={isExpanded}
-        >
-          {isExpanded ? <ChevronRight className="h-6 w-6" /> : <Bot className="h-6 w-6" />}
-        </motion.button>
       </div>
     </AnimatePresence>
   );

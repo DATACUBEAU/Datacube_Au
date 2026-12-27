@@ -172,11 +172,11 @@ internal fun ImportWelcome(
             title = { Text("Welcome to DataCube AU", style = MaterialTheme.typography.titleLarge) },
             text = {
                 when {
-                    showing -> Text("Opening your welcome ad…")
-                    ready != null -> Text("Your upload is complete. Watch a welcome ad to continue.")
-                    retryable -> Text("Your upload is safe. Retry now or AU will try again on your next upload.")
+                    showing -> Text("Opening ad…")
+                    ready != null -> Text("Upload complete. Watch an ad to continue.")
+                    retryable -> Text("Upload saved. Retry now or on your next upload.")
                     else -> {
-                        Text("Your upload is complete. Loading your welcome ad…")
+                        Text("Upload saved. Loading ad…")
                         LinearProgressIndicator()
                     }
                 }
@@ -196,7 +196,7 @@ internal fun ImportWelcome(
                             unavailable = true
                             showing = false
                         }
-                    }) { Text("Watch ad and continue") }
+                    }) { Text("Watch ad") }
                     retryable -> Button(onClick = {
                         if (!unavailable || showing || ticket != null) return@Button
                         unavailable = false

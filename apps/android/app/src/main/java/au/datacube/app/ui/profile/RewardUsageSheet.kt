@@ -13,9 +13,7 @@ import au.datacube.app.monetization.LocalMembershipClient
 import au.datacube.app.monetization.LocalRewardHost
 import au.datacube.app.monetization.RewardFeature
 import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
+import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 
 private data class Balance(val name: String, val left: Int, val limit: Int, val end: Instant?)
@@ -28,6 +26,8 @@ internal fun RewardUsageSheet(account: String, openWebsite: () -> Unit, close: (
     var loading by remember { mutableStateOf(true) }
     var info by remember { mutableStateOf<String?>(null) }
     var rows by remember { mutableStateOf(emptyList<Balance>()) }
+    var offset by remember { mutableStateOf(0L) }
+    var now by remember { mutableStateOf(0L) }
     LaunchedEffect(account, refresh) {
         loading = true
         info = null
@@ -35,9 +35,11 @@ internal fun RewardUsageSheet(account: String, openWebsite: () -> Unit, close: (
         try {
             val result = LocalMembershipClient.rewardSummary(account)
             when (result.getString("state")) {
-                "exempt" -> info = "Your membership includes these features without ads."
-                "unavailable" -> info = "Reward balances are currently unavailable."
+                "exempt" -> info = "Included in your plan."
+                "unavailable" -> info = "Balances unavailable."
                 "summary" -> {
+                    now = result.optLong("serverNow", System.currentTimeMillis())
+                    offset = now - SystemClock.elapsedRealtime()
                     val balances = result.getJSONArray("balances")
                     val entries = List(balances.length()) { balances.getJSONObject(it) }
                     rows = listOf(RewardFeature.IMAGE to "Photos & camera", RewardFeature.VOICE to "Voice notes",
@@ -52,16 +54,15 @@ internal fun RewardUsageSheet(account: String, openWebsite: () -> Unit, close: (
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            info = "Couldn’t load balances. Check your connection and refresh."
+            info = "Couldn’t load balances. Try again."
         } finally { loading = false }
     }
-    // Recheck when the first active window ends, only while the sheet is open.
-    LaunchedEffect(rows) {
-        val now = System.currentTimeMillis()
-        val end = rows.mapNotNull { it.end?.toEpochMilli() }.filter { it > now }.minOrNull()
-        if (end != null) {
-            kotlinx.coroutines.delay(end - now + 500L)
-            refresh++
+    // One clock for the entire sheet. Stop on dismissal or after the last expiry.
+    LaunchedEffect(rows, offset) {
+        val last = rows.mapNotNull { it.end?.toEpochMilli() }.maxOrNull() ?: return@LaunchedEffect
+        while (now < last) {
+            kotlinx.coroutines.delay(minOf(1000L, last - now))
+            now = offset + SystemClock.elapsedRealtime()
         }
     }
     ModalBottomSheet(onDismissRequest = close,
@@ -76,30 +77,34 @@ internal fun RewardUsageSheet(account: String, openWebsite: () -> Unit, close: (
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             info?.let { Text(it) }
             if (rows.isNotEmpty()) {
-                Text(if (supported) "Choose a feature to watch an ad and unlock five uses for two hours. At zero, you can refill without changing the end time."
-                    else "These are your account balances. This edition doesn’t require rewarded ads.",
+                Text(if (supported) "One ad unlocks 5 uses for 2 hours. Refill at zero. The timer stays the same."
+                    else "Ads aren’t required for these features here.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                val clock = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault())
                 rows.forEach { row ->
+                    val seconds = ((row.end?.toEpochMilli() ?: 0L) - now).coerceAtLeast(0L).let { (it + 999) / 1000 }
+                    val left = if (seconds > 0) row.left else 0
+                    val tint = if (left > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     HorizontalDivider()
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(row.name, fontWeight = FontWeight.SemiBold)
-                            val detail = when {
-                                row.end == null -> "No active reward"
-                                row.left == 0 -> "Refill window ends at ${clock.format(row.end)}"
-                                else -> "Expires at ${clock.format(row.end)}"
-                            }
-                            Text(detail, style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(row.name, fontWeight = FontWeight.SemiBold,
+                                color = if (left > 0) MaterialTheme.colorScheme.onSurface else tint)
+                            Text(rewardTime(seconds, left), style = MaterialTheme.typography.bodySmall, color = tint)
                         }
-                        Text("${row.left} / ${row.limit} left", style = MaterialTheme.typography.labelLarge)
+                        Text("$left / ${row.limit} left", style = MaterialTheme.typography.labelLarge, color = tint)
                     }
                 }
             }
             OutlinedButton(onClick = { close(); openWebsite() }, modifier = Modifier.fillMaxWidth()) {
-                Text("View usage on website")
+                Text("View web usage")
             }
         }
     }
+}
+
+internal fun rewardTime(seconds: Long, left: Int): String {
+    if (seconds <= 0) return "Inactive"
+    val time = listOfNotNull((seconds / 3600).takeIf { it > 0 }, seconds / 60 % 60, seconds % 60)
+        .joinToString(":") { it.toString().padStart(2, '0') }
+    return if (left > 0) "$time left" else "Empty · $time left"
 }

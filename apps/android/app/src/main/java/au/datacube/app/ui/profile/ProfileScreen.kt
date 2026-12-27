@@ -207,7 +207,7 @@ fun ProfileScreen(
             if (user != null) item { SettingsEntry(Icons.Outlined.CreditCard, "Membership status", "Check your account plan online", { showMembership = true }) }
             if (user != null) item {
                 SettingsEntry(Icons.Outlined.BarChart, "Rewards & usage",
-                    "Photo, voice note and podcast balances", { showRewards = true })
+                    "Balances and timers", { showRewards = true })
             }
             item {
                 SettingsEntry(Icons.Outlined.CreditCard, "Plan & billing",

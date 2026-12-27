@@ -83,7 +83,7 @@ export async function POST(req: NextRequest) {
         }
         return { feature: key, remaining: data.remaining, limit, expiresAt: data.expiresAt };
       }));
-      return reply({ state: 'summary', balances });
+      return reply({ state: 'summary', balances, serverNow: Date.now() });
     }
     const operation = body.get('operation');
     if (action === 'use' && (!operation || !/^[a-f0-9-]{36}$/.test(operation))) return reply({}, 400);

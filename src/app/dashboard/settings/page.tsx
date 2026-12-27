@@ -237,7 +237,7 @@ export default function SettingsPage() {
       }));
       toast({
         title: enabled ? 'AU Assistant Enabled' : 'AU Assistant Disabled',
-        description: enabled ? 'The guide button is available when you need page help.' : 'The guide has been hidden.',
+        description: enabled ? 'Tour tips are on.' : 'Tour tips are off.',
       });
     }
   };
@@ -573,9 +573,9 @@ export default function SettingsPage() {
                       <Bot className="h-5 w-5" aria-hidden="true" />
                     </div>
                     <div className="space-y-0.5">
-                      <Label className="text-base">AU Onboarding Assistant</Label>
+                      <Label className="text-base">AU guide</Label>
                       <p className="text-sm text-muted-foreground">
-                        Enable or disable the floating guide that helps you navigate the site.
+                        Show tour tips.
                       </p>
                     </div>
                   </div>

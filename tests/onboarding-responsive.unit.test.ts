@@ -57,7 +57,7 @@ run('AU assistant is globally mounted once and keeps page dismissal scoped', () 
   assert.match(assistant, /au_assistant_dismissed_/);
   assert.match(assistant, /pageStoragePath\(pathname\)/);
   assert.match(assistant, /assistantScope = user\?\.id \|\| 'guest'/);
-  assert.match(assistant, /aria-expanded=\{isExpanded\}/);
+  assert.doesNotMatch(assistant, /<motion[.]button|onPointerDown=/);
   assert.match(assistant, /aria-live="polite"/);
 });
 

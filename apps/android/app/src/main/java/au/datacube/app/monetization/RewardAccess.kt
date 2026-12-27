@@ -85,8 +85,8 @@ internal class RewardHost(val account: String) {
             }
             val end = initial.deadline?.atZone(ZoneId.systemDefault())?.format(DateTimeFormatter.ofPattern("HH:mm"))
             val label = feature.label
-            val offer = if (end == null) "Watch an ad to unlock five $label for two hours."
-                else "Watch an ad for five more $label. Your access still ends at $end."
+            val offer = if (end == null) "Watch an ad for 5 $label over the next 2 hours."
+                else "Watch an ad for 5 more $label. Access still ends at $end."
             if (!ask(RewardPrompt(offer, "Watch ad", needsVideo = true))) return false
             val ad = checkNotNull(video)
             val ticket = request("intent")
@@ -99,7 +99,7 @@ internal class RewardHost(val account: String) {
                     discard()
                     val playback = try { ad.show(id) } finally { showing = false }
                     if (playback == RewardPlayback.FAILED) {
-                        ask(RewardPrompt("The ad could not open. No use was spent."))
+                        ask(RewardPrompt("Ad unavailable. No use spent."))
                         return false
                     }
                     // Dismissal may precede the earned callback. Do one immediate
@@ -107,7 +107,7 @@ internal class RewardHost(val account: String) {
                     var verified = confirm(request, poll = playback == RewardPlayback.COMPLETED)
                     while (!verified) {
                         val retry = RewardPrompt(
-                            "No reward has been confirmed. If you finished the ad, check again without replaying it.",
+                            "Reward unconfirmed. Check again without replaying.",
                             "Check again"
                         )
                         if (!ask(retry)) return false
@@ -125,7 +125,7 @@ internal class RewardHost(val account: String) {
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            ask(RewardPrompt("Access could not be confirmed. Try again to check your balance."))
+            ask(RewardPrompt("Couldn’t check access. Try again."))
             return false
         } finally {
             busy = false
@@ -177,7 +177,7 @@ internal fun rememberRewardHost(account: String, session: NativeAdSession?): Rew
     if (notice != null) {
         val ready = !notice.needsVideo || (active && host.video != null && !host.showing)
         AlertDialog(onDismissRequest = { notice.choice.complete(false) }, title = { Text("Study access") },
-            text = { Text(if (ready) notice.message else notice.message + " No ad is ready yet. You can cancel and try again.") },
+            text = { Text(if (ready) notice.message else notice.message + " Ad unavailable. Try later.") },
             confirmButton = {
                 Button(enabled = ready, onClick = { notice.choice.complete(true) }) { Text(notice.button ?: "OK") }
             }, dismissButton = {
