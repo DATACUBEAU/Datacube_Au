@@ -27,7 +27,8 @@ export async function GET(req: NextRequest) {
       plan: snapshot.plan,
       entitlementEndsAt: snapshot.entitlementEndsAt,
       checkedAt: new Date().toISOString(),
-      checkoutEnabled: AU_LAUNCH_POLICY.checkoutEnabled,
+      // Installed Android clients require false for in-app checkout. Billing opens on the web.
+      checkoutEnabled: false,
       adsEnabled: native ? adsEnabled : AU_LAUNCH_POLICY.adsEnabled,
       rewardsEnabled: AU_LAUNCH_POLICY.rewardsEnabled,
       cloudEnabled: AU_LAUNCH_POLICY.cloudEnabled,

@@ -167,9 +167,14 @@ async function main() {
     }
   });
 
-  await run('local launch is fail-closed without changing existing billing rights', () => {
-    assert.equal(newCheckoutAvailability().enabled, false);
-    assert.equal(newCheckoutAvailability().code, 'local_pro_not_launched');
+  await run('website checkout opens without changing native billing or existing rights', () => {
+    assert.equal(newCheckoutAvailability().enabled, true);
+    assert.equal(newCheckoutAvailability().code, 'available');
+    assert.match(readFileSync('src/app/api/entitlements/local-membership/route.ts', 'utf8'), /checkoutEnabled: false/);
+    const page = readFileSync('src/app/dashboard/settings/subscription/page.tsx', 'utf8');
+    assert.doesNotMatch(page, /Coming soon/);
+    assert.match(page, /openManualBankTransfer\(interval\)/);
+    assert.match(page, /handlePaymentCheckout\(interval, 'subscription'\)/);
     assert.equal(AU_LAUNCH_POLICY.adsEnabled, false);
     assert.equal(AU_LAUNCH_POLICY.rewardsEnabled, false);
     assert.equal(AU_LAUNCH_POLICY.cloudEnabled, false);

@@ -1193,19 +1193,8 @@ export async function createCheckout(input: {
     metadata,
   };
 
-  let response;
-  try {
-    response = await gateway.initializePayment(initPayload);
-  } catch (error: any) {
-    const msg = String(error?.message || '').toLowerCase();
-    if (initPayload.planCode && (msg.includes('plan') || msg.includes('not found') || msg.includes('invalid'))) {
-      console.warn(`[billing] Paystack rejected plan code ${initPayload.planCode}. Falling back to one-time charge.`);
-      initPayload.planCode = null;
-      response = await gateway.initializePayment(initPayload);
-    } else {
-      throw error;
-    }
-  }
+  // Never change the selected renewal terms after a provider rejection.
+  const response = await gateway.initializePayment(initPayload);
   const checkoutReference = String(response.reference || reference);
 
   await supabase.from('billing_customers').upsert(

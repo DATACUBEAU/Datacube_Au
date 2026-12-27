@@ -31,21 +31,21 @@ internal fun LocalMembershipDialog(account: String, onClose: () -> Unit) {
         title = { Text("Membership status") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Local study remains available. New AU Pro purchases are coming soon.")
+                Text("Choose or manage AU Pro in Plan & billing.")
                 if (busy) CircularProgressIndicator()
                 if (error) Text("Could not verify your plan. Connect to the internet and sign in again if needed.")
                 status?.let { verified ->
                     val label = when (verified.plan) {
                         "free" -> "AU Free"
-                        "pro" -> "Existing Pro"
+                        "pro" -> "AU Pro"
                         "promo_pro" -> "Promotional Pro"
-                        "premium" -> "Existing Premium"
+                        "premium" -> "Premium"
                         else -> "Administrator"
                     }
                     Text(label, style = MaterialTheme.typography.titleMedium)
                     verified.endsAt?.let { Text("Entitlement ends: " + it, style = MaterialTheme.typography.bodySmall) }
                     Text("Status checked: " + verified.checkedAt, style = MaterialTheme.typography.bodySmall)
-                    Text("Online snapshot only. Check again for current status; no offline entitlement is issued.", style = MaterialTheme.typography.bodySmall)
+                    Text("Check online to refresh your plan.", style = MaterialTheme.typography.bodySmall)
                 }
             }
         },

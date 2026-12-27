@@ -1799,7 +1799,7 @@ function SubscriptionPageContent({ auth }: { auth: ReturnType<typeof useSupabase
        </section>
    );
 
-  // Legacy checkout UI retained for existing billing infrastructure; the local-first offer is not purchasable yet.
+  // Keep the compact local study cards and reuse the existing checkout handlers.
   const showLegacyCheckout = false;
   const pricingOptions = (
       <div className="space-y-8">
@@ -1971,7 +1971,7 @@ function SubscriptionPageContent({ auth }: { auth: ReturnType<typeof useSupabase
         <div className="mx-auto w-full max-w-5xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
             <header>
                 <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Plan &amp; billing</h1>
-                <p className="mt-1 text-sm text-muted-foreground">View your plan and payment history.</p>
+                <p className="mt-1 text-sm text-muted-foreground">Choose a plan or view payment history.</p>
                 <p className="mt-3 text-sm font-medium">Current plan: {currentPlan.isAuthoritative ? currentPlan.currentPlanLabel : 'Syncing'}</p>
             </header>
             {!hasAuthoritativeSubscriptionState ? (
@@ -1983,11 +1983,14 @@ function SubscriptionPageContent({ auth }: { auth: ReturnType<typeof useSupabase
                 <section aria-label="Subscription plans" className="grid gap-3 md:grid-cols-3">
                     {([
                         { key: 'free', title: 'Free', price: '₦0', period: '', description: 'Core local study tools.' },
-                        { key: 'pro_weekly', title: 'Pro Weekly', price: '₦' + (AU_LAUNCH_POLICY.pro.weeklyKobo / 100).toLocaleString('en-NG'), period: '/ week', description: 'Planned ad-free local study.' },
-                        { key: 'pro_monthly', title: 'Pro Monthly', price: '₦' + (AU_LAUNCH_POLICY.pro.monthlyKobo / 100).toLocaleString('en-NG'), period: '/ month', description: 'Planned ad-free local study.' },
+                        { key: 'pro_weekly', title: 'Pro Weekly', price: '₦' + (AU_LAUNCH_POLICY.pro.weeklyKobo / 100).toLocaleString('en-NG'), period: '/ week', description: 'Ad-free local study.' },
+                        { key: 'pro_monthly', title: 'Pro Monthly', price: '₦' + (AU_LAUNCH_POLICY.pro.monthlyKobo / 100).toLocaleString('en-NG'), period: '/ month', description: 'Ad-free local study.' },
                     ] as const).map((plan) => {
                         const active = currentPlan.isAuthoritative && currentPlan.activePlanKey === plan.key &&
                             (plan.key === 'free' ? !currentPlan.hasPaidEntitlement && !currentPlan.hasPromoEntitlement : currentPlan.hasPaidEntitlement);
+                        const interval = plan.key === 'pro_weekly' ? 'weekly' : 'monthly';
+                        const card = interval === 'weekly' ? weeklyCardState : monthlyCardState;
+                        const blocked = !canPerformNetworkMutations || isBootLoading || loadingPlan !== null;
                         return (
                             <article key={plan.key} data-plan={plan.key} className={cn('flex flex-col gap-3 rounded-2xl border bg-card p-5', active && 'border-primary ring-1 ring-primary')}>
                                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1996,13 +1999,29 @@ function SubscriptionPageContent({ auth }: { auth: ReturnType<typeof useSupabase
                                 </div>
                                 <p className="text-2xl font-bold tabular-nums">{plan.price} <span className="text-sm font-normal text-muted-foreground">{plan.period}</span></p>
                                 <p className="text-sm text-muted-foreground">{plan.description}</p>
-                                {plan.key === 'free' ? <p className="mt-auto text-sm font-medium">Available</p> : <Button disabled className="mt-auto rounded-full" variant="outline">{active ? 'Current plan' : 'Coming soon'}</Button>}
+                                {plan.key !== 'free' && !active && (
+                                    <div className="mt-auto grid gap-2">
+                                        {isProtectedOwner || checkoutCapability.code === 'protected_owner_billing_disabled' ? (
+                                            <p className="text-sm text-muted-foreground">Use owner plan controls below.</p>
+                                        ) : card.disabled ? (
+                                            <p className="text-sm text-muted-foreground">{card.reason || card.ctaLabel}</p>
+                                        ) : <>
+                                            {supportsTransferCheckout && <Button disabled={blocked} className="rounded-full"
+                                                onClick={() => openManualBankTransfer(interval)}>Pay once by transfer</Button>}
+                                            {supportsSubscriptionCheckout && <Button disabled={blocked} variant="outline" className="rounded-full"
+                                                onClick={() => void handlePaymentCheckout(interval, 'subscription')}>
+                                                Subscribe by card
+                                            </Button>}
+                                        </>}
+                                    </div>
+                                )}
                             </article>
                         );
                     })}
                 </section>
             )}
-            <p className="text-xs text-muted-foreground">Pro prices are proposed. New purchases are not open; existing subscription terms remain unchanged.</p>
+            <p className="text-xs text-muted-foreground">{!canPerformNetworkMutations ? 'Reconnect to pay.' :
+                (isProtectedOwner ? 'This owner account uses plan controls instead of payments.' : checkoutNotice) || 'Card subscriptions renew automatically each week or month. Bank transfers are one-time payments.'}</p>
             {activeBillingSummary}
             {paymentHistory}
             {ownerPlanControls ? (
@@ -2024,7 +2043,7 @@ function SubscriptionPageContent({ auth }: { auth: ReturnType<typeof useSupabase
                 <div className="space-y-4 py-2">
                     <div className="rounded-lg border bg-muted/40 p-4 text-sm">
                         <p className="font-medium">Selected plan: {manualPlan === 'weekly' ? 'Pro Weekly' : 'Pro Monthly'}</p>
-                        <p className="text-muted-foreground">Amount: NGN {pricing[manualPlan].amount.toLocaleString()}</p>
+                        <p className="text-muted-foreground">Amount: NGN {(AU_LAUNCH_POLICY.pro[manualPlan === 'weekly' ? 'weeklyKobo' : 'monthlyKobo'] / 100).toLocaleString('en-NG')}</p>
                         <p className="mt-2 text-xs text-muted-foreground">
                             Transfer purchases are one-time only. Renew manually each period.
                         </p>

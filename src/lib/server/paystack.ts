@@ -4,6 +4,7 @@ import { firstEnv } from '@/lib/server/env';
 import {
   assertBillingGatewayCapability,
   BillingConfigurationError,
+  BillingApiError,
   type BillingConfigAction,
 } from '@/lib/server/billing-config';
 
@@ -99,12 +100,23 @@ export async function initializePaystackTransaction(input: {
   const payload: Record<string, unknown> = {
     email: input.email,
     amount: input.amountKobo,
+    currency: 'NGN',
     reference: input.reference,
     callback_url: input.callbackUrl,
     channels: input.channels,
     metadata: input.metadata,
   };
   if (input.planCode) {
+    // Paystack uses the plan amount instead of the transaction amount.
+    const plan = await paystackRequest<{ data?: {
+      amount: number; currency: string; interval: string; plan_code: string;
+    } }>(`/plan/${encodeURIComponent(input.planCode)}`);
+    if (!plan.data || plan.data.plan_code !== input.planCode ||
+        plan.data.amount !== input.amountKobo || plan.data.currency !== 'NGN' ||
+        plan.data.interval !== input.metadata.interval) {
+      throw new BillingApiError(409, 'billing_plan_mismatch',
+        'Card plan details could not be confirmed. Try a one-time transfer.');
+    }
     payload.plan = input.planCode;
   }
 
