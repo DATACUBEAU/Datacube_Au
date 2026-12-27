@@ -10,6 +10,21 @@ jobs:
       - checkout:
           method: full
       - run:
+          name: Verify the production tag before restoring signing material
+          command: |
+            set -euo pipefail
+            source_commit=$(git rev-parse HEAD)
+            if [[ "${CIRCLE_TAG:-}" != "android-release-${source_commit:0:12}" ]]; then
+                echo "The release tag must match the checked-out commit." >&2
+                exit 1
+            fi
+            main_commit=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
+            if [[ "$source_commit" != "$main_commit" ]]; then
+                echo "Only the current main commit can be released." >&2
+                exit 1
+            fi
+            : "${ADMOB_REWARDED_AD_UNIT_ID:?Missing OPPO rewarded placement}"
+      - run:
           name: Compute dependency cache key
           command: |
             cd apps/android
@@ -49,5 +64,8 @@ workflows:
       - android-release:
           filters:
             branches:
-              only: main
+              ignore: /.*/
+            # Publishing creates android-test-* tags for the updater. Never build those.
+            tags:
+              only: /^android-release-[0-9a-f]{12}$/
 

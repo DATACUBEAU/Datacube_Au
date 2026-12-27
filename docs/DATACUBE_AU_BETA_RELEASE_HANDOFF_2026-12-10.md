@@ -245,3 +245,11 @@ The combined review includes #237, #238, #239 and #240. Start.io lists DataCube 
 CircleCI review and signing must agree on the sole native provider in each runtime inventory. The optional native membership response must be deployed with the privacy disclosure before expecting requests. No requests for unknown or non-free plans, or before affirmative adult opt-in. Verify consent, revocation, actual provider rendering on an authorized device and reporting before claiming activation. No reward integration. See ledger #164 for exact candidate checks.
 
 Quick Notes and podcast use a bounded sample. Full scans checkpoint and pause. Android and Kokoro voice choices require installed voices. Validate timing, IME and audio on hardware.
+
+## 27 December 2026 — Android rewards and production trigger
+
+This entry supersedes the older branch trigger and exhausted-window guidance above. CircleCI receives GitHub tag pushes for Datacube_Au. After release authorization, the build tag is `android-release-<first 12 lowercase hex characters of the current main SHA>`. The job checks the tag, remote main and OPPO rewarded placement before restoring the signing key. Branch pushes and the updater's `android-test-*` tags are excluded. A tag publishes both signed editions through the existing job. No preview job is required.
+
+The OPPO client shares one account-scoped controller across gallery/camera, voice sends and podcast generation or regeneration. Each category has its own five-use window. A verified refill at zero restores five uses until the original deadline. Pause, playback and receipt rechecks do not spend a use. Keep V1 offline lease limits separate. The website/Uptodown edition keeps its existing access until trusted server verification is available for that provider.
+
+For release acceptance, run RewardHostTest and the disposable reward-refill.sql fixture. On a signed OPPO install, check picker return, recording pause, navigation away, delayed verification, depleted balances and paid exemptions. Confirm the signed callback against a real approved test event. A dashboard probe never credits a balance. Check both APK signatures, their commit and the updater manifest before reporting publication.

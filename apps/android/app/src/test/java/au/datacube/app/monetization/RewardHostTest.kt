@@ -1,0 +1,83 @@
+package au.datacube.app.monetization
+
+import java.time.Instant
+import kotlinx.coroutines.*
+import org.junit.Test
+
+class RewardHostTest {
+    private val deadline = Instant.parse("2026-12-27T14:00:00Z")
+
+    @Test fun oneVideoAndOneDebitAfterDelayedVerificationForEveryFeature() = runBlocking {
+        check(RewardFeature.entries.map { it.wire }.toSet() == setOf("image", "voice", "podcast"))
+        val host = RewardHost("account")
+        for (feature in RewardFeature.entries) {
+            val calls = mutableListOf<String>()
+            var shows = 0
+            host.preload(RewardVideo { id -> shows++; id == "ticket" }, 0L)
+            val result = async(start = CoroutineStart.UNDISPATCHED) {
+                host.authorize(feature, request = { verb ->
+                    calls += verb
+                    when (verb) {
+                        "use" -> if (calls.size == 1) RewardReply("watch", deadline) else RewardReply("allowed")
+                        "intent" -> RewardReply("ready", deadline, "ticket")
+                        "status" -> if (calls.size == 3) throw java.io.IOException() else RewardReply("active")
+                        else -> error("unexpected request")
+                    }
+                }, canShow = { true }, now = { 10L })
+            }
+            val offer = checkNotNull(host.prompt)
+            check(offer.needsVideo && offer.message.contains(feature.label) && offer.message.contains("still ends"))
+            check(offer.choice.complete(true))
+            check(!offer.choice.complete(true))
+            yield()
+            val retry = checkNotNull(host.prompt)
+            check(!retry.needsVideo && retry !== offer && shows == 1 && host.video == null)
+            check(retry.choice.complete(true))
+            check(result.await())
+            check(calls == listOf("use", "intent", "status", "status", "use"))
+            check(!host.busy && !host.showing && host.prompt == null && shows == 1)
+        }
+    }
+
+    @Test fun cancellationReleasesOtherFeaturesAndDoesNotSpendOrShow() = runBlocking {
+        val host = RewardHost("account")
+        val first = launch(start = CoroutineStart.UNDISPATCHED) {
+            host.authorize(RewardFeature.IMAGE, { check(it == "use"); RewardReply("watch") }, { false })
+        }
+        val prompt = checkNotNull(host.prompt)
+        check(!host.authorize(RewardFeature.VOICE, { error("overlapping call") }, { false }))
+        first.cancelAndJoin()
+        check(!host.busy && host.prompt == null)
+        prompt.choice.complete(true)
+        for (state in listOf("allowed", "exempt")) {
+            check(host.authorize(RewardFeature.PODCAST, { check(it == "use"); RewardReply(state) }, { false }))
+        }
+        check(host.prompt == null)
+    }
+
+    @Test fun staleOffersAndSkippedVideosNeverAuthorize() = runBlocking {
+        for (scenario in listOf("expired", "changed", "ineligible", "failed", "unverified", "declined")) {
+            val host = RewardHost("account")
+            var shows = 0
+            val calls = mutableListOf<String>()
+            host.preload(RewardVideo { shows++; scenario != "failed" }, 0L)
+            val result = async(start = CoroutineStart.UNDISPATCHED) {
+                host.authorize(RewardFeature.IMAGE, request = { verb ->
+                    calls += verb
+                    when (verb) {
+                        "use" -> RewardReply("watch", deadline)
+                        "intent" -> RewardReply("ready", if (scenario == "changed") null else deadline, "ticket")
+                        else -> throw java.io.IOException()
+                    }
+                }, canShow = { scenario != "ineligible" }, now = { if (scenario == "expired") 1_800_000L else 1L })
+            }
+            checkNotNull(host.prompt).choice.complete(scenario != "declined")
+            yield()
+            host.prompt?.choice?.complete(false)
+            check(!result.await() && !host.busy && !host.showing)
+            check(shows == if (scenario in listOf("failed", "unverified")) 1 else 0)
+            check(calls.count { it == "use" } == 1)
+            if (scenario == "declined") check(calls == listOf("use"))
+        }
+    }
+}

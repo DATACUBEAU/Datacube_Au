@@ -162,6 +162,7 @@ internal fun VoiceNoteComposer(
         }
     }
 
+    val rewardHost = au.datacube.app.monetization.LocalRewardHost.current
     val voiceAccess = au.datacube.app.monetization.rememberRewardAction(au.datacube.app.monetization.RewardFeature.VOICE)
     fun send() {
         if (!canUseSession() || !recording || busy || millis < 1000 || !currentConfig.enabled || !currentConfig.supportsAudio) return
@@ -327,7 +328,7 @@ internal fun VoiceNoteComposer(
                     Text(if (paused) "Resume" else "Pause")
                 }
                 FilledIconButton(onClick = {
-                    if (au.datacube.app.BuildConfig.REWARDED_UNIT.isBlank()) send()
+                    if (rewardHost == null) voiceAccess { send() }
                     else {
                         if (!paused) pauseRecording()
                         if (paused) scope.launch {

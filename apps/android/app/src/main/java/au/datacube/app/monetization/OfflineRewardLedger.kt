@@ -6,10 +6,6 @@ import java.security.PublicKey
 import java.security.Signature
 import org.json.JSONObject
 
-enum class RewardFeature(val wire: String, val maximum: Int) {
-    PODCAST("podcast", 1800), IMAGE("image", 10), VOICE("voice", 10)
-}
-
 data class VerifiedOfflineLease internal constructor(
     val id: String, val accountId: String, val deviceId: String,
     val feature: RewardFeature, val units: Int, val sequence: Long,
