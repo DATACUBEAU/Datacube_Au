@@ -1,17 +1,9 @@
 package au.datacube.app.monetization
 
-import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.os.Handler
 import android.os.Looper
 import android.view.View
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.TextView
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.viewinterop.AndroidView
+import android.view.ViewGroup
 import com.google.android.gms.ads.AdListener
 import com.google.android.gms.ads.AdError
 import com.google.android.gms.ads.FullScreenContentCallback
@@ -22,10 +14,6 @@ import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.LoadAdError
 import com.google.android.gms.ads.nativead.MediaView
 import com.google.android.gms.ads.nativead.NativeAdView
-import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.roundToInt
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.suspendCancellableCoroutine
 
 import au.datacube.app.BuildConfig
 import android.app.Activity
@@ -142,28 +130,30 @@ internal class GoogleNativeAdapter(private val context: Context) : NativeAdAdapt
         }
         val loader = AdLoader.Builder(context, BuildConfig.NATIVE_UNIT)
             .forNativeAd { ad ->
-                finish(ProviderCreative(placement, bind = { host ->
-                    val root = NativeAdView(host)
-                    val column = LinearLayout(host).apply { orientation = LinearLayout.VERTICAL }
-                    root.addView(column)
-                    // The SDK overlays AdChoices in the top corner of the native view.
-                    column.line("Ad")
-                    root.headlineView = column.line(ad.headline.orEmpty())
-                    ad.icon?.drawable?.let { icon ->
-                        root.iconView = ImageView(host).apply {
-                            setImageDrawable(icon)
-                            column.addView(this, host.dp(48), host.dp(48))
-                        }
-                    }
-                    ad.advertiser?.let { root.advertiserView = column.line(it) }
-                    ad.body?.let { root.bodyView = column.line(it) }
+                val title = ad.headline
+                if (title.isNullOrBlank()) {
+                    ad.destroy()
+                    AdStage.EMPTY.record(placement)
+                    finish(null)
+                    return@forNativeAd
+                }
+                finish(ProviderCreative(placement, bind = { assets ->
+                    val root = NativeAdView(assets.context)
+                    root.addView(assets, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    assets.reserveAdChoices()
+                    ad.icon?.drawable?.let { assets.icon.setImageDrawable(it) }
+                    assets.populate(title, ad.advertiser, ad.body, ad.callToAction)
+                    root.headlineView = assets.headline
+                    if (assets.icon.drawable != null) root.iconView = assets.icon
+                    if (assets.advertiser.visibility == View.VISIBLE) root.advertiserView = assets.advertiser
+                    if (assets.body.visibility == View.VISIBLE) root.bodyView = assets.body
+                    if (assets.action.visibility == View.VISIBLE) root.callToActionView = assets.action
                     ad.mediaContent?.let { media ->
-                        root.mediaView = MediaView(host).apply {
-                            mediaContent = media
-                            column.addView(this, LinearLayout.LayoutParams.MATCH_PARENT, host.dp(180))
-                        }
+                        val player = MediaView(assets.context)
+                        assets.attachMedia(player, media.aspectRatio)
+                        root.mediaView = player
+                        player.mediaContent = media
                     }
-                    ad.callToAction?.let { root.callToActionView = column.line(it) }
                     root.setNativeAd(ad)
                     root
                 }, release = { bound ->

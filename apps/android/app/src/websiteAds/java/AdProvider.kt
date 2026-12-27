@@ -4,23 +4,14 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.TextView
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.viewinterop.AndroidView
 import com.startapp.sdk.ads.nativead.NativeAdPreferences
 import com.startapp.sdk.ads.nativead.StartAppNativeAd
 import com.startapp.sdk.adsbase.Ad
 import com.startapp.sdk.adsbase.StartAppSDK
 import com.startapp.sdk.adsbase.adlisteners.AdEventListener
-import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.roundToInt
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.suspendCancellableCoroutine
 
 import au.datacube.app.BuildConfig
 import android.app.Activity
@@ -72,7 +63,8 @@ internal class StartIoNativeAdapter(private val context: Context) : NativeAdAdap
     override suspend fun request(placement: NativeAdPlacement): NativeAdRequestResult = awaitCreative { finish ->
         check(Looper.myLooper() == Looper.getMainLooper())
         val loader = StartAppNativeAd(context)
-        loader.setPreferences(NativeAdPreferences().setAdsNumber(1).setAutoBitmapDownload(true))
+        loader.setPreferences(NativeAdPreferences().setAdsNumber(1)
+            .setPrimaryImageSize(4).setSecondaryImageSize(2).setAutoBitmapDownload(true))
         AdStage.SDK_LOAD.record(placement)
         val accepted = loader.loadAd(object : AdEventListener {
             override fun onFailedToReceiveAd(ad: Ad?) {
@@ -81,7 +73,8 @@ internal class StartIoNativeAdapter(private val context: Context) : NativeAdAdap
             }
             override fun onReceiveAd(ad: Ad) {
                 val asset = loader.nativeAds?.firstOrNull()
-                if (asset == null) {
+                val title = asset?.title
+                if (asset == null || title.isNullOrBlank()) {
                     AdStage.EMPTY.record(placement)
                     finish(null)
                     return
@@ -89,25 +82,30 @@ internal class StartIoNativeAdapter(private val context: Context) : NativeAdAdap
                 val privacy = runCatching { StartAppNativeAd.getPrivacyURL()?.let(Uri::parse) }
                     .getOrNull()?.takeIf { it.scheme == "https" && !it.host.isNullOrBlank() }
                     ?: Uri.parse("https://www.start.io/policy/privacy-policy/")
-                finish(ProviderCreative(placement, bind = { host ->
-                    val column = LinearLayout(host).apply { orientation = LinearLayout.VERTICAL }
-                    val privacyButton = column.line("Ad privacy")
-                    privacyButton.setOnClickListener {
+                finish(ProviderCreative(placement, bind = { assets ->
+                    val host = assets.context
+                    asset.secondaryImageBitmap?.let { assets.icon.setImageBitmap(it) }
+                    assets.populate(title, null, asset.description, asset.callToAction)
+                    val targets = mutableListOf<View>(assets.headline)
+                    if (assets.action.visibility == View.VISIBLE) targets.add(assets.action)
+                    asset.imageBitmap?.let { bitmap ->
+                        val image = ImageView(host).apply {
+                            scaleType = ImageView.ScaleType.FIT_CENTER
+                            setImageBitmap(bitmap)
+                        }
+                        assets.attachMedia(image, bitmap.width.toFloat() / bitmap.height)
+                        targets.add(image)
+                    }
+                    assets.privacy.text = "Ad privacy"
+                    assets.privacy.visibility = View.VISIBLE
+                    assets.privacy.setOnClickListener {
                         try {
                             host.startActivity(Intent(Intent.ACTION_VIEW, privacy).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         } catch (_: ActivityNotFoundException) { /* No browser on this test device. */ }
                     }
-                    val title = column.line(asset.title.orEmpty())
-                    val image = ImageView(host)
-                    asset.imageBitmap?.let { bitmap ->
-                        image.setImageBitmap(bitmap)
-                        column.addView(image, LinearLayout.LayoutParams.MATCH_PARENT, host.dp(150))
-                    }
-                    asset.description?.let(column::line)
-                    val callToAction = asset.callToAction?.let(column::line)
-                    // The privacy control is independent of the SDK's advertiser click targets.
-                    asset.registerViewForInteraction(column, listOfNotNull(title, callToAction))
-                    column
+                    // Disclosure, privacy, close and whitespace are never advertiser targets.
+                    asset.registerViewForInteraction(assets, targets)
+                    assets
                 }, release = { if (it != null) asset.unregisterView() }))
             }
         })
