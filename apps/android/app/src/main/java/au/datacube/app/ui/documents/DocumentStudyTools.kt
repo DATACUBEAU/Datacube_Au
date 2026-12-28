@@ -508,6 +508,61 @@ fun DocumentChatWorkspace(
         session.activeRequest?.let { AuBackgroundWork.track(context, it, "Preparing attachment response", au.datacube.app.notifications.TaskDestination.chat(accountId, threadId, collectionId, documentId)) }
     }
 
+    // Use the same session, model admission, evidence order and Stop action. Buffer just
+    // the extension until its boundary has been checked against the existing answer.
+    suspend fun extendAnswer(turn: ChatMessage, mode: au.datacube.app.data.rag.AuEffort): String? {
+        session.searchingStage = "Continuing answer"
+        val compact = AuConversationContext.compactModel(ActiveLocalChatModel(context).selected())
+        val sources = turn.matches.map { it.text }
+        val input = withContext(Dispatchers.Default) {
+            DocumentContinuation.prompt(turn.question, turn.answer, sources,
+                au.datacube.app.data.rag.AuContextBudget.inputTokens(mode, compact))
+        } ?: return null
+        val extension = AuStreamingAnswer(turn.matches.size) { }
+        LocalGenerativeEngine.generate(context, input, effort = mode, question = "Continue the answer without diagrams") {
+            extension.append(it)
+        }
+        val output = extension.finish()
+        return withContext(Dispatchers.Default) { DocumentContinuation.merge(turn.answer, output, sources) }
+    }
+
+    fun continueAnswer(index: Int, turn: ChatMessage) {
+        if (session.searching || index != messages.lastIndex || messages.getOrNull(index) !== turn ||
+            turn.generating || turn.isUser || turn.matches.isEmpty() || !DocumentContinuation.hasRoom(turn.answer)) return
+        val mode = effort.forDevice(context)
+        speech.stop()
+        followLatest = true
+        session.searching = true
+        val started = session.startRequestClock()
+        session.launchRequest {
+            try {
+                messages[index] = turn.copy(generating = true, generationError = null, firstVisibleMs = null)
+                val extended = extendAnswer(turn, mode)
+                if (extended == null) {
+                    messages[index] = turn
+                    android.widget.Toast.makeText(context.applicationContext,
+                        "No new text to add. Try asking about a specific section.", android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    messages[index] = turn.copy(answer = extended, generationError = null,
+                        steps = turn.steps + "Continued from the same sources")
+                }
+            } catch (cancelled: CancellationException) {
+                messages[index] = turn
+                throw cancelled
+            } catch (_: Exception) {
+                messages[index] = turn
+                android.widget.Toast.makeText(context.applicationContext,
+                    "Couldn’t continue. Your answer is unchanged.", android.widget.Toast.LENGTH_SHORT).show()
+            } finally {
+                session.finishRequest(if (messages.getOrNull(index) === turn) index + 1 else index, started, false) {}
+            }
+        }
+        session.activeRequest?.let {
+            AuBackgroundWork.track(context, it, "Continuing document answer",
+                au.datacube.app.notifications.TaskDestination.chat(accountId, threadId, collectionId, documentId))
+        }
+    }
+
     fun submitQuestion(
         cleanPrompt: String,
         displayQuestion: String = cleanPrompt,
@@ -869,7 +924,19 @@ fun DocumentChatWorkspace(
                                                 generated.append(part)
                                             }
                                             val draft = generated.finish()
-                                            val reviewed = au.datacube.app.data.rag.AuConditionalReview.review(
+                                            val brokenTable = DocumentContinuation.brokenRow(draft)
+                                            val reviewed = if (brokenTable && DocumentContinuation.hasRoom(draft)) {
+                                                // Only one automatic attempt, never a recursive submission or a replay of @call.
+                                                events += "Checking unfinished table row"
+                                                try {
+                                                    extendAnswer(messages[resultIndex].copy(answer = draft), requestEffort)
+                                                        ?.also { events += "Continued table from the same sources" } ?: draft
+                                                } catch (cancelled: CancellationException) {
+                                                    throw cancelled
+                                                } catch (_: Exception) {
+                                                    draft
+                                                }
+                                            } else au.datacube.app.data.rag.AuConditionalReview.review(
                                                 context, followUp.query, draft, grounded.value, grounded.evidence.size, requestEffort,
                                                 report = { event -> session.searchingStage = event; events += event })
                                             val visual = withContext(Dispatchers.Default) {
@@ -877,7 +944,7 @@ fun DocumentChatWorkspace(
                                             }
                                             visual.event?.let { events += it }
                                             val completed = if (plan.overview && au.datacube.app.data.rag.AuVisualProtocol.selectedCall(cleanPrompt) != null)
-                                                visual.answer + "\n\nBased on selected document passages."
+                                                visual.answer + DocumentContinuation.OVERVIEW_NOTE.takeIf { visual.answer.length + it.length <= 12_000 }.orEmpty()
                                             else visual.answer
                                             if (completed.startsWith("I could not verify that in the available document passages", ignoreCase = true)) {
                                                 events += "Available evidence did not establish the answer"
@@ -1057,6 +1124,16 @@ fun DocumentChatWorkspace(
                             }
                             val retryQuestion = session.regenerationQuestion(messageIndex)
                             if (editing == null && retryQuestion != null && (llmInstalled && threadIndex != null && !textPreview.isNullOrBlank() && !preparingAttachment)) {
+                                if (messageIndex == messages.lastIndex && message.presentation == null &&
+                                    message.matches.isNotEmpty() && DocumentContinuation.hasRoom(message.answer)) {
+                                    if (remember(message.answer) { DocumentContinuation.brokenRow(message.answer) }) {
+                                        Text("The last row looks incomplete.", style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    FilledTonalButton(onClick = { continueAnswer(messageIndex, message) }) {
+                                        Text("Continue")
+                                    }
+                                }
                                 TextButton(onClick = {
                                     val question = session.beginRegeneration(messageIndex) ?: return@TextButton
                                     speech.stop()
