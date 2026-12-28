@@ -84,7 +84,7 @@ internal fun NativeAdPrivacy(account: String) {
         prefs.edit().putBoolean(account, true).apply()
         consentRevision++
     }) { Text("Allow ads") }
-    if (!restricted && prefs.contains(account)) TextButton(onClick = {
+    if (!restricted) TextButton(onClick = {
         prefs.edit().putBoolean(account, false).apply()
         consentRevision++
     }) { Text("Withdraw ad consent") }

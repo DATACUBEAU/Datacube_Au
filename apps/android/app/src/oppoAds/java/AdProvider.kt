@@ -22,6 +22,13 @@ import com.google.android.ump.ConsentRequestParameters
 import com.google.android.gms.ads.MobileAds
 import kotlinx.coroutines.CompletableDeferred
 
+internal fun LoadAdError.deliveryStage(): AdStage = when (code) {
+    AdRequest.ERROR_CODE_NO_FILL -> AdStage.NO_FILL
+    AdRequest.ERROR_CODE_NETWORK_ERROR -> AdStage.NETWORK_ERROR
+    AdRequest.ERROR_CODE_INVALID_REQUEST -> AdStage.INVALID_REQUEST
+    else -> AdStage.LOAD_FAILED
+}
+
 internal object AdProvider {
     private val readiness = AdReadiness()
     suspend fun prepare(activity: Activity): NativeAdAdapter? {
@@ -61,7 +68,9 @@ internal object AdProvider {
         val result = CompletableDeferred<RewardVideo?>()
         com.google.android.gms.ads.rewarded.RewardedAd.load(activity, BuildConfig.REWARDED_UNIT,
             AdRequest.Builder().build(), object : com.google.android.gms.ads.rewarded.RewardedAdLoadCallback() {
-                override fun onAdFailedToLoad(error: LoadAdError) { result.complete(null) }
+                override fun onAdFailedToLoad(error: LoadAdError) {
+                    if (result.complete(null)) error.deliveryStage().record()
+                }
                 override fun onAdLoaded(ad: com.google.android.gms.ads.rewarded.RewardedAd) {
                     result.complete(RewardVideo { intent ->
                         if (!info.canRequestAds() || activity.isFinishing || activity.isDestroyed) return@RewardVideo RewardPlayback.FAILED
@@ -71,6 +80,7 @@ internal object AdProvider {
                             com.google.android.gms.ads.rewarded.ServerSideVerificationOptions.Builder()
                                 .setCustomData(intent).build())
                         ad.fullScreenContentCallback = object : FullScreenContentCallback() {
+                            override fun onAdImpression() { AdStage.SDK_IMPRESSION.record() }
                             override fun onAdFailedToShowFullScreenContent(error: AdError) { closed.complete(RewardPlayback.FAILED) }
                             override fun onAdDismissedFullScreenContent() {
                                 closed.complete(if (completed) RewardPlayback.COMPLETED else RewardPlayback.DISMISSED)
@@ -92,7 +102,7 @@ internal object AdProvider {
         val result = CompletableDeferred<WelcomeAd?>()
         InterstitialAd.load(activity, unit, AdRequest.Builder().build(), object : InterstitialAdLoadCallback() {
             override fun onAdFailedToLoad(error: LoadAdError) {
-                result.complete(null)
+                if (result.complete(null)) error.deliveryStage().record()
             }
 
             override fun onAdLoaded(ad: InterstitialAd) {
@@ -163,13 +173,7 @@ internal class GoogleNativeAdapter(private val context: Context) : NativeAdAdapt
             }
             .withAdListener(object : AdListener() {
                 override fun onAdFailedToLoad(error: LoadAdError) {
-                    val stage = when (error.code) {
-                        AdRequest.ERROR_CODE_NO_FILL -> AdStage.NO_FILL
-                        AdRequest.ERROR_CODE_NETWORK_ERROR -> AdStage.NETWORK_ERROR
-                        AdRequest.ERROR_CODE_INVALID_REQUEST -> AdStage.INVALID_REQUEST
-                        else -> AdStage.LOAD_FAILED
-                    }
-                    stage.record(placement)
+                    error.deliveryStage().record(placement)
                     finish(null)
                 }
                 override fun onAdImpression() = AdStage.SDK_IMPRESSION.record(placement)
