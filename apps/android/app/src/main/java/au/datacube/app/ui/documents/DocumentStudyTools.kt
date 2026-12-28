@@ -1473,7 +1473,11 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
     }
     val ready = LocalGenerativeEngine.installed(context)
     var questionCount by remember(documentId) { mutableIntStateOf(5) }
-    var questionStyle by remember(documentId) { mutableStateOf("Explain") }
+    var questionStyle by remember(documentId) { mutableStateOf("Multiple choice") }
+    val quizMode = questionStyle == "Multiple choice"
+    val scope = rememberCoroutineScope()
+    var building by remember(documentId) { mutableStateOf(false) }
+    var quizError by remember(documentId) { mutableStateOf<String?>(null) }
     var focus by remember(documentId) { mutableStateOf("All topics") }
     var customInstruction by remember(documentId) { mutableStateOf("") }
     val progress = session.practiceProgress
@@ -1486,7 +1490,7 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
     val topics = remember(textPreview) { documentTopics(textPreview) }
     val hasReadablePassages = remember(textPreview) { sourceSnippets(textPreview).isNotEmpty() }
     val questions = session.practiceSet
-    key(started, completed, currentIndex, session.working) {
+    key(progress, started, completed, currentIndex, session.working) {
     ToolPage(if (started && questions.isNotEmpty()) "" else "Practice", "") {
         if (questions.isEmpty() && textPreview.isNullOrBlank()) SourceUnavailableCard(previewLoading, null)
         else if (questions.isEmpty() && !hasReadablePassages) {
@@ -1494,6 +1498,9 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
                 Text("No readable passages found", style = MaterialTheme.typography.titleLarge)
                 Text("AU needs readable document text to generate practice questions.")
             }
+        } else if (building) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text("Preparing quiz…")
         } else if (session.working) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
             Text("Preparing questions from your document…")
@@ -1509,17 +1516,17 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
                     }
                 }
                 Text("Question style",style=MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    listOf("Explain","Recall").forEach { mode ->
-                        FilterChip(selected=questionStyle==mode,onClick={ questionStyle=mode },
-                            label={ Text(mode) },modifier=Modifier.weight(1f))
-                    }
+                ChoiceDropdown(questionStyle,listOf("Multiple choice","Explain","Recall")) {
+                    questionStyle=it
+                    quizError=null
                 }
+                if (quizMode) Text("Four options per question · Scored after submission",
+                    style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 HorizontalDivider()
                 Text("Focus area", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                ChoiceDropdown(focus, listOf("All topics") + topics) { focus = it }
+                ChoiceDropdown(focus, listOf("All topics") + topics) { focus = it; quizError = null }
                 Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
+                if (!quizMode) OutlinedTextField(
                     value = customInstruction,
                     onValueChange = { customInstruction = it.take(500) },
                     modifier = Modifier.fillMaxWidth(),
@@ -1530,28 +1537,67 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
                 )
                 Spacer(Modifier.height(16.dp))
                 Button(onClick = {
-                    session.generate(context, documentId, documentName, textPreview.orEmpty(),
-                        GeneratedStudyMode.PRACTICE, questionCount, questionStyle, focus,
-                        customInstruction.trim())
-                    if (session.working) customInstruction = ""
+                    if (quizMode) {
+                        if (building) return@Button
+                        building = true
+                        quizError = null
+                        val requested = questionCount
+                        val selectedFocus = focus
+                        val app = context.applicationContext
+                        scope.launch {
+                            try {
+                                val set = withContext(Dispatchers.IO) {
+                                    val preview = sourceSnippets(textPreview)
+                                    val more = try {
+                                        val file = ExtractedTextStore.fileFor(app.filesDir, documentId)
+                                        if (!file.isFile) emptyList() else
+                                            au.datacube.app.audio.PodcastSourceSampler.sample(file,documentId,textPreview.orEmpty())
+                                                .map { SourceSnippet(it.text,it.page) }
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Exception) { emptyList() }
+                                    ChoicePractice.build(more + preview, requested, selectedFocus)
+                                }
+                                if (set.isEmpty()) quizError = "Too few distinct terms. Try All topics or a written answer."
+                                else session.review(set)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                quizError = "Quiz unavailable. Try a different focus."
+                            } finally { building=false }
+                        }
+                    } else {
+                        session.generate(context, documentId, documentName, textPreview.orEmpty(),
+                            GeneratedStudyMode.PRACTICE, questionCount, questionStyle, focus,
+                            customInstruction.trim())
+                        if (session.working) customInstruction = ""
+                    }
                 }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                    enabled = ready && !session.working && !session.restoring && !session.attaching) {
-                    Icon(Icons.Outlined.PlayArrow, contentDescription = null); Spacer(Modifier.width(8.dp)); Text("Generate practice")
+                    enabled = (quizMode || ready) && !building && !session.working && !session.restoring && !session.attaching) {
+                    Icon(Icons.Outlined.PlayArrow, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (quizMode) "Start quiz" else "Generate practice")
                 }
-                if (!ready) StudyModelSetup(onOpenModels)
+                if (!quizMode && !ready) StudyModelSetup(onOpenModels)
+                if (quizMode) quizError?.let { Text(it,color=MaterialTheme.colorScheme.error) }
                 if (questions.isNotEmpty()) {
                     OutlinedButton(onClick = {
-                        started = true; completed = false; currentIndex = 0
-                        answers = emptyMap(); showReference = false
-                    }, Modifier.fillMaxWidth()) { Text("Start saved questions") }
+                        if (completed) session.review(questions.map { q -> q.copy(options=q.options.shuffled()) })
+                        else started = true
+                    }, Modifier.fillMaxWidth()) { Text(if (completed) "Repeat these questions" else "Resume current set") }
                 }
-                session.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                if (questions.isNotEmpty() && !completed && answers.isNotEmpty()) {
+                    Text("Starting a new set replaces your current answers.", style=MaterialTheme.typography.bodySmall)
+                }
+                if (!quizMode) session.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
+        } else if (questions.first().options.isNotEmpty()) {
+            ChoicePracticePanel(session)
         } else if (completed) {
             val done = questions.indices.count { !answers[it].isNullOrBlank() }
             StudyProgress(done, questions.size, "Practice complete",
                 if (done == questions.size) "All questions answered" else "${questions.size - done} skipped")
-            Button(onClick = { completed = false; started = false; currentIndex = 0 },
+            Button(onClick = { started = false; currentIndex = 0 },
                 Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text("Practice again") }
             questions.forEachIndexed { index, question ->
                 var open by remember(question) { mutableStateOf(false) }
@@ -1587,6 +1633,7 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
                 Text("Practice",Modifier.weight(1f),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
                 Text("${currentIndex+1} of ${questions.size}",style=MaterialTheme.typography.labelLarge,
                     color=MaterialTheme.colorScheme.primary)
+                IconButton(onClick={ started=false }) { Icon(Icons.Outlined.Tune, "Change practice format") }
             }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                 questions.indices.forEach { i ->

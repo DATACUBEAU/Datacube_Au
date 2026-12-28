@@ -45,7 +45,7 @@ internal fun GeneratedStudyMode.destination(documentId: String): String =
 
 internal data class GeneratedPracticeQuestion(
     val prompt: String, val modelAnswer: String, val reference: String,
-    val page: Int?, val topic: String
+    val page: Int?, val topic: String, val options: List<String> = emptyList()
 )
 
 internal object GeneratedPracticeParser {
@@ -101,6 +101,9 @@ internal object GeneratedStudySectionParser {
 
 /** Scoped to the open document. Never serialize private answers into saved activity state. */
 internal class PracticeProgress {
+    val flagged = mutableStateOf(emptySet<Int>())
+    val startedAt = System.nanoTime()
+    val elapsedAtFinish = mutableStateOf(0L)
     val started = mutableStateOf(true)
     val currentIndex = mutableStateOf(0)
     val answers = mutableStateOf<Map<Int, String>>(emptyMap())
