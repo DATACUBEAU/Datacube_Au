@@ -680,7 +680,7 @@ private fun AuthenticatedWorkspace(
         tourStep == null && currentRoute in listOf(Screen.Home.route, Screen.Documents.route,
             Screen.Collection.route, Screen.Discs.route, Screen.CollectionChat.route, Screen.Document.route)
     val membership = au.datacube.app.monetization.rememberMembership(accountId,
-        preloadWelcome || showWelcome || (tourStep == null && (BuildConfig.REWARDED_UNIT.isNotBlank() ||
+        preloadWelcome || showWelcome || (tourStep == null && (au.datacube.app.monetization.DistributionAdChannel.current().verifiedRewards ||
             currentRoute in listOf(Screen.Home.route, Screen.Documents.route, Screen.Settings.route))))
     val adSession = au.datacube.app.monetization.rememberProductionAds(accountId, membership)
     au.datacube.app.monetization.ImportWelcome(

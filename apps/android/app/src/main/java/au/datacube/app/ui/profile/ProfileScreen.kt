@@ -56,7 +56,9 @@ fun ProfileScreen(
     var showVoice by remember { mutableStateOf(false) }
     if (showVoice) au.datacube.app.ui.common.AuVoiceSettings { showVoice = false }
     var showProfile by remember { mutableStateOf(false) }
-    val supportsRewards = user != null && LocalRewardHost.current?.account == user.id
+    val membership = LocalMembership.current
+    val supportsRewards = user != null && LocalRewardHost.current?.account == user.id &&
+        membership?.allowsAdsFor(user.id) == true
     var showRewards by remember(user?.id) { mutableStateOf(false) }
     if (supportsRewards && showRewards && user != null) key(user.id) {
         RewardUsageSheet(user.id, onOpenUsage) { showRewards = false }
@@ -94,7 +96,7 @@ fun ProfileScreen(
                     Text("Android " + android.os.Build.VERSION.RELEASE + " · AU " + au.datacube.app.BuildConfig.VERSION_NAME)
                     TextButton(onClick={
                         clipboard.setText(androidx.compose.ui.text.AnnotatedString(
-                            "AU " + au.datacube.app.BuildConfig.VERSION_NAME + " · " + DeliveryTrace.snapshot()))
+                            "AU " + au.datacube.app.BuildConfig.VERSION_NAME + " · " + DistributionAdChannel.current().name + " · " + DeliveryTrace.snapshot()))
                         reportStatus = "Diagnostics copied"
                     }) { Text("Copy diagnostics") }
                     if (reportStatus.isNotBlank()) Text(reportStatus, style = MaterialTheme.typography.bodySmall)
@@ -213,7 +215,7 @@ fun ProfileScreen(
             }
             item {
                 SettingsEntry(Icons.Outlined.CreditCard, "Plan & billing",
-                    "Manage your subscription on the website", onOpenSubscription)
+                    "Manage subscription online", onOpenSubscription)
             }
             if (nativeAd != null) item(key = NativeAdPlacement.SETTINGS) {
                 NativeAdCard(nativeAd, onDismiss = { adDismissed = true })

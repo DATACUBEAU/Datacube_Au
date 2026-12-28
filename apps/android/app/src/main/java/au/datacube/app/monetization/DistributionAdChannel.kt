@@ -7,6 +7,14 @@ enum class DistributionAdChannel(val provider: String?) {
     WEBSITE("startio"),
     OPPO("admob");
 
+    // The same decision drives foreground checks, playback, balances and the wire channel.
+    // A misplaced build variable must never turn on unsupported rewards.
+    internal fun supportsVerifiedRewards(debug: Boolean, unit: String) =
+        !debug && this == OPPO && unit.isNotBlank()
+
+    internal val verifiedRewards: Boolean get() =
+        supportsVerifiedRewards(BuildConfig.DEBUG, BuildConfig.REWARDED_UNIT)
+
     val usesDirectUpdater: Boolean get() = this == WEBSITE
     val updateLabel: String get() = when (this) {
         WEBSITE -> "Official website updates"

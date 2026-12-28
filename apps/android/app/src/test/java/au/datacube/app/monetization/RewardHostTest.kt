@@ -5,6 +5,30 @@ import kotlinx.coroutines.*
 import org.junit.Test
 
 class RewardHostTest {
+    @Test fun verifiedRewardRoutingIsBuildBound() {
+        for (channel in DistributionAdChannel.entries) {
+            check(!channel.supportsVerifiedRewards(true, "unit"))
+            check(!channel.supportsVerifiedRewards(false, " "))
+            check(channel.supportsVerifiedRewards(false, "unit") == (channel == DistributionAdChannel.OPPO))
+        }
+    }
+
+    @Test fun retryNeedsEligibilityAndNeverReplaysOrSpends() {
+        val host = RewardHost("account")
+        host.unavailable()
+        host.retry()
+        check(host.loadFailed && !host.retrying)
+        host.eligible = true
+        host.retry()
+        host.retry()
+        check(host.retrying && !host.loadFailed && !host.busy && !host.showing)
+        host.preload(RewardVideo { error("Must await consent") }, 10L)
+        check(host.playable(11L))
+        check(!host.playable(1_800_010L))
+        host.eligible = false
+        check(!host.playable(12L))
+    }
+
     private val deadline = Instant.parse("2026-12-27T14:00:00Z")
 
     @Test fun oneVideoAndOneDebitAfterDelayedVerificationForEveryFeature() = runBlocking {

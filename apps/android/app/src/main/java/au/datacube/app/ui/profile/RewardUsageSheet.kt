@@ -21,7 +21,7 @@ private data class Balance(val name: String, val left: Int, val limit: Int, val 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun RewardUsageSheet(account: String, openWebsite: () -> Unit, close: () -> Unit) {
-    val supported = LocalRewardHost.current?.account == account
+    if (LocalRewardHost.current?.account != account) return
     var refresh by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
     var info by remember { mutableStateOf<String?>(null) }
@@ -77,8 +77,7 @@ internal fun RewardUsageSheet(account: String, openWebsite: () -> Unit, close: (
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             info?.let { Text(it) }
             if (rows.isNotEmpty()) {
-                Text(if (supported) "One ad unlocks 5 uses for 2 hours. Refill at zero. The timer stays the same."
-                    else "Ads aren’t required for these features here.",
+                Text("5 uses per ad. Refills keep the original 2-hour timer.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 rows.forEach { row ->
                     val seconds = ((row.end?.toEpochMilli() ?: 0L) - now).coerceAtLeast(0L).let { (it + 999) / 1000 }

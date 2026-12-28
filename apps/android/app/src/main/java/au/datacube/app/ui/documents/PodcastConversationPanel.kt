@@ -130,7 +130,7 @@ fun PodcastConversationPanel(documentId: String, documentName: String, textPrevi
                 IconToggleButton(checked=session.bookmarkedTurn==chapter,
                     onCheckedChange={ session.bookmarkedTurn=if(it) chapter else null }) {
                     Icon(if(session.bookmarkedTurn==chapter) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
-                        "Bookmark chapter")
+                        if(session.bookmarkedTurn==chapter) "Remove chapter bookmark" else "Bookmark chapter")
                 }
             }
             EpisodeTimeline(session)
@@ -217,7 +217,7 @@ private fun SkipFifteen(forward: Boolean) {
 @Composable
 private fun EpisodeTimeline(session: PodcastOverviewSession) {
     val duration = session.durationMs.coerceAtLeast(0L)
-    var drag by remember(session,session.listening) { mutableStateOf<Float?>(null) }
+    var drag by remember(session,session.listening,session.playbackRate) { mutableStateOf<Float?>(null) }
     val shown = (drag?.toLong() ?: session.positionMs).coerceIn(0L,duration)
     val ratio = shown.toFloat()/duration.coerceAtLeast(1L)
     val samples = session.waveform
@@ -225,11 +225,18 @@ private fun EpisodeTimeline(session: PodcastOverviewSession) {
     val canSeek = session.listening && duration>0
     Column {
         Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
-            Canvas(Modifier.fillMaxWidth().height(54.dp).padding(horizontal=6.dp)) {
+            Canvas(Modifier.fillMaxWidth().height(54.dp).padding(horizontal=10.dp)) {
+                if (samples.isEmpty()) {
+                    val start = Offset(0f, center.y)
+                    drawLine(tint.copy(alpha=.2f),start,Offset(size.width,center.y),4.dp.toPx(),StrokeCap.Round)
+                    if (ratio>0f) drawLine(tint,start,Offset(ratio*size.width,center.y),4.dp.toPx(),StrokeCap.Round)
+                    if (canSeek) drawCircle(tint,6.dp.toPx(),Offset(ratio*size.width,center.y))
+                    return@Canvas
+                }
                 val count=(size.width/5.dp.toPx()).toInt().coerceIn(1,120)
                 val step=size.width/count
                 for (i in 0 until count) {
-                    val level=if(samples.isEmpty()) 0f else samples[i*samples.size/count].coerceIn(0f,1f)
+                    val level=samples[i*samples.size/count].coerceIn(0f,1f)
                     val h=2.dp.toPx()+level*size.height*.37f
                     val x=(i+.5f)*step
                     drawLine(tint.copy(alpha=if(x<=ratio*size.width) 1f else .28f),
@@ -247,6 +254,8 @@ private fun EpisodeTimeline(session: PodcastOverviewSession) {
         }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
             Text(clock(shown),style=MaterialTheme.typography.labelMedium,color=tint)
+            if (canSeek) Text("−" + clock(duration-shown), style=MaterialTheme.typography.labelMedium,
+                color=MaterialTheme.colorScheme.onSurfaceVariant)
             Text(if(duration>0) clock(duration) else "—:—",style=MaterialTheme.typography.labelMedium)
         }
     }

@@ -28,29 +28,34 @@ internal fun Context.online(): Boolean {
     val network = manager.getNetworkCapabilities(manager.activeNetwork) ?: return false
     // A failed Android connectivity probe need not mean the membership server is
     // unreachable. Still require a verified HTTPS response before initializing.
-    return network.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-        !network.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
+    return network.canReachMembership()
 }
 
-// Observe only while a supported screen is resumed. A new validated network
+private fun NetworkCapabilities.canReachMembership(): Boolean =
+    hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+        !hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
+
+private fun ConnectivityManager.reachableNetwork(): Network? =
+    activeNetwork?.takeIf { getNetworkCapabilities(it)?.canReachMembership() == true }
+
+// Observe only while a supported screen is resumed. A new reachable network
 // cancels stale loads and rechecks membership before another request.
 @Composable
 private fun rememberAdNetwork(activity: Activity): Network? {
     val manager = activity.getSystemService(ConnectivityManager::class.java) ?: return null
-    var validated by remember(activity) {
-        mutableStateOf(manager.activeNetwork?.takeIf { manager.getNetworkCapabilities(it)?.hasCapability(
-            NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true })
+    var reachable by remember(activity) {
+        mutableStateOf(manager.reachableNetwork())
     }
     DisposableEffect(activity) {
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-                validated = network.takeIf {
-                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                reachable = network.takeIf {
+                    capabilities.canReachMembership()
                 }
             }
 
             override fun onLost(network: Network) {
-                if (validated == network) validated = null
+                if (reachable == network) reachable = null
             }
         }
         // Keep the existing polling path if callback registration is unavailable.
@@ -61,7 +66,7 @@ private fun rememberAdNetwork(activity: Activity): Network? {
             if (registered) runCatching { manager.unregisterNetworkCallback(callback) }
         }
     }
-    return validated
+    return reachable
 }
 
 private fun Context.choices() = getSharedPreferences("au_native_choices_v1", Context.MODE_PRIVATE)

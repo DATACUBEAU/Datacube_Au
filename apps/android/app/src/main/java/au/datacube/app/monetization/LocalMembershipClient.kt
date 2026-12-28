@@ -126,7 +126,9 @@ internal object LocalMembershipClient {
 
     suspend fun reward(account: String, feature: String, action: String): JSONObject {
         val operation = java.util.UUID.randomUUID()
-        val payload = "channel=oppo&feature=$feature&action=$action&operation=$operation&unit=" +
+        val channel = DistributionAdChannel.current()
+        check(channel.verifiedRewards)
+        val payload = "channel=${channel.name.lowercase(java.util.Locale.ROOT)}&feature=$feature&action=$action&operation=$operation&unit=" +
             java.net.URLEncoder.encode(BuildConfig.REWARDED_UNIT, "UTF-8")
         return rewardRequest(account, payload)
     }

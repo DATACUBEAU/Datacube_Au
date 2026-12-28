@@ -42,7 +42,7 @@ internal fun ForecastSheet(documentId: String, raw: String, sources: List<Source
                 .filter { it.first.isNotBlank() } }
     }
     val session = remember(documentId) { GeneratedStudySessions.get(documentId, GeneratedStudyMode.REVISION) }
-    val reviewed = session.reviewedTopics
+    val reviewed = session.reviewedTopics.filterTo(mutableSetOf()) { it in ranked.indices }
     val saved = session.priorityQuestions
     var detail by remember(documentId,raw) { mutableIntStateOf(-1) }
     var selected by remember(documentId,raw) { mutableIntStateOf(-1) }
@@ -101,17 +101,22 @@ internal fun ForecastSheet(documentId: String, raw: String, sources: List<Source
             AnimatedVisibility(visible=open) {
                 Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
                     Text("Answer",style=MaterialTheme.typography.labelLarge,color=colors.primary)
-                    Text(q.modelAnswer, style=MaterialTheme.typography.bodyMedium)
+                    Text(q.modelAnswer, style=MaterialTheme.typography.bodyMedium, fontWeight=FontWeight.SemiBold)
                     if (q.reference != q.modelAnswer) Text(q.reference,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
                     Row(verticalAlignment=Alignment.CenterVertically) {
                         Text(q.page?.let { "Page $it" } ?: "Notes", Modifier.weight(1f),style=MaterialTheme.typography.labelMedium)
                         TextButton(onClick={ session.priorityQuestions=if(marked) saved-q.prompt else saved+q.prompt }) {
-                            Text(if(marked) "Undo priority" else "Practice first")
+                            Text(if(marked) "Remove priority" else "Practice first")
                         }
                     }
                 }
             }
         }
+    }
+    val priorityCount = questions.count { it.prompt in saved }
+    if (priorityCount > 0) {
+        Text(if (priorityCount == 1) "1 question will appear first" else "$priorityCount questions will appear first",
+            style=MaterialTheme.typography.labelMedium, color=colors.primary)
     }
     Button(onClick={ practice(questions.sortedByDescending { it.prompt in saved }) },enabled=canPractice,
         modifier=Modifier.fillMaxWidth().heightIn(min=52.dp),

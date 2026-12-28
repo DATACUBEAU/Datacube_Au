@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -30,7 +31,13 @@ private fun QuizClock(progress: PracticeProgress) {
             delay(1000)
         }
     }
-    Text(timeLabel(seconds), style=MaterialTheme.typography.labelLarge)
+    Surface(shape=CircleShape, color=MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Row(Modifier.padding(horizontal=10.dp, vertical=6.dp),
+            verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+            Icon(Icons.Outlined.Schedule, "Elapsed time", Modifier.size(16.dp))
+            Text(timeLabel(seconds), style=MaterialTheme.typography.labelLarge)
+        }
+    }
 }
 
 @Composable
@@ -78,7 +85,11 @@ internal fun ChoicePracticePanel(session: GeneratedStudySession) {
     }
     if (review) {
         StudyPanel {
-            StudyHeading(Icons.Outlined.FactCheck,"Review before submitting")
+            Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
+                Text("Review quiz", Modifier.weight(1f), style=MaterialTheme.typography.titleMedium,
+                    fontWeight=FontWeight.Bold)
+                QuizClock(progress)
+            }
             Text("${counts.total-counts.skipped} answered · ${counts.skipped} skipped · ${flagged.size} flagged")
             questions.indices.chunked(4).forEach { group ->
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
@@ -109,7 +120,11 @@ internal fun ChoicePracticePanel(session: GeneratedStudySession) {
         return
     }
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-        Text("Question ${current+1} of ${questions.size}",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
+        Column(Modifier.weight(1f)) {
+            Text("Question ${current+1} of ${questions.size}", style=MaterialTheme.typography.titleMedium)
+            Text("${counts.total-counts.skipped} answered", style=MaterialTheme.typography.labelMedium,
+                color=colors.onSurfaceVariant)
+        }
         QuizClock(progress)
         IconButton(onClick={progress.started.value=false}) { Icon(Icons.Outlined.Tune,"Change practice format") }
         IconToggleButton(checked=current in flagged,onCheckedChange={
@@ -131,17 +146,24 @@ internal fun ChoicePracticePanel(session: GeneratedStudySession) {
                     Row(Modifier.fillMaxWidth().selectable(selected=chosen,role=Role.RadioButton,
                         onClick={ answers=answers+(current to option) }).heightIn(min=52.dp).padding(12.dp),
                         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                        Text(('A'+i).toString(),fontWeight=FontWeight.Bold,color=colors.primary)
+                        Surface(shape=CircleShape, color=if(chosen) colors.primary else colors.surfaceContainerHigh,
+                            contentColor=if(chosen) colors.onPrimary else colors.onSurfaceVariant) {
+                            Box(Modifier.size(32.dp), contentAlignment=Alignment.Center) {
+                                Text(('A'+i).toString(),fontWeight=FontWeight.Bold)
+                            }
+                        }
                         Text(option,Modifier.weight(1f),style=MaterialTheme.typography.bodyLarge)
-                        RadioButton(selected=chosen,onClick=null)
+                        if (chosen) Icon(Icons.Outlined.Check,null,Modifier.size(20.dp),tint=colors.primary)
+                        else Spacer(Modifier.size(20.dp))
                     }
                 }
             }
         }
     }
+    val displayed = current
     Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-        OutlinedButton(onClick={ current-- },enabled=current>0,modifier=Modifier.weight(1f)) { Text("Previous") }
-        Button(onClick={ if(current==questions.lastIndex) review=true else current++ },modifier=Modifier.weight(1f)) {
+        OutlinedButton(onClick={ current=(displayed-1).coerceAtLeast(0) },enabled=current>0,modifier=Modifier.weight(1f)) { Text("Previous") }
+        Button(onClick={ if(displayed==questions.lastIndex) review=true else current=displayed+1 },modifier=Modifier.weight(1f)) {
             Text(if(current==questions.lastIndex) "Review" else if (current in answers) "Next" else "Skip")
         }
     }

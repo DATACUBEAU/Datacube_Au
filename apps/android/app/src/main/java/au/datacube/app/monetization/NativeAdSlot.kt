@@ -64,23 +64,7 @@ internal fun rememberNativeAd(placement: NativeAdPlacement, accountId: String?):
             var retryDelay = 60_000L
             while (true) {
                 AdStage.REQUEST.record(placement)
-                var result: NativeAdRequestResult = NativeAdRequestResult.UNAVAILABLE
-                var received: NativeAdRequestResult? = null
-                val timedOut: Boolean
-                try {
-                    val completed = kotlinx.coroutines.withTimeoutOrNull(30_000L) {
-                        received = session.preloads.take(session, placement)
-                        true
-                    }
-                    timedOut = completed == null
-                    if (completed == true) {
-                        result = received ?: NativeAdRequestResult.UNAVAILABLE
-                        received = null
-                    }
-                } finally {
-                    (received as? NativeAdRequestResult.Loaded)?.creative?.close()
-                }
-                if (timedOut) AdStage.REQUEST_TIMEOUT.record(placement)
+                val result = session.preloads.take(session, placement)
                 val loaded = result as? NativeAdRequestResult.Loaded
                 if (loaded != null) {
                     try {
