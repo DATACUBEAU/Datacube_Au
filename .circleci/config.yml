@@ -10,12 +10,12 @@ jobs:
       - checkout:
           method: full
       - run:
-          name: Verify the production tag before restoring signing material
+          name: Verify the manual main build before restoring signing material
           command: |
             set -euo pipefail
             source_commit=$(git rev-parse HEAD)
-            if [[ "${CIRCLE_TAG:-}" != "android-release-${source_commit:0:12}" ]]; then
-                echo "The release tag must match the checked-out commit." >&2
+            if [[ "${CIRCLE_BRANCH:-}" != main || -n "${CIRCLE_TAG:-}" ]]; then
+                echo "Choose main for both config and checkout in CircleCI." >&2
                 exit 1
             fi
             main_commit=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
@@ -60,12 +60,13 @@ jobs:
 
 workflows:
   production:
+    # CircleCI's Trigger Pipeline button sends an API event. Ignore Git pushes.
+    when:
+      equal: ["api", << pipeline.trigger.type >>]
     jobs:
       - android-release:
           filters:
             branches:
-              ignore: /.*/
-            # Publishing creates android-test-* tags for the updater. Never build those.
+              only: main
             tags:
-              only: /^android-release-[0-9a-f]{12}$/
-
+              ignore: /.*/
