@@ -212,7 +212,7 @@ private fun ToolPage(title: String, subtitle: String, content: @Composable Colum
 
 @Composable
 private fun ToolCard(content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth(), content = content)
+    StudyPanel(content = content)
 }
 
 @Composable
@@ -1410,7 +1410,7 @@ fun PredictionWorkspace(
     key(session.working, result) {
         ToolPage("", "") {
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                Text("Exam prediction",Modifier.weight(1f),style=MaterialTheme.typography.headlineSmall,
+                Text("Prediction",Modifier.weight(1f),style=MaterialTheme.typography.headlineSmall,
                     fontWeight=FontWeight.Bold)
                 if (result) TextButton(onClick={ sourcesOpen = !sourcesOpen }) {
                     Text("Sources (" + (session.sources.size + if (session.attachmentLabel != null) 1 else 0) + ")")
@@ -1425,18 +1425,26 @@ fun PredictionWorkspace(
                 if (!ready) StudyModelSetup(onOpenModels)
                 if (!result || sourcesOpen) {
                     if (result) GeneratedSourceList(session.sources, expandedByDefault = true)
-                    OutlinedButton(onClick = { picker.launch(arrayOf("application/pdf","text/plain","text/markdown")) },
-                        enabled = !session.attaching, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Outlined.AttachFile, null)
-                        Text(if(session.attachmentLabel == null) "Attach optional reference" else "Change reference")
-                    }
-                    session.attachmentLabel?.let { name ->
+                    StudyPanel {
+                        StudyHeading(Icons.Outlined.Description, "Source material")
                         Row(verticalAlignment=Alignment.CenterVertically) {
-                            Text(name,Modifier.weight(1f),maxLines=1)
-                            TextButton(onClick=session::removeAttachment) { Text("Remove") }
+                            Text(documentName,Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis)
+                            Icon(Icons.Outlined.CheckCircle,"Selected",tint=MaterialTheme.colorScheme.primary)
                         }
+                        OutlinedButton(onClick = { picker.launch(arrayOf("application/pdf","text/plain","text/markdown")) },
+                            enabled = !session.attaching, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Outlined.Add, null)
+                            Spacer(Modifier.width(6.dp))
+                            Text(if(session.attachmentLabel == null) "Add past paper or notes" else "Change reference")
+                        }
+                        session.attachmentLabel?.let { name ->
+                            Row(verticalAlignment=Alignment.CenterVertically) {
+                                Text(name,Modifier.weight(1f),maxLines=1)
+                                TextButton(onClick=session::removeAttachment) { Text("Remove") }
+                            }
+                        }
+                        if (session.attaching) LinearProgressIndicator(Modifier.fillMaxWidth())
                     }
-                    if (session.attaching) LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
                 session.error?.let { Text(it,color=MaterialTheme.colorScheme.error) }
                 if (result) {
@@ -1446,6 +1454,7 @@ fun PredictionWorkspace(
                     }
                     OutlinedButton(onClick=::generate, enabled=ready && !session.attaching,modifier=Modifier.fillMaxWidth()) {
                         Icon(Icons.Outlined.Refresh,null)
+                        Spacer(Modifier.width(8.dp))
                         Text("Regenerate")
                     }
                 } else Button(onClick=::generate,enabled=ready && !session.attaching,
@@ -1478,7 +1487,7 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
     val hasReadablePassages = remember(textPreview) { sourceSnippets(textPreview).isNotEmpty() }
     val questions = session.practiceSet
     key(started, completed, currentIndex, session.working) {
-    ToolPage("Practice", "Test your understanding with questions based on this document.") {
+    ToolPage(if (started && questions.isNotEmpty()) "" else "Practice", "") {
         if (questions.isEmpty() && textPreview.isNullOrBlank()) SourceUnavailableCard(previewLoading, null)
         else if (questions.isEmpty() && !hasReadablePassages) {
             ToolCard {
@@ -1491,16 +1500,22 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
             TextButton(onClick = { session.stop() }) { Text("Stop") }
         } else if (!started || questions.isEmpty()) {
             ToolCard {
-                Text("Practice setup", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                Spacer(Modifier.height(14.dp))
-                Text("Question count", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                ChoiceDropdown("$questionCount questions", listOf("5 questions", "10 questions", "15 questions")) {
-                    questionCount = it.substringBefore(' ').toIntOrNull() ?: 5
+                StudyHeading(Icons.Outlined.Tune, "Set up your session")
+                Text("Questions", style=MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    listOf(5,10,15).forEach { count ->
+                        FilterChip(selected=questionCount==count, onClick={ questionCount=count },
+                            label={ Text(count.toString()) }, modifier=Modifier.weight(1f))
+                    }
                 }
-                Spacer(Modifier.height(10.dp))
-                Text("Question style", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                ChoiceDropdown(questionStyle, listOf("Explain", "Recall")) { questionStyle = it }
-                Spacer(Modifier.height(10.dp))
+                Text("Question style",style=MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    listOf("Explain","Recall").forEach { mode ->
+                        FilterChip(selected=questionStyle==mode,onClick={ questionStyle=mode },
+                            label={ Text(mode) },modifier=Modifier.weight(1f))
+                    }
+                }
+                HorizontalDivider()
                 Text("Focus area", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                 ChoiceDropdown(focus, listOf("All topics") + topics) { focus = it }
                 Spacer(Modifier.height(10.dp))
@@ -1510,7 +1525,6 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Optional instructions") },
                     placeholder = { Text("e.g. Focus on applying Newton's laws") },
-                    supportingText = { Text("Leave blank to use the selected focus and document.") },
                     minLines = 1,
                     maxLines = 3
                 )
@@ -1533,45 +1547,67 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
                 }
                 session.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
-            Text("AU generates questions and example answers from your document. Use the source passage and example answer to check your understanding.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         } else if (completed) {
-            ToolCard {
-                Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(40.dp))
-                Text("Practice complete", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                Text(answers.values.count { it.isNotBlank() }.toString() + " of " + questions.size + " questions answered.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(12.dp))
-                Text("Your answers remain available in this review until you restart the session.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(onClick = { completed = false; started = false; currentIndex = 0 }, Modifier.fillMaxWidth()) { Text("Practice Again") }
-            }
+            val done = questions.indices.count { !answers[it].isNullOrBlank() }
+            StudyProgress(done, questions.size, "Practice complete",
+                if (done == questions.size) "All questions answered" else "${questions.size - done} skipped")
+            Button(onClick = { completed = false; started = false; currentIndex = 0 },
+                Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text("Practice again") }
             questions.forEachIndexed { index, question ->
-                ToolCard {
-                    Text("Question " + (index + 1), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                    Text(question.prompt, color = MaterialTheme.colorScheme.onSurface)
-                    Text(answers[index].orEmpty().ifBlank { "No answer entered." }, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Example answer", fontWeight = FontWeight.SemiBold)
-                    Text(question.modelAnswer)
+                var open by remember(question) { mutableStateOf(false) }
+                val written = answers[index].orEmpty()
+                StudyPanel {
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Text("Question ${index + 1}", Modifier.weight(1f),style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
+                        Text(if (written.isBlank()) "Skipped" else "Answered", style=MaterialTheme.typography.labelMedium)
+                    }
+                    Text(question.prompt,style=MaterialTheme.typography.titleSmall)
+                    if (written.isNotBlank()) {
+                        HorizontalDivider()
+                        Text("Your answer",style=MaterialTheme.typography.labelLarge)
+                        Text(written,style=MaterialTheme.typography.bodyMedium)
+                    }
+                    if (open) {
+                        HorizontalDivider()
+                        StudyHeading(Icons.Outlined.MenuBook,"Example answer")
+                        Text(question.modelAnswer,style=MaterialTheme.typography.bodyMedium)
+                        if (question.reference != question.modelAnswer) Text(question.reference,
+                            style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        question.page?.let { Text("Page $it",style=MaterialTheme.typography.labelMedium) }
+                    }
+                    TextButton(onClick={open=!open}) { Text(if(open) "Hide example" else "Review answer") }
+                    if (written.isBlank()) OutlinedButton(onClick={
+                        currentIndex=index; showReference=false; completed=false
+                    }) { Text("Answer this question") }
                 }
             }
         } else {
             val question = questions.getOrNull(currentIndex)
-            ToolCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Question " + (currentIndex + 1) + " of " + questions.size, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                    Spacer(Modifier.weight(1f)); Text(question?.topic.orEmpty(), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Text("Practice",Modifier.weight(1f),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
+                Text("${currentIndex+1} of ${questions.size}",style=MaterialTheme.typography.labelLarge,
+                    color=MaterialTheme.colorScheme.primary)
+            }
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                questions.indices.forEach { i ->
+                    val tint = when {
+                        i == currentIndex -> MaterialTheme.colorScheme.primary
+                        !answers[i].isNullOrBlank() -> MaterialTheme.colorScheme.tertiary
+                        else -> MaterialTheme.colorScheme.outlineVariant
+                    }
+                    Surface(Modifier.weight(1f).height(6.dp),shape=RoundedCornerShape(4.dp),color=tint) {}
                 }
-                Spacer(Modifier.height(10.dp))
-                LinearProgressIndicator(
-                    progress = { if (questions.isEmpty()) 0f else (currentIndex + 1).toFloat() / questions.size },
-                    Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(18.dp))
+            }
+            StudyPanel {
+                Text(question?.topic.orEmpty().ifBlank { "Question ${currentIndex+1}" },
+                    style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
                 Text(
                     question?.prompt
                         ?: "There is not enough extracted text to build a practice question.",
-                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold
                 )
-                Spacer(Modifier.height(14.dp))
-                OutlinedTextField(value = answer, onValueChange = { updated -> answers = answers + (currentIndex to updated) }, modifier = Modifier.fillMaxWidth(), minLines = 3, label = { Text("Your answer") }, placeholder = { Text("Write your response here…") })
+                HorizontalDivider()
+                OutlinedTextField(value = answer, onValueChange = { updated -> answers = answers + (currentIndex to updated) }, modifier = Modifier.fillMaxWidth(), minLines = 4, shape=RoundedCornerShape(14.dp), label = { Text("Your answer") }, placeholder = { Text("Write your response here…") })
                 Spacer(Modifier.height(10.dp))
                 OutlinedButton(onClick = { showReference = !showReference }, Modifier.fillMaxWidth(), enabled = question != null) {
                     Icon(Icons.Outlined.MenuBook, contentDescription = null); Spacer(Modifier.width(7.dp))
@@ -1585,8 +1621,8 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
                     Text(question.modelAnswer, color = MaterialTheme.colorScheme.onSurface)
                     Text(question.page?.let { "Page $it" } ?: "Local extracted text", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 }
-                Spacer(Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                     OutlinedButton(
                         onClick = { currentIndex = (currentIndex - 1).coerceAtLeast(0); showReference = false },
                         enabled = currentIndex > 0, modifier = Modifier.weight(1f)
@@ -1599,8 +1635,7 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
                             } else completed = true
                         },
                         Modifier.weight(1f)
-                    ) { Text(if (currentIndex == questions.lastIndex) "Finish" else "Next") }
-                }
+                    ) { Text(if (currentIndex == questions.lastIndex) "Finish" else if (answer.isBlank()) "Skip" else "Next") }
             }
         }
     }

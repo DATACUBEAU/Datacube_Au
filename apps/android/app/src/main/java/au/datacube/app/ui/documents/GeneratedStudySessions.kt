@@ -59,7 +59,7 @@ internal object GeneratedPracticeParser {
 
     fun fromPassages(evidence: List<SourceSnippet>, count: Int, focus: String, style: String): List<GeneratedPracticeQuestion> {
         val terms = if (focus == "All topics") emptyList() else StudyFormat.terms(focus, 8)
-        return evidence.flatMap { source ->
+        val byPassage = evidence.map { source ->
             StudyFormat.sentences(source.text).mapNotNull { sentence ->
                 if (terms.isNotEmpty() && terms.none { sentence.contains(it, true) }) return@mapNotNull null
                 val term = StudyFormat.gap(sentence)
@@ -70,7 +70,11 @@ internal object GeneratedPracticeParser {
                 else "How would you explain this statement in your own words?\n“$sentence”"
                 GeneratedPracticeQuestion(prompt, if (recall) term else sentence, sentence, source.page, "From the text")
             }
-        }.distinctBy { it.prompt.lowercase() }.take(count.coerceIn(1, 15))
+        }
+        // Take one question per passage before taking a second from any passage.
+        return (0 until (byPassage.maxOfOrNull { it.size } ?: 0)).asSequence()
+            .flatMap { index -> byPassage.asSequence().mapNotNull { it.getOrNull(index) } }
+            .distinctBy { it.prompt.lowercase() }.take(count.coerceIn(1, 15)).toList()
     }
 }
 
@@ -113,6 +117,8 @@ class GeneratedStudySession {
         private set
     var response by mutableStateOf("")
         private set
+    internal var reviewedTopics by mutableStateOf(emptySet<Int>())
+    internal var priorityQuestions by mutableStateOf(emptySet<String>())
     internal var practiceSet by mutableStateOf<List<GeneratedPracticeQuestion>>(emptyList())
         private set
     internal var practiceProgress by mutableStateOf(PracticeProgress())
@@ -217,6 +223,8 @@ class GeneratedStudySession {
         activitySteps = emptyList()
         recordStage("Reading document")
         response = ""
+        reviewedTopics = emptySet()
+        priorityQuestions = emptySet()
         sources = emptyList()
         processedBlocks = 0
         val attached = attachmentText
@@ -517,6 +525,8 @@ class GeneratedStudySession {
         previewNotice = null
         generation = null
         response = ""
+        reviewedTopics = emptySet()
+        priorityQuestions = emptySet()
         sources = emptyList()
         processedBlocks = 0
         attachmentLabel = null

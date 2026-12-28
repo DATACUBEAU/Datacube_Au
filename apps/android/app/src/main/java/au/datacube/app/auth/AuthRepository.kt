@@ -10,6 +10,9 @@ import kotlinx.datetime.Clock
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+// Serialize explicit session replacement and logout with account recovery.
+internal val accountSessionLock = Mutex()
+
 /** Browser-approved device sessions and secure restoration backed by Supabase Auth. */
 class AuthRepository(
     private val sessionStore: AuthSessionStore,
@@ -36,7 +39,9 @@ class AuthRepository(
         auth.currentUserOrNull()
     }.getOrNull()
 
-    suspend fun signOut(): AuthResult {
+    suspend fun signOut(): AuthResult = accountSessionLock.withLock { signOutLocked() }
+
+    private suspend fun signOutLocked(): AuthResult {
         try {
             // Explicit account sign-out also revokes this user's web and other AU sessions when online.
             auth.signOut(SignOutScope.GLOBAL)
@@ -73,8 +78,10 @@ class AuthRepository(
         }
 
         return try {
-            auth.importSession(session, autoRefresh = true)
-            syncDisplayAccount()
+            accountSessionLock.withLock {
+                auth.importSession(session, autoRefresh = true)
+                syncDisplayAccount()
+            }
             Log.i(TAG, "mobile_session_ready")
             AuthResult.Success
         } catch (cancelled: CancellationException) {

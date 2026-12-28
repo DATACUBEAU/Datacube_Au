@@ -70,6 +70,15 @@ class StudyGenerationPromptTest {
         assertEquals(12, question.page)
     }
 
+    @Test fun recallSpreadsQuestionsAcrossAvailablePassages() {
+        val sources = listOf(
+            SourceSnippet("An external force changes the velocity of a moving object. Friction reduces the speed of a moving object.", 8),
+            SourceSnippet("Gravity attracts objects towards the centre of the planet.", 16))
+        val questions = GeneratedPracticeParser.fromPassages(sources, 3, "All topics", "Recall")
+        assertEquals(listOf(8, 16, 8), questions.map { it.page })
+        assertTrue(questions.all { it.reference.contains(it.modelAnswer) })
+    }
+
     @Test fun recallFallbackUsesACompleteMatchingSentence() {
         val sentence = "An external force changes the velocity of a moving object."
         val sources = listOf(SourceSnippet("$sentence A broken fragment", 8))

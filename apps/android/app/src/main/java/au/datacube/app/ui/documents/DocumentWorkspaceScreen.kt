@@ -269,16 +269,26 @@ fun DocumentWorkspaceScreen(
 
 
         if (!immersive) {
-            ScrollableTabRow(selectedTabIndex = selectedTab, edgePadding = 4.dp,
-                containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.primary) {
+            val icons = listOf(Icons.Outlined.ChatBubbleOutline, Icons.Outlined.Description,
+                Icons.Outlined.School, Icons.Outlined.Layers, Icons.Outlined.Headphones)
+            ScrollableTabRow(selectedTabIndex=selectedTab, edgePadding=6.dp,
+                modifier=Modifier.padding(horizontal=10.dp, vertical=6.dp).clip(RoundedCornerShape(28.dp)),
+                indicator={}, divider={}, containerColor=MaterialTheme.colorScheme.surfaceContainer) {
                 workspaceTabs.forEachIndexed { i, label ->
-                    Tab(selected = selectedTab == i, onClick = {
+                    val active = i == selectedTab
+                    val tint by animateColorAsState(if(active) StudyBlue else Color.Transparent,label="Tool selection")
+                    Tab(selected=active, onClick={
                         focusManager.clearFocus()
                         keyboard?.hide()
                         openTool(i)
-                    }, selectedContentColor = MaterialTheme.colorScheme.primary,
-                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        text = { Text(label, maxLines = 1, fontWeight = FontWeight.SemiBold) })
+                    },selectedContentColor=Color.White,unselectedContentColor=MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier=Modifier.padding(3.dp).clip(RoundedCornerShape(24.dp)).background(tint)) {
+                        Row(Modifier.heightIn(min=48.dp).padding(horizontal=12.dp),
+                            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            Icon(icons[i],null,Modifier.size(18.dp))
+                            Text(label,maxLines=1,style=MaterialTheme.typography.labelLarge,fontWeight=FontWeight.SemiBold)
+                        }
+                    }
                 }
             }
         }

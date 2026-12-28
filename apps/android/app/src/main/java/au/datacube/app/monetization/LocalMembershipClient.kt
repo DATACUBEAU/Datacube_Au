@@ -3,7 +3,10 @@ package au.datacube.app.monetization
 import au.datacube.app.BuildConfig
 import au.datacube.app.auth.SupabaseClient
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
+import au.datacube.app.auth.accountSessionLock
+import au.datacube.app.auth.EncryptedSupabaseSessionManager
+import au.datacube.app.DataCubeApp
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.Clock
 import kotlinx.coroutines.withContext
@@ -53,8 +56,6 @@ internal object LocalMembershipClient {
         return LocalMembershipStatus(plan, ends, checked, allowed)
     }
 
-    private val refreshLock = Mutex()
-
     internal class MissingSession : Exception()
     internal class ServiceFailure(val status: Int) : Exception()
 
@@ -62,17 +63,45 @@ internal object LocalMembershipClient {
         ?.takeIf { it.user?.id == account && it.accessToken.isNotBlank() }
         ?: throw MissingSession()
 
-    private suspend fun refresh(account: String, rejected: String): String = refreshLock.withLock {
+    private suspend fun refresh(account: String, rejected: String): String = accountSessionLock.withLock {
         // The SDK or another membership request may already have rotated the token.
         if (current(account).accessToken == rejected) SupabaseClient.auth.refreshCurrentSession()
         current(account).accessToken
     }
 
-    suspend fun fetch(account: String, native: Boolean = false): LocalMembershipStatus = withContext(Dispatchers.IO) {
-        SupabaseClient.auth.awaitInitialization()
+    // Offline workspace restoration can succeed while the SDK has no online session.
+    // A missing session cannot be repaired by retrying currentSessionOrNull alone.
+    private suspend fun onlineToken(account: String): String {
+        val auth = SupabaseClient.auth
+        auth.awaitInitialization()
+        if (auth.currentSessionOrNull() == null) accountSessionLock.withLock {
+            if (auth.currentSessionOrNull() == null) {
+                val stored = EncryptedSupabaseSessionManager(DataCubeApp.instance).loadSession()
+                    ?.takeIf { it.user?.id == account && it.refreshToken.isNotBlank() &&
+                        it.tokenType.equals("bearer", ignoreCase=true) } ?: throw MissingSession()
+                if (auth.currentSessionOrNull() == null) {
+                    AdStage.SESSION_RECOVERY.record()
+                    // Finish persisting a rotated token if navigation cancels this caller.
+                    withContext(NonCancellable) {
+                        val renewed = auth.refreshSession(refreshToken = stored.refreshToken)
+                        if (renewed.user?.id != account || renewed.accessToken.isBlank() ||
+                            renewed.refreshToken.isBlank() || renewed.expiresAt <= Clock.System.now())
+                            throw MissingSession()
+                        if (auth.currentSessionOrNull() == null)
+                            auth.importSession(renewed, autoRefresh = true)
+                        current(account)
+                        AdStage.SESSION_RESTORED.record()
+                    }
+                }
+            }
+        }
         val session = current(account)
-        val token = if (session.expiresAt <= Clock.System.now()) refresh(account, session.accessToken)
+        return if (session.expiresAt <= Clock.System.now()) refresh(account, session.accessToken)
             else session.accessToken
+    }
+
+    suspend fun fetch(account: String, native: Boolean = false): LocalMembershipStatus = withContext(Dispatchers.IO) {
+        val token = onlineToken(account)
         val result = withSessionRetry(token, { refresh(account, it) }) {
             request(account, native, it)
         }
@@ -103,10 +132,7 @@ internal object LocalMembershipClient {
     }
 
     private suspend fun rewardRequest(account: String, payload: String): JSONObject = withContext(Dispatchers.IO) {
-        SupabaseClient.auth.awaitInitialization()
-        val session = current(account)
-        val token = if (session.expiresAt <= Clock.System.now()) refresh(account, session.accessToken)
-            else session.accessToken
+        val token = onlineToken(account)
         val response = withSessionRetry(token, { refresh(account, it) }) {
             JSONObject(exchange("/api/rewards", it, payload))
         }

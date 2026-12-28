@@ -10,6 +10,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
@@ -100,85 +105,94 @@ fun PodcastConversationPanel(documentId: String, documentName: String, textPrevi
             modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)) { Text("Create podcast") }
         if(!modelReady) Text("Choose an installed chat model in Models to create a podcast.")
     } else {
-        val total = session.durationMs
-        var drag by remember(documentId, listening) { mutableStateOf<Float?>(null) }
-        val shown = drag?.toLong() ?: session.positionMs
-        Column {
-            Slider(value=shown.coerceIn(0L,total).toFloat(), onValueChange={ drag=it },
-                valueRange=0f..total.coerceAtLeast(1L).toFloat(),enabled=listening && total>0L,
-                onValueChangeFinished={ drag?.let { session.seek(it.toLong()) }; drag=null })
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                Text(clock(shown))
-                Text(if(total>0L) clock(total) else "—:—")
-            }
-        }
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-            TextButton(contentPadding=PaddingValues(3.dp),onClick={
-                val next = listOf(.75f,1f,1.15f,1.25f,1.4f).firstOrNull { it > rate+.01f } ?: .75f
-                rate=next
-                if (listening && !session.paused) session.playFrom(context, active, mobile, next)
-            }) { Text(rate.toString().removeSuffix(".0")+"×",fontWeight=FontWeight.Bold) }
-            IconButton(enabled=listening && total>0,onClick={ session.seek(session.positionMs-15000) }) {
-                SkipFifteen(forward = false)
-            }
-            FilledIconButton(modifier=Modifier.size(64.dp), onClick={
-                when {
-                    !listening -> session.play(context, mobile, rate)
-                    session.paused && rate != session.playbackRate -> session.playFrom(context, active, mobile, rate)
-                    else -> session.togglePlaybackPause()
+        val playing = listening && !session.paused
+        val finished = !listening && session.playbackStage == "Completed"
+        StudyPanel(accent=true) {
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                Surface(shape=RoundedCornerShape(16.dp),color=StudyBlue,contentColor=Color.White) {
+                    Box(Modifier.size(54.dp),contentAlignment=Alignment.Center) {
+                        Icon(Icons.Outlined.GraphicEq,null,Modifier.size(30.dp))
+                    }
                 }
-            }, colors=IconButtonDefaults.filledIconButtonColors(containerColor=StudyBlue,contentColor=Color.White)) {
-                Icon(if(listening && !session.paused) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-                    if(listening && !session.paused) "Pause podcast" else "Play podcast", Modifier.size(36.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(documentName.substringBeforeLast('.').ifBlank { documentName },
+                        style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold,
+                        maxLines=2,overflow=TextOverflow.Ellipsis)
+                    Text(when {
+                        finished -> "Completed"
+                        session.paused -> "Paused"
+                        playing && session.activeSpeakerIndex < 0 -> "Preparing audio…"
+                        playing -> "Playing"
+                        session.resumeTurn > 0 -> "Ready to resume"
+                        else -> "${chapters.size} chapters"
+                    },style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
+                }
+                IconToggleButton(checked=session.bookmarkedTurn==chapter,
+                    onCheckedChange={ session.bookmarkedTurn=if(it) chapter else null }) {
+                    Icon(if(session.bookmarkedTurn==chapter) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
+                        "Bookmark chapter")
+                }
             }
-            IconButton(enabled=listening && total>0,onClick={ session.seek(session.positionMs+15000) }) {
-                SkipFifteen(forward = true)
+            EpisodeTimeline(session)
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly,
+                verticalAlignment=Alignment.CenterVertically) {
+                IconButton(enabled=listening && session.durationMs>0,onClick={ session.seek(session.positionMs-15000) }) {
+                    SkipFifteen(false)
+                }
+                FilledIconButton(modifier=Modifier.size(68.dp), onClick={
+                    when {
+                        !listening -> session.play(context, mobile, rate)
+                        session.paused && rate != session.playbackRate -> session.playFrom(context, active, mobile, rate)
+                        else -> session.togglePlaybackPause()
+                    }
+                }, colors=IconButtonDefaults.filledIconButtonColors(containerColor=StudyBlue,contentColor=Color.White)) {
+                    Icon(when { playing -> Icons.Outlined.Pause; finished -> Icons.Outlined.Replay; else -> Icons.Outlined.PlayArrow },
+                        if(playing) "Pause podcast" else if(finished) "Replay podcast" else "Play podcast", Modifier.size(38.dp))
+                }
+                IconButton(enabled=listening && session.durationMs>0,onClick={ session.seek(session.positionMs+15000) }) {
+                    SkipFifteen(true)
+                }
             }
-            IconToggleButton(checked=session.bookmarkedTurn==chapter,
-                onCheckedChange={ session.bookmarkedTurn=if(it) chapter else null }) {
-                Icon(if(session.bookmarkedTurn==chapter) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
-                    "Bookmark chapter")
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+                TextButton(onClick={
+                    val next = listOf(.75f,1f,1.15f,1.25f,1.4f).firstOrNull { it > rate+.01f } ?: .75f
+                    rate=next
+                    if (playing) session.playFrom(context, active, mobile, next)
+                }) { Text(rate.toString().removeSuffix(".0")+"× speed",fontWeight=FontWeight.Bold) }
+                if (listening) TextButton(onClick=session::stopPlayback) { Text("Stop") }
+                else if (session.resumeTurn>0) TextButton(onClick=session::restartPlayback) { Text("Start over") }
             }
         }
-        if (listening) {
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                Text(when {
-                    session.paused -> "Paused"
-                    session.activeSpeakerIndex < 0 -> "Preparing audio…"
-                    else -> "Playing"
-                }, Modifier.weight(1f), style=MaterialTheme.typography.labelMedium)
-                TextButton(onClick=session::stopPlayback) { Text("Stop") }
-            }
-        } else if (session.resumeTurn>0) TextButton(onClick=session::restartPlayback) { Text("Restart from beginning") }
         session.voiceNotice?.let { Text(it,style=MaterialTheme.typography.bodySmall) }
-        TabRow(selectedTabIndex=if(transcript) 1 else 0,containerColor=Color.Transparent) {
-            listOf("Chapters","Transcript").forEachIndexed { i,label ->
-                Tab(selected=transcript==(i==1),onClick={ transcript=i==1 },text={ Text(label) })
-            }
-        }
+        StudySwitcher(listOf("Chapters","Transcript"), if(transcript) 1 else 0) { transcript=it==1 }
         val rows = if(transcript) turns.indices.toList() else chapters
-        Column {
-            rows.forEach { index ->
+        StudyPanel {
+            rows.forEachIndexed { number,index ->
                 val selected = (if(transcript) active else chapter)==index && (listening || session.resumeTurn>0)
                 val time = session.chapterTimes[index]
+                if (number>0) HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.5f))
                 Row(Modifier.fillMaxWidth().background(
                     if(selected) MaterialTheme.colorScheme.primary.copy(alpha=.13f) else Color.Transparent,
-                    RoundedCornerShape(12.dp)).clickable { goTo(index) }.padding(10.dp,16.dp),
-                    verticalAlignment=Alignment.CenterVertically) {
+                    RoundedCornerShape(12.dp)).clickable { goTo(index) }.padding(6.dp,10.dp),
+                    verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                     if (!transcript) {
-                        Text(time?.let { clock(it) } ?: "%02d".format(chapters.indexOf(index)+1),
-                            style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.width(14.dp))
+                        Surface(shape=RoundedCornerShape(12.dp),color=MaterialTheme.colorScheme.primaryContainer) {
+                            Box(Modifier.size(36.dp),contentAlignment=Alignment.Center) {
+                                if (selected) Icon(Icons.Outlined.GraphicEq,"Current chapter")
+                                else Text("%02d".format(number+1),style=MaterialTheme.typography.labelLarge)
+                            }
+                        }
                     }
-                    Text(turns[index].text,Modifier.weight(1f),color=if(selected) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurface,
-                        fontWeight=if(!transcript || turns[index].speaker==PodcastSpeaker.HOST)
-                            FontWeight.SemiBold else FontWeight.Normal)
-                    if(session.bookmarkedTurn==index) Icon(Icons.Outlined.Bookmark,"Saved chapter",
-                        tint=MaterialTheme.colorScheme.primary)
-                    else if(selected) Icon(Icons.Outlined.GraphicEq,"Current part",tint=MaterialTheme.colorScheme.primary)
+                    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                        if (transcript) Text(if(turns[index].speaker==PodcastSpeaker.HOST) "Host" else "Guest",
+                            color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelMedium)
+                        Text(turns[index].text,style=if(transcript) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleSmall,
+                            maxLines=if(transcript) Int.MAX_VALUE else 3, overflow=TextOverflow.Ellipsis)
+                        if (time!=null) Text(clock(time),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if(session.bookmarkedTurn==index) Icon(Icons.Outlined.Bookmark,"Saved chapter",tint=MaterialTheme.colorScheme.primary)
+                    else if(!transcript) Icon(Icons.Outlined.PlayArrow,"Play chapter",tint=MaterialTheme.colorScheme.primary)
                 }
-                HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.5f))
             }
         }
         if(!listening) OutlinedButton(onClick=::generate,enabled=modelReady && !textPreview.isNullOrBlank()) {
@@ -197,5 +211,43 @@ private fun SkipFifteen(forward: Boolean) {
             Modifier.fillMaxSize().graphicsLayer { scaleX = if (forward) -1f else 1f })
         Text("15", modifier = Modifier.offset(y = 2.dp), style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun EpisodeTimeline(session: PodcastOverviewSession) {
+    val duration = session.durationMs.coerceAtLeast(0L)
+    var drag by remember(session,session.listening) { mutableStateOf<Float?>(null) }
+    val shown = (drag?.toLong() ?: session.positionMs).coerceIn(0L,duration)
+    val ratio = shown.toFloat()/duration.coerceAtLeast(1L)
+    val samples = session.waveform
+    val tint = MaterialTheme.colorScheme.primary
+    val canSeek = session.listening && duration>0
+    Column {
+        Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
+            Canvas(Modifier.fillMaxWidth().height(54.dp).padding(horizontal=6.dp)) {
+                val count=(size.width/5.dp.toPx()).toInt().coerceIn(1,120)
+                val step=size.width/count
+                for (i in 0 until count) {
+                    val level=if(samples.isEmpty()) 0f else samples[i*samples.size/count].coerceIn(0f,1f)
+                    val h=2.dp.toPx()+level*size.height*.37f
+                    val x=(i+.5f)*step
+                    drawLine(tint.copy(alpha=if(x<=ratio*size.width) 1f else .28f),
+                        Offset(x,center.y-h),Offset(x,center.y+h),step*.58f,StrokeCap.Round)
+                }
+                if (canSeek) drawCircle(tint,5.dp.toPx(),Offset(ratio*size.width,center.y))
+            }
+            Slider(value=shown.toFloat(),onValueChange={ drag=it },
+                modifier=Modifier.fillMaxWidth().semantics { contentDescription="Seek podcast" },
+                enabled=canSeek,valueRange=0f..duration.coerceAtLeast(1L).toFloat(),
+                colors=SliderDefaults.colors(thumbColor=Color.Transparent,activeTrackColor=Color.Transparent,
+                    inactiveTrackColor=Color.Transparent,disabledThumbColor=Color.Transparent,
+                    disabledActiveTrackColor=Color.Transparent,disabledInactiveTrackColor=Color.Transparent),
+                onValueChangeFinished={ drag?.let { session.seek(it.toLong()) }; drag=null })
+        }
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+            Text(clock(shown),style=MaterialTheme.typography.labelMedium,color=tint)
+            Text(if(duration>0) clock(duration) else "—:—",style=MaterialTheme.typography.labelMedium)
+        }
     }
 }

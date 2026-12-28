@@ -83,6 +83,7 @@ fun ProfileScreen(
         }
     }
     if (showDeviceReport && user != null) {
+        val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
         DataCubeDialog(
             onDismissRequest = { if (!reportBusy) showDeviceReport = false },
             title = { Text("Device compatibility") },
@@ -91,6 +92,11 @@ fun ProfileScreen(
                     Text("Optional: share your phone model, Android version and AU version with support to help diagnose compatibility. No device identifier or location is sent.")
                     Text(android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL)
                     Text("Android " + android.os.Build.VERSION.RELEASE + " · AU " + au.datacube.app.BuildConfig.VERSION_NAME)
+                    TextButton(onClick={
+                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(
+                            "AU " + au.datacube.app.BuildConfig.VERSION_NAME + " · " + DeliveryTrace.snapshot()))
+                        reportStatus = "Diagnostics copied"
+                    }) { Text("Copy diagnostics") }
                     if (reportStatus.isNotBlank()) Text(reportStatus, style = MaterialTheme.typography.bodySmall)
                     OutlinedButton(onClick = { submitReport(true) }, enabled = !reportBusy) { Text("Remove shared report") }
                 }
@@ -101,6 +107,12 @@ fun ProfileScreen(
     }
 
 
+    var privacyOpen by remember(user?.id) { mutableStateOf(false) }
+    if (privacyOpen && user != null) {
+        DataCubeDialog(onDismissRequest={ privacyOpen=false }, title={ Text("Privacy choices") },
+            text={ Column { NativeAdPrivacy(user.id) } },
+            confirmButton={ TextButton(onClick={ privacyOpen=false }) { Text("Done") } })
+    }
     if (showProfile) {
         DataCubeDialog(
             onDismissRequest = { showProfile = false },
@@ -109,10 +121,6 @@ fun ProfileScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(email.substringBefore('@'), fontWeight = FontWeight.SemiBold)
                     Text(email, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (user != null && au.datacube.app.BuildConfig.NATIVE_APP_ID.isNotBlank()) {
-                        HorizontalDivider()
-                        NativeAdPrivacy(user.id)
-                    }
                 }
             },
             confirmButton = { TextButton(onClick = { showProfile = false }) { Text("Close") } }
@@ -229,7 +237,7 @@ fun ProfileScreen(
             item { SettingsSection("Account") }
             if (user != null) item { SettingsEntry(Icons.Outlined.PersonOutline, "AU personalization", "Response style and saved memories", { showPersonalization = true }) }
             if (user != null) item { SettingsEntry(Icons.Outlined.Info, "Device compatibility", "Optional support report", { showDeviceReport = true }) }
-            item { SettingsEntry(Icons.Outlined.PersonOutline, "Profile & privacy", email, { showProfile = true }) }
+            item { SettingsEntry(Icons.Outlined.PersonOutline, "Profile", email, { showProfile = true }) }
             item {
                 OutlinedButton(
                     onClick = onSignOut,
@@ -241,12 +249,14 @@ fun ProfileScreen(
                 }
             }
             item {
-                Text(
-                    "DataCube AU • " + au.datacube.app.BuildConfig.VERSION_NAME,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(4.dp)
-                )
+                Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
+                    Text("AU " + au.datacube.app.BuildConfig.VERSION_NAME,
+                        style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier=Modifier.weight(1f).padding(4.dp))
+                    if (user != null && au.datacube.app.BuildConfig.NATIVE_APP_ID.isNotBlank()) {
+                        TextButton(onClick={ privacyOpen=true }) { Text("Privacy choices") }
+                    }
+                }
             }
         }
     }

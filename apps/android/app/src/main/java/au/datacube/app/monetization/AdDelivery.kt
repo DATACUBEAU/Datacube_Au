@@ -9,7 +9,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 internal enum class AdStage {
     CONFIG_MISSING, CHECKING, OFFLINE, CHECK_FAILED, CHECK_TIMEOUT, CHECK_NETWORK_ERROR,
-    CHECK_AUTH, CHECK_SESSION, CHECK_HTTP, CHECK_INVALID, ACCOUNT_EXCLUDED, EDITION_DISABLED,
+    CHECK_AUTH, CHECK_SESSION, SESSION_RECOVERY, SESSION_RESTORED, CHECK_HTTP, CHECK_INVALID, ACCOUNT_EXCLUDED, EDITION_DISABLED,
     ELIGIBLE, PREPARING, PRIVACY_UPDATE_ERROR, PRIVACY_BLOCKED,
     READY, SETUP_UNAVAILABLE, SETUP_FAILED, SETUP_TIMEOUT, ACCOUNT_MISMATCH, GATE_BLOCKED,
     REQUEST, SDK_LOAD, REJECTED, LOAD_FAILED, EMPTY, NO_FILL, NETWORK_ERROR, INVALID_REQUEST,
@@ -18,6 +18,7 @@ internal enum class AdStage {
     VISIBLE_BOUNDS, SDK_IMPRESSION, RELEASED, RELEASE_FAILED;
 
     fun record(placement: NativeAdPlacement? = null) {
+        DeliveryTrace.add(this, placement)
         if (runCatching { Log.isLoggable("AuDelivery", Log.DEBUG) }.getOrDefault(false)) {
             Log.d("AuDelivery", "${placement?.name ?: "SESSION"} $name")
         }
