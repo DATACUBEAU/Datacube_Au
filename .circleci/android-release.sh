@@ -64,10 +64,9 @@ for edition in website oppo; do
         echo "Expected ARM64-only APK; found: ${abis[*]:-none}" >&2
         exit 1
     fi
-    if [[ "$(tr -d ':[:space:]' < ../../public/.well-known/assetlinks.json | grep -o "$expected_sha256" || true)" != "$expected_sha256" ]]; then
-        echo "assetlinks.json does not contain the APK signing certificate" >&2
-        exit 1
-    fi
+    python3 scripts/verify_ad_channels.py --public ../../public --sha256 "$observed_sha256" \
+        --edition "$edition" --config "app/build/$edition-review/ad-config.json" \
+        --apk "$apk" --manifest "$report/merged-manifest.txt" | tee "$report/ad-configuration.txt"
     cp "app/build/$edition-review/runtime-modules.txt" "$report/runtime-modules.txt"
     bash ../../.circleci/check-native-provider.sh "$edition" "$report/runtime-modules.txt"
     (cd "$report" && sha256sum "DataCube-AU-$edition-arm64.apk" > apk-sha256.txt)

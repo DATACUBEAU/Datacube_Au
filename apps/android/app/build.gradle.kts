@@ -277,5 +277,14 @@ tasks.register("writeReleaseRuntimeInventory") {
         val inventory = layout.buildDirectory.file("$distributionChannel-review/runtime-modules.txt").get().asFile
         inventory.parentFile.mkdirs()
         inventory.writeText(modules.joinToString("\n", postfix = "\n"))
+        // Capture only the effective public placement fields. No signing or session data.
+        val fields = mapOf(
+            "DISTRIBUTION_CHANNEL" to distributionChannel,
+            "NATIVE_APP_ID" to adAppId,
+            "NATIVE_UNIT" to nativeUnit,
+            "WELCOME_AD_UNIT" to welcomeAdUnit,
+            "REWARDED_UNIT" to rewardedUnit
+        )
+        inventory.resolveSibling("ad-config.json").writeText(groovy.json.JsonOutput.toJson(fields))
     }
 }
