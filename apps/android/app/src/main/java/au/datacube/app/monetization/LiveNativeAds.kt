@@ -69,7 +69,6 @@ internal fun NativeAdPrivacy(account: String) {
     val activity = LocalContext.current.hostActivity() ?: return
     val prefs = activity.choices()
     val restricted = remember(account, consentRevision) { !prefs.getBoolean(account, true) }
-    Text("Free memberships include ads. Ad-free memberships do not.", style = MaterialTheme.typography.bodySmall)
     if (restricted) TextButton(onClick = {
         // Only an explicit user action can undo a refusal saved by older releases.
         // Retain this explicit choice so it can be withdrawn again.
@@ -79,78 +78,91 @@ internal fun NativeAdPrivacy(account: String) {
     if (!restricted && prefs.contains(account)) TextButton(onClick = {
         prefs.edit().putBoolean(account, false).apply()
         consentRevision++
-    }) { Text("Withdraw previous consent") }
+    }) { Text("Withdraw ad consent") }
     if (!restricted) TextButton(onClick = {
         runCatching { AdProvider.privacy(activity) { consentRevision++ } }
-    }) { Text("Ad privacy options") }
+    }) { Text("Ad choices") }
+}
+
+internal val LocalMembership = compositionLocalOf<MembershipView?> { null }
+
+// One foreground check feeds both Settings and every ad placement.
+@Composable
+internal fun rememberMembership(account: String, visible: Boolean): MembershipView {
+    val activity = LocalContext.current.hostActivity() ?: return MembershipView(account)
+    val state by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    if (!visible || state != Lifecycle.State.RESUMED) return MembershipView(account)
+    val network = rememberAdNetwork(activity)
+    val auth by au.datacube.app.auth.SupabaseClient.auth.sessionStatus.collectAsState()
+    // Recheck immediately after SDK session restoration, even during backoff.
+    val onlineAccount = (auth as? io.github.jan.supabase.auth.status.SessionStatus.Authenticated)?.session?.user?.id
+    return key(account, activity, network, onlineAccount) {
+        val result by produceState(MembershipView(account)) {
+            var retry = 5_000L
+            while (true) {
+                if (!activity.online()) {
+                    value = MembershipView(account, pending = "Offline")
+                    AdStage.OFFLINE.record()
+                    kotlinx.coroutines.delay(5_000L)
+                    continue
+                }
+                AdStage.CHECKING.record()
+                try {
+                    val status = LocalMembershipClient.fetch(account, native = true)
+                    value = MembershipView(account, status)
+                    when {
+                        status.nativeAllowed -> AdStage.ELIGIBLE
+                        status.plan == "free" -> AdStage.EDITION_DISABLED
+                        else -> AdStage.ACCOUNT_EXCLUDED
+                    }.record()
+                    retry = 5_000L
+                    kotlinx.coroutines.delay(300_000L)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (failure: Exception) {
+                    val stage = when (failure) {
+                        is LocalMembershipClient.MembershipUnauthorized -> AdStage.CHECK_AUTH
+                        is LocalMembershipClient.MissingSession -> AdStage.CHECK_SESSION
+                        is LocalMembershipClient.ServiceFailure -> AdStage.CHECK_HTTP
+                        is java.net.SocketTimeoutException -> AdStage.CHECK_TIMEOUT
+                        is java.io.IOException -> AdStage.CHECK_NETWORK_ERROR
+                        is org.json.JSONException, is IllegalArgumentException -> AdStage.CHECK_INVALID
+                        else -> AdStage.CHECK_FAILED
+                    }
+                    stage.record()
+                    val signIn = stage == AdStage.CHECK_AUTH || stage == AdStage.CHECK_SESSION
+                    value = MembershipView(account, pending = if (signIn) "Sign in again" else "Unavailable")
+                    kotlinx.coroutines.delay(retry)
+                    retry = (retry * 2).coerceAtMost(60_000L)
+                }
+            }
+        }
+        result
+    }
 }
 
 @Composable
-internal fun rememberProductionAds(account: String, visible: Boolean): NativeAdSession? {
-    if (BuildConfig.DEBUG) return null
+internal fun rememberProductionAds(account: String, membership: MembershipView): NativeAdSession? {
+    if (BuildConfig.DEBUG || !membership.allowsAdsFor(account)) return null
     if (BuildConfig.NATIVE_APP_ID.isBlank()) {
         LaunchedEffect(Unit) { AdStage.CONFIG_MISSING.record() }
         return null
     }
     val activity = LocalContext.current.hostActivity() ?: return null
-    val state by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
-    if (!visible || state != Lifecycle.State.RESUMED) return null
     val config = remember { NativeAdConfiguration.current().copy(mode = AdServingMode.LIVE) }
-    val prefs = activity.choices()
-    val networkAllowed = remember(account, consentRevision) {
-        prefs.getBoolean(account, true)
+    val networkAllowed = remember(account, consentRevision) { activity.choices().getBoolean(account, true) }
+    if (!networkAllowed) {
+        LaunchedEffect(account) { AdStage.PRIVACY_BLOCKED.record() }
+        return null
     }
-    val network = rememberAdNetwork(activity)
-    return key(account, activity, consentRevision, network) {
-        productionSession(account, activity, config, networkAllowed)
+    return key(account, activity, consentRevision) {
+        productionSession(account, activity, config, networkAllowed, membership.allowsAdsFor(account))
     }
 }
 
 @Composable
 private fun productionSession(account: String, activity: Activity, config: NativeAdConfiguration,
-    networkAllowed: Boolean): NativeAdSession? {
-    var eligible by remember(account, activity) { mutableStateOf(false) }
-    LaunchedEffect(account, activity) {
-        AdStage.CHECKING.record()
-        var retryDelay = 5_000L
-        while (true) {
-            if (!activity.online()) {
-                eligible = false
-                AdStage.OFFLINE.record()
-                kotlinx.coroutines.delay(5_000L)
-                continue
-            }
-            val membership = try {
-                LocalMembershipClient.fetch(account, native = true)
-            } catch (e: CancellationException) { throw e }
-            catch (failure: Exception) {
-                when (failure) {
-                    is java.net.SocketTimeoutException -> AdStage.CHECK_TIMEOUT
-                    is java.io.IOException -> AdStage.CHECK_NETWORK_ERROR
-                    is org.json.JSONException, is IllegalArgumentException -> AdStage.CHECK_INVALID
-                    else -> AdStage.CHECK_FAILED
-                }.record()
-                eligible = false
-                kotlinx.coroutines.delay(retryDelay)
-                retryDelay = (retryDelay * 2).coerceAtMost(60_000L)
-                continue
-            }
-            eligible = membership.nativeAllowed
-            retryDelay = 5_000L
-            when {
-                eligible -> AdStage.ELIGIBLE
-                membership.plan == "free" -> AdStage.EDITION_DISABLED
-                else -> AdStage.ACCOUNT_EXCLUDED
-            }.record()
-            // Recheck in long-lived screens as well as on foreground entry.
-            kotlinx.coroutines.delay(300_000L)
-        }
-    }
-    if (!eligible) return null
-    if (!networkAllowed) {
-        LaunchedEffect(account) { AdStage.PRIVACY_BLOCKED.record() }
-        return null
-    }
+    networkAllowed: Boolean, eligible: Boolean): NativeAdSession? {
     val session by produceState<NativeAdSession?>(null, account, activity, consentRevision) {
         while (true) {
             try {
@@ -164,7 +176,7 @@ private fun productionSession(account: String, activity: Activity, config: Nativ
                     AdStage.SETUP_UNAVAILABLE.record()
                     value = null
                     // Do not repeatedly reopen a provider privacy form.
-                    if (adapter == null && config.channel == DistributionAdChannel.OPPO) return@produceState
+                    if (returned && adapter == null && config.channel == DistributionAdChannel.OPPO) return@produceState
                     kotlinx.coroutines.delay(60_000L)
                     continue
                 }

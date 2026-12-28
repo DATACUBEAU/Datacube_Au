@@ -50,27 +50,17 @@ fun ProfileScreen(
     val email = user?.email ?: "—"
     val listState=rememberLazyListState()
     val tourTarget=LocalAuSpotlight.current?.activeTarget
-    LaunchedEffect(tourTarget) { if(tourTarget==TourTarget.MODELS) listState.scrollToItem(6) }
+    LaunchedEffect(tourTarget) { if(tourTarget==TourTarget.MODELS) listState.scrollToItem(5) }
     var showRuntime by remember { mutableStateOf(false) }
     if (showRuntime) AuRuntimeSettingsDialog { showRuntime = false }
     var showVoice by remember { mutableStateOf(false) }
     if (showVoice) au.datacube.app.ui.common.AuVoiceSettings { showVoice = false }
     var showProfile by remember { mutableStateOf(false) }
-    var showAdPrivacy by remember(user?.id) { mutableStateOf(false) }
-    if (showAdPrivacy && user != null) {
-        DataCubeDialog(
-            onDismissRequest = { showAdPrivacy = false },
-            title = { Text("Ad privacy") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { NativeAdPrivacy(user.id) } },
-            confirmButton = { TextButton(onClick = { showAdPrivacy = false }) { Text("Done") } }
-        )
-    }
+    val supportsRewards = user != null && LocalRewardHost.current?.account == user.id
     var showRewards by remember(user?.id) { mutableStateOf(false) }
-    if (showRewards && user != null) key(user.id) {
+    if (supportsRewards && showRewards && user != null) key(user.id) {
         RewardUsageSheet(user.id, onOpenUsage) { showRewards = false }
     }
-    var showMembership by remember(user?.id) { mutableStateOf(false) }
-    if (showMembership && user != null) LocalMembershipDialog(user.id) { showMembership = false }
     var showBackups by remember { mutableStateOf(false) }
     var showPersonalization by remember(user?.id) { mutableStateOf(false) }
     if (showPersonalization && user != null) AuPersonalizationDialog(user.id) { showPersonalization = false }
@@ -119,6 +109,10 @@ fun ProfileScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(email.substringBefore('@'), fontWeight = FontWeight.SemiBold)
                     Text(email, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (user != null && au.datacube.app.BuildConfig.NATIVE_APP_ID.isNotBlank()) {
+                        HorizontalDivider()
+                        NativeAdPrivacy(user.id)
+                    }
                 }
             },
             confirmButton = { TextButton(onClick = { showProfile = false }) { Text("Close") } }
@@ -203,15 +197,18 @@ fun ProfileScreen(
                     }
                 }
             }
-            item { SettingsSection("Membership") }
-            if (user != null) item { SettingsEntry(Icons.Outlined.CreditCard, "Membership status", "Check your account plan online", { showMembership = true }) }
+            item { MembershipHeader(user?.id) }
             if (user != null) item {
-                SettingsEntry(Icons.Outlined.BarChart, "Rewards & usage",
+                if (supportsRewards) SettingsEntry(Icons.Outlined.BarChart, "Rewards & usage",
                     "Balances and timers", { showRewards = true })
+                else SettingsEntry(Icons.Outlined.BarChart, "Usage", "View usage on the website", onOpenUsage)
             }
             item {
                 SettingsEntry(Icons.Outlined.CreditCard, "Plan & billing",
                     "Manage your subscription on the website", onOpenSubscription)
+            }
+            if (nativeAd != null) item(key = NativeAdPlacement.SETTINGS) {
+                NativeAdCard(nativeAd, onDismiss = { adDismissed = true })
             }
             item { SettingsSection("On-device") }
             item {
@@ -230,12 +227,9 @@ fun ProfileScreen(
             item { SettingsSection("App updates") }
             item { UpdateSettingsCard() }
             item { SettingsSection("Account") }
-            if (au.datacube.app.BuildConfig.NATIVE_APP_ID.isNotBlank() && user != null) item {
-                SettingsEntry(Icons.Outlined.Info, "Ad privacy", "Manage privacy preferences", { showAdPrivacy = true })
-            }
             if (user != null) item { SettingsEntry(Icons.Outlined.PersonOutline, "AU personalization", "Response style and saved memories", { showPersonalization = true }) }
             if (user != null) item { SettingsEntry(Icons.Outlined.Info, "Device compatibility", "Optional support report", { showDeviceReport = true }) }
-            item { SettingsEntry(Icons.Outlined.PersonOutline, "Profile", email, { showProfile = true }) }
+            item { SettingsEntry(Icons.Outlined.PersonOutline, "Profile & privacy", email, { showProfile = true }) }
             item {
                 OutlinedButton(
                     onClick = onSignOut,
@@ -245,9 +239,6 @@ fun ProfileScreen(
                     Spacer(Modifier.width(8.dp))
                     Text("Sign out")
                 }
-            }
-            if (nativeAd != null) item(key = NativeAdPlacement.SETTINGS) {
-                NativeAdCard(nativeAd, onDismiss = { adDismissed = true })
             }
             item {
                 Text(

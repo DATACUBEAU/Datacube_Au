@@ -55,9 +55,12 @@ internal object LocalMembershipClient {
 
     private val refreshLock = Mutex()
 
-    private fun current(account: String) = checkNotNull(SupabaseClient.auth.currentSessionOrNull()) {
-        "Online session unavailable"
-    }.also { check(it.user?.id == account && it.accessToken.isNotBlank()) }
+    internal class MissingSession : Exception()
+    internal class ServiceFailure(val status: Int) : Exception()
+
+    private fun current(account: String) = SupabaseClient.auth.currentSessionOrNull()
+        ?.takeIf { it.user?.id == account && it.accessToken.isNotBlank() }
+        ?: throw MissingSession()
 
     private suspend fun refresh(account: String, rejected: String): String = refreshLock.withLock {
         // The SDK or another membership request may already have rotated the token.
@@ -128,7 +131,7 @@ internal object LocalMembershipClient {
             connection.useCaches = false
             connection.requestMethod = if (payload == null) "GET" else "POST"
             connection.connectTimeout = 10_000
-            connection.readTimeout = 10_000
+            connection.readTimeout = 20_000
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("Authorization", "Bearer " + token)
             if (payload != null) {
@@ -140,7 +143,7 @@ internal object LocalMembershipClient {
             }
             val code = connection.responseCode
             if (code == 401) throw MembershipUnauthorized()
-            check(code == 200) { "Membership HTTP $code" }
+            if (code != 200) throw ServiceFailure(code)
             val raw = connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
                 val result = StringBuilder()
                 val block = CharArray(1024)

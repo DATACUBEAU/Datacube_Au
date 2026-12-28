@@ -679,9 +679,10 @@ private fun AuthenticatedWorkspace(
     val preloadWelcome = !welcome.displayed && (welcome.pending || documents.isEmpty()) &&
         tourStep == null && currentRoute in listOf(Screen.Home.route, Screen.Documents.route,
             Screen.Collection.route, Screen.Discs.route, Screen.CollectionChat.route, Screen.Document.route)
-    val adSession = au.datacube.app.monetization.rememberProductionAds(accountId,
+    val membership = au.datacube.app.monetization.rememberMembership(accountId,
         preloadWelcome || showWelcome || (tourStep == null && (BuildConfig.REWARDED_UNIT.isNotBlank() ||
             currentRoute in listOf(Screen.Home.route, Screen.Documents.route, Screen.Settings.route))))
+    val adSession = au.datacube.app.monetization.rememberProductionAds(accountId, membership)
     au.datacube.app.monetization.ImportWelcome(
         welcome, adSession, preloadWelcome, showWelcome
     ) { welcomeEntry = null }
@@ -694,6 +695,7 @@ private fun AuthenticatedWorkspace(
     CompositionLocalProvider(au.datacube.app.monetization.LocalRewardHost provides rewardHost,
         LocalAuSpotlight provides if(tourStep!=null) tour else null,
         au.datacube.app.monetization.LocalAttachmentImported provides attachmentImported,
+        au.datacube.app.monetization.LocalMembership provides membership,
         au.datacube.app.monetization.LocalNativeAdSession provides adSession) {
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().then(if(tourStep!=null) Modifier.clearAndSetSemantics {} else Modifier)) {
