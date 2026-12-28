@@ -151,60 +151,62 @@ internal fun ImportWelcome(
             }
         }
 
-        if (!requested) return@key
-        // Bound the wait even when eligibility, connectivity or SDK setup is
-        // unavailable. Never mark a timeout as a display or open an ad later.
-        LaunchedEffect(attempt, showing, ticket != null && owner != null, unavailable) {
-            if (showing || (ticket != null && owner != null)) return@LaunchedEffect
-            if (unavailable) {
-                delay(5_000L) // Leave time for Retry even on a load timeout.
-                if (ticket == null || !active()) done()
-            } else {
-                delay(WAIT_MS)
-                if (!active()) done() else if (ticket == null) unavailable = true
+        if (requested) {
+            // Bound the wait even when eligibility, connectivity or SDK setup is
+            // unavailable. Never mark a timeout as a display or open an ad later.
+            LaunchedEffect(attempt, showing, ticket != null && owner != null, unavailable) {
+                if (showing || (ticket != null && owner != null)) return@LaunchedEffect
+                if (unavailable) {
+                    delay(5_000L) // Leave time for Retry even on a load timeout.
+                    if (ticket == null || !active()) done()
+                } else {
+                    delay(WAIT_MS)
+                    if (!active()) done() else if (ticket == null) unavailable = true
+                }
+            }
+            if (owner != null) {
+                val ready = ticket
+                val retryable = !showing && ready == null && unavailable
+                DataCubeDialog(
+                    onDismissRequest = {},
+                    title = { Text("Welcome to DataCube AU", style = MaterialTheme.typography.titleLarge) },
+                    text = {
+                        when {
+                            showing -> Text("Opening ad…")
+                            ready != null -> Text("Upload complete. Watch an ad to continue.")
+                            retryable -> Text("Upload saved. Retry now or on your next upload.")
+                            else -> {
+                                Text("Upload saved. Loading ad…")
+                                LinearProgressIndicator()
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        when {
+                            ready != null -> Button(onClick = {
+                                if (showing || ticket !== ready) return@Button
+                                if (!active()) {
+                                    done()
+                                    return@Button
+                                }
+                                showing = true
+                                attempt++
+                                ticket = null
+                                displayOnce(ready, history) {
+                                    unavailable = true
+                                    showing = false
+                                }
+                            }) { Text("Watch ad") }
+                            retryable -> Button(onClick = {
+                                if (!unavailable || showing || ticket != null) return@Button
+                                unavailable = false
+                                attempt++
+                            }) { Text("Retry") }
+                            else -> Unit
+                        }
+                    }
+                )
             }
         }
-        if (owner == null) return@key
-        val ready = ticket
-        val retryable = !showing && ready == null && unavailable
-        DataCubeDialog(
-            onDismissRequest = {},
-            title = { Text("Welcome to DataCube AU", style = MaterialTheme.typography.titleLarge) },
-            text = {
-                when {
-                    showing -> Text("Opening ad…")
-                    ready != null -> Text("Upload complete. Watch an ad to continue.")
-                    retryable -> Text("Upload saved. Retry now or on your next upload.")
-                    else -> {
-                        Text("Upload saved. Loading ad…")
-                        LinearProgressIndicator()
-                    }
-                }
-            },
-            confirmButton = {
-                when {
-                    ready != null -> Button(onClick = {
-                        if (showing || ticket !== ready) return@Button
-                        if (!active()) {
-                            done()
-                            return@Button
-                        }
-                        showing = true
-                        attempt++
-                        ticket = null
-                        displayOnce(ready, history) {
-                            unavailable = true
-                            showing = false
-                        }
-                    }) { Text("Watch ad") }
-                    retryable -> Button(onClick = {
-                        if (!unavailable || showing || ticket != null) return@Button
-                        unavailable = false
-                        attempt++
-                    }) { Text("Retry") }
-                    else -> Unit
-                }
-            }
-        )
     }
 }
