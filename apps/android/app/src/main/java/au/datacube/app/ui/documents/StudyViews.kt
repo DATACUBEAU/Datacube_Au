@@ -17,6 +17,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import au.datacube.app.ui.common.AuDiagramInspector
 import au.datacube.app.ui.common.AuRichResponse
 import au.datacube.app.ui.common.AuResponseBlock
 import au.datacube.app.ui.common.AuResponseParser
@@ -75,13 +76,27 @@ internal fun NoteSheet(sections: List<GeneratedStudySection>, name: String, diag
         val topics = map?.second ?: body.ifEmpty { sections }.map { section ->
             section.topic.ifBlank { "Key terms" } to emptyList<String>()
         }
-        ConceptBranches(map?.first ?: title, topics.map { (label, children) ->
+        val root = map?.first ?: take?.details?.substringBefore('\n')?.takeIf {
+            it.length in 1..150 && topics.any { topic -> topic.first.equals(title, true) }
+        }?.replace("**", "") ?: title
+        val branches = topics.map { (label, children) ->
             val details = sections.firstOrNull { it.topic.equals(label, true) }?.details.orEmpty()
-            label to children.ifEmpty {
+            val terms = children.ifEmpty {
                 bold.findAll(details).map { it.groupValues[1] }.distinct().take(3).toList()
-                    .ifEmpty { StudyFormat.terms(details, 3) }
             }
-        })
+            // Preserve a complete explanation when the model supplied no emphasized terms.
+            val preview = details.lineSequence().firstOrNull { it.isNotBlank() }
+                ?.trim()?.removePrefix("- ")?.takeIf { it.isNotBlank() }
+            ConceptBranch(label, terms.ifEmpty { listOfNotNull(preview) }, details)
+        }
+        if (branches.isNotEmpty()) {
+            Text("Pinch to zoom · Tap a topic to explore", style = MaterialTheme.typography.bodySmall)
+            key(root, branches) {
+                AuDiagramInspector(root, paperWidth = (branches.size * 164 + 20).dp) {
+                    ConceptBranches(root, branches)
+                }
+            }
+        } else Text("No topics available yet.")
         return
     }
     Row(verticalAlignment=Alignment.CenterVertically) {
@@ -144,43 +159,57 @@ internal fun studyMap(block: String): Pair<String, List<Pair<String, List<String
     }
 }
 
+private data class ConceptBranch(val label: String, val terms: List<String>, val explanation: String)
+
 @Composable
-private fun ConceptBranches(title: String, topics: List<Pair<String, List<String>>>) {
-    if (topics.isEmpty()) return
-    val wire = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha=.6f)
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val width = maxOf(maxWidth, (topics.size * 148).dp)
-        val scroll = rememberScrollState()
-        LaunchedEffect(scroll.maxValue) {
-            if (scroll.maxValue in 1 until Int.MAX_VALUE) scroll.scrollTo(scroll.maxValue / 2)
-        }
-        Row(Modifier.horizontalScroll(scroll)) {
-            Column(Modifier.width(width),horizontalAlignment=Alignment.CenterHorizontally) {
-                Text(title,Modifier.widthIn(max=244.dp).background(StudyBlue.copy(alpha=.1f),RoundedCornerShape(16.dp))
-                    .border(1.dp,StudyBlue.copy(alpha=.5f),RoundedCornerShape(16.dp)).padding(16.dp),
-                    textAlign=TextAlign.Center, fontWeight=FontWeight.Bold)
-                Canvas(Modifier.fillMaxWidth().height(40.dp)) {
-                    val mid=size.width/2
-                    drawLine(wire,Offset(mid,0f),Offset(mid,size.height/2),1.3.dp.toPx())
-                    repeat(topics.size) { i ->
-                        val x=(i+.5f)*size.width/topics.size
-                        drawLine(wire,Offset(mid,size.height/2),Offset(x,size.height/2),1.3.dp.toPx())
-                        drawLine(wire,Offset(x,size.height/2),Offset(x,size.height),1.3.dp.toPx())
+private fun ConceptBranches(title: String, topics: List<ConceptBranch>) {
+    val wire = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .6f)
+    var selected by remember(topics) { mutableStateOf<ConceptBranch?>(null) }
+    selected?.let { topic ->
+        AlertDialog(
+            onDismissRequest = { selected = null },
+            title = { Text(topic.label, maxLines = 3) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (topic.explanation.isNotBlank()) AuRichResponse(topic.explanation)
+                    else {
+                        Text(title, style = MaterialTheme.typography.labelLarge)
+                        topic.terms.forEach { Text("• $it") }
                     }
                 }
-                Row(Modifier.fillMaxWidth()) {
-                    topics.forEachIndexed { i, (topic, words) ->
-                        val color = palette[i%palette.size]
-                        Column(Modifier.weight(1f).padding(horizontal=5.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                            Text(topic,Modifier.fillMaxWidth().background(color.copy(alpha=.12f),RoundedCornerShape(14.dp))
-                                .border(1.dp,color.copy(alpha=.6f),RoundedCornerShape(14.dp)).padding(10.dp),
-                                textAlign=TextAlign.Center,fontWeight=FontWeight.SemiBold)
-                            words.forEach { term ->
-                                Box(Modifier.height(14.dp).width(1.dp).background(wire))
-                                Text(term,Modifier.background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha=.6f),
-                                    RoundedCornerShape(12.dp)).padding(10.dp),textAlign=TextAlign.Center)
-                            }
-                        }
+            },
+            confirmButton = { TextButton(onClick = { selected = null }) { Text("Done") } }
+        )
+    }
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(title, Modifier.widthIn(max = 316.dp).background(StudyBlue.copy(alpha = .1f), RoundedCornerShape(16.dp))
+            .border(1.dp, StudyBlue.copy(alpha = .5f), RoundedCornerShape(16.dp)).padding(14.dp),
+            textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
+        Canvas(Modifier.fillMaxWidth().height(36.dp)) {
+            val mid = size.width / 2
+            val gap = size.width / topics.size
+            drawLine(wire, Offset(mid, 0f), Offset(mid, size.height / 2), 1.5.dp.toPx())
+            drawLine(wire, Offset(gap / 2, size.height / 2),
+                Offset(size.width - gap / 2, size.height / 2), 1.5.dp.toPx())
+            topics.indices.forEach { i ->
+                val x = (i + .5f) * gap
+                drawLine(wire, Offset(x, size.height / 2), Offset(x, size.height), 1.5.dp.toPx())
+            }
+        }
+        Row(Modifier.fillMaxWidth()) {
+            topics.forEachIndexed { i, topic ->
+                val color = palette[i % palette.size]
+                Column(Modifier.weight(1f).padding(horizontal = 5.dp)
+                    .clickable(onClickLabel = "Explore ${topic.label}") { selected = topic },
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(topic.label, Modifier.fillMaxWidth().background(color.copy(alpha = .12f), RoundedCornerShape(14.dp))
+                        .border(1.dp, color.copy(alpha = .6f), RoundedCornerShape(14.dp)).padding(12.dp),
+                        textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold)
+                    topic.terms.forEach { term ->
+                        Box(Modifier.height(12.dp).width(1.dp).background(wire))
+                        Text(term, Modifier.background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .6f),
+                            RoundedCornerShape(12.dp)).padding(10.dp), textAlign = TextAlign.Center,
+                            maxLines = 5, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     }
                 }
             }
