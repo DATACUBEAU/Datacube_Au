@@ -101,13 +101,25 @@ fun PodcastConversationPanel(documentId: String, documentName: String, textPrevi
     if (session.generating) {
         LinearProgressIndicator(Modifier.fillMaxWidth())
         Text(session.stage.ifBlank { "Writing your episode…" })
-        TextButton(onClick=session::stop) { Text("Stop") }
-    } else if (turns.isEmpty()) {
-        Text("Hear the key idea, a worked example and a takeaway. Replay anytime for free.")
-        Button(onClick=::generate, enabled=modelReady && !textPreview.isNullOrBlank(),
-            modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)) { Text("Create podcast") }
-        if(!modelReady) Text("Choose an installed chat model in Models to create a podcast.")
+        TextButton(onClick=session::stopWriting) { Text("Stop writing") }
+    }
+    if (session.canContinue) {
+        Text("${turns.size} of ${session.totalChapters} chapters saved")
+        Button(enabled = !listening && modelReady && !textPreview.isNullOrBlank(),
+            onClick = { session.continueLesson(context, documentName, textPreview.orEmpty()) }) {
+            Text("Finish lesson for free")
+        }
+    }
+    if (turns.isEmpty() || session.replacing) {
+        if (!session.generating) {
+            LessonDepth(session)
+            Text("Hear the key idea, a worked example and a takeaway. Replay anytime for free.")
+            Button(onClick=::generate, enabled=modelReady && !textPreview.isNullOrBlank(),
+                modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)) { Text("Create podcast") }
+            if(!modelReady) Text("Choose an installed chat model in Models to create a podcast.")
+        }
     } else {
+        val waiting = session.resumeTurn !in turns.indices
         val playing = listening && !session.paused
         val finished = !listening && session.playbackStage == "Completed"
         StudyPanel(accent=true) {
@@ -122,12 +134,13 @@ fun PodcastConversationPanel(documentId: String, documentName: String, textPrevi
                         style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold,
                         maxLines=2,overflow=TextOverflow.Ellipsis)
                     Text(when {
+                        waiting -> if (session.generating) "Preparing the next chapter" else "End of saved chapters"
                         finished -> "Completed"
                         session.paused -> "Paused"
                         playing && session.activeSpeakerIndex < 0 -> "Preparing audio…"
                         playing -> "Playing"
                         session.resumeTurn > 0 -> "Ready to resume"
-                        else -> "${chapters.size} chapters"
+                        else -> if (chapters.size == 1) "Ready to play" else "${chapters.size} chapters"
                     },style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
                 }
                 IconToggleButton(checked=session.bookmarkedTurn==chapter,
@@ -136,13 +149,16 @@ fun PodcastConversationPanel(documentId: String, documentName: String, textPrevi
                         if(session.bookmarkedTurn==chapter) "Remove chapter bookmark" else "Bookmark chapter")
                 }
             }
-            EpisodeTimeline(session)
+            if (session.totalChapters > 0 && !waiting && !finished) {
+                Text("Chapter ${chapter + 1} of ${session.totalChapters}", style = MaterialTheme.typography.labelMedium)
+            }
+            if (!waiting) EpisodeTimeline(session)
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly,
                 verticalAlignment=Alignment.CenterVertically) {
                 IconButton(enabled=listening && session.durationMs>0,onClick={ session.seek(session.positionMs-15000) }) {
                     SkipFifteen(false)
                 }
-                FilledIconButton(modifier=Modifier.size(68.dp), onClick={
+                FilledIconButton(modifier=Modifier.size(68.dp), enabled = !waiting, onClick={
                     when {
                         !listening -> session.play(context, mobile, rate)
                         session.paused && rate != session.playbackRate -> session.playFrom(context, active, mobile, rate)
@@ -174,6 +190,10 @@ fun PodcastConversationPanel(documentId: String, documentName: String, textPrevi
                 val selected = (if(transcript) active else chapter)==index && (listening || session.resumeTurn>0)
                 val time = session.chapterTimes[index]
                 if (number>0) HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.5f))
+                if (session.totalChapters > PodcastLessonPlan.PER_EPISODE && index % PodcastLessonPlan.PER_EPISODE == 0) {
+                    Text("Episode ${index / PodcastLessonPlan.PER_EPISODE + 1}",
+                        style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                }
                 Row(Modifier.fillMaxWidth().background(
                     if(selected) MaterialTheme.colorScheme.primary.copy(alpha=.13f) else Color.Transparent,
                     RoundedCornerShape(12.dp)).clickable { goTo(index) }.padding(6.dp,10.dp),
@@ -191,20 +211,48 @@ fun PodcastConversationPanel(documentId: String, documentName: String, textPrevi
                             color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelMedium)
                         Text(if (transcript) turns[index].text else turns[index].text.substringBefore(". ").take(96),style=if(transcript) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleSmall,
                             maxLines=if(transcript) Int.MAX_VALUE else 3, overflow=TextOverflow.Ellipsis)
-                        if (time!=null) Text(clock(time),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (session.totalChapters == 0 && time!=null) Text(clock(time),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if(session.bookmarkedTurn==index) Icon(Icons.Outlined.Bookmark,"Saved chapter",tint=MaterialTheme.colorScheme.primary)
                     else if(!transcript) Icon(Icons.Outlined.PlayArrow,"Play chapter",tint=MaterialTheme.colorScheme.primary)
                 }
             }
         }
-        if(!listening) OutlinedButton(onClick=::generate,enabled=modelReady && !textPreview.isNullOrBlank()) {
-            Icon(Icons.Outlined.Refresh,null)
-            Text("Regenerate")
+        if (!listening && !session.generating) {
+            LessonDepth(session)
+            OutlinedButton(onClick=::generate,enabled=modelReady && !textPreview.isNullOrBlank()) {
+                Icon(Icons.Outlined.Refresh,null)
+                Text("Regenerate")
+            }
         }
     }
     session.error?.let { Text(it,color=MaterialTheme.colorScheme.error) }
     session.playbackError?.let { Text(it,color=MaterialTheme.colorScheme.error) }
+}
+
+@Composable
+private fun LessonDepth(session: PodcastOverviewSession) {
+    var expanded by remember(session) { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { expanded = true }) {
+            Text(session.depth.label)
+            Icon(Icons.Outlined.ArrowDropDown, "Choose lesson depth")
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            PodcastDepth.entries.forEach { depth ->
+                DropdownMenuItem(text = { Text(depth.label) }, onClick = {
+                    session.depth = depth
+                    expanded = false
+                })
+            }
+        }
+    }
+    Text(when (session.depth) {
+        PodcastDepth.AUTO -> "Length adapts to the material."
+        PodcastDepth.QUICK -> "Key ideas in one or two chapters."
+        PodcastDepth.STANDARD -> "A guided overview with examples."
+        PodcastDepth.DEEP -> "More detail across the document, in up to 36 chapters."
+    }, style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
@@ -220,7 +268,7 @@ private fun SkipFifteen(forward: Boolean) {
 @Composable
 private fun EpisodeTimeline(session: PodcastOverviewSession) {
     val duration = session.durationMs.coerceAtLeast(0L)
-    var drag by remember(session,session.listening,session.playbackRate) { mutableStateOf<Float?>(null) }
+    var drag by remember(session,session.listening,session.playbackRate,session.resumeTurn) { mutableStateOf<Float?>(null) }
     val shown = (drag?.toLong() ?: session.positionMs).coerceIn(0L,duration)
     val ratio = shown.toFloat()/duration.coerceAtLeast(1L)
     val samples = session.waveform

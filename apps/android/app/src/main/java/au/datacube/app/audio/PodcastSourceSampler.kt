@@ -10,7 +10,7 @@ import kotlinx.coroutines.ensureActive
 
 /**
  * Selects representative source evidence from different positions in large
- * extracted documents. Reads at most 12 × 9 KiB, never loads a 20 MB book
+ * extracted documents. Reads at most 48 × 9 KiB for lessons and 12 × 9 KiB for previews, never loads a 20 MB book
  * into memory. Samples are supporting excerpts, not a full-document proof.
  */
 object PodcastSourceSampler {
@@ -20,13 +20,14 @@ object PodcastSourceSampler {
     suspend fun sample(
         sourceFile: File?,
         documentId: String,
-        preview: String
+        preview: String,
+        lesson: Boolean = false
     ): List<RagEvidence> {
         val pieces = mutableListOf<String>()
         if (sourceFile != null && sourceFile.isFile && sourceFile.length() > 0L) {
             RandomAccessFile(sourceFile, "r").use { input ->
                 val length = input.length()
-                val samples = minOf(MAX_WINDOWS,
+                val samples = minOf(if (lesson) 48 else MAX_WINDOWS,
                     ((length + WINDOW_BYTES - 1) / WINDOW_BYTES).toInt().coerceAtLeast(1))
                 val maximumStart = (length - WINDOW_BYTES).coerceAtLeast(0)
                 for (index in 0 until samples) {
@@ -58,9 +59,12 @@ object PodcastSourceSampler {
         for (piece in pieces) {
             currentCoroutineContext().ensureActive()
             val chunks = RagTextChunker(maxChunks = 18).chunk(documentId, piece)
-            val candidates = chunks.map { RagEvidence(it.text, null) }
+            val useful = chunks.map { RagEvidence(it.text, null) }
                 .filter { StudyContentQuality.score(it.text) > 0 }
-                .sortedByDescending { StudyContentQuality.score(it.text) }
+            val candidates = if (lesson) {
+                val step = if (pieces.size <= 4) 1 else 3
+                useful.chunked(step).map { group -> group.maxBy { StudyContentQuality.score(it.text) } }
+            } else useful.sortedByDescending { StudyContentQuality.score(it.text) }
                 .take(if (pieces.size == 1) 3 else 1)
             for (candidate in candidates) {
                 val clean = StudyContentQuality.cleanExcerpt(candidate.text).take(950)
@@ -70,7 +74,7 @@ object PodcastSourceSampler {
                 }
             }
         }
-        if (selected.size <= 8) return selected
+        if (lesson || selected.size <= 8) return selected
         // Keep early, middle AND final chapters instead of truncating the
         // later samples from a long book.
         return (0 until 8).map { index ->
