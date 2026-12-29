@@ -105,17 +105,14 @@ internal fun ImportWelcome(
         val needed by rememberUpdatedState(preload || requested)
         var ticket by remember { mutableStateOf<WelcomeTicket<WelcomeAd>?>(null) }
         var showing by remember { mutableStateOf(false) }
-        var attempt by remember { mutableIntStateOf(0) }
-        var unavailable by remember { mutableStateOf(false) }
 
         fun active(): Boolean = current != null && lifecycle.currentState == Lifecycle.State.RESUMED &&
             !activity.isDestroyed && !activity.isFinishing && activity.online()
 
         // One loader shared by prefetch and the upload prompt. A system picker
         // may pause AU. Retain a fresh creative but recheck eligibility on return.
-        LaunchedEffect(attempt, showing) {
+        LaunchedEffect(showing) {
             if (showing) return@LaunchedEffect
-            if (unavailable) delay(30_000L)
             var backoff = 30_000L
             while (true) {
                 val saved = ticket
@@ -128,7 +125,6 @@ internal fun ImportWelcome(
                     delay(1_000L)
                     continue
                 }
-                unavailable = false
                 AdStage.WELCOME_REQUEST.record()
                 val loaded = try {
                     withTimeoutOrNull(WAIT_MS) { AdProvider.loadWelcome(activity) }
@@ -139,11 +135,9 @@ internal fun ImportWelcome(
                 }
                 if (loaded != null) {
                     ticket = WelcomeTicket(loaded, SystemClock.elapsedRealtime())
-                    unavailable = false
                     backoff = 30_000L
                     AdStage.WELCOME_READY.record()
                 } else {
-                    unavailable = true
                     AdStage.WELCOME_UNAVAILABLE.record()
                     delay(backoff)
                     backoff = (backoff * 2).coerceAtMost(300_000L)
@@ -151,59 +145,27 @@ internal fun ImportWelcome(
             }
         }
 
-        if (requested) {
-            // Bound the wait even when eligibility, connectivity or SDK setup is
-            // unavailable. Never mark a timeout as a display or open an ad later.
-            LaunchedEffect(attempt, showing, ticket != null && owner != null, unavailable) {
-                if (showing || (ticket != null && owner != null)) return@LaunchedEffect
-                if (unavailable) {
-                    delay(5_000L) // Leave time for Retry even on a load timeout.
-                    if (ticket == null || !active()) done()
-                } else {
-                    delay(WAIT_MS)
-                    if (!active()) done() else if (ticket == null) unavailable = true
-                }
-            }
-            if (owner != null) {
-                val ready = ticket
-                val retryable = !showing && ready == null && unavailable
+        // Only offer a preloaded ad at the upload boundary. A late response
+        // stays cached for the next import and never interrupts study.
+        if (requested && !showing) {
+            val ready = ticket
+            if (ready == null || owner == null || !active()) {
+                SideEffect { done() }
+            } else {
                 DataCubeDialog(
                     onDismissRequest = {},
-                    title = { Text("Welcome to DataCube AU", style = MaterialTheme.typography.titleLarge) },
-                    text = {
-                        when {
-                            showing -> Text("Opening ad…")
-                            ready != null -> Text("Upload complete. Watch an ad to continue.")
-                            retryable -> Text("Upload saved. Retry now or on your next upload.")
-                            else -> {
-                                Text("Upload saved. Loading ad…")
-                                LinearProgressIndicator()
-                            }
-                        }
-                    },
+                    title = { Text("Upload saved") },
+                    text = { Text("Watch an ad to continue.") },
                     confirmButton = {
-                        when {
-                            ready != null -> Button(onClick = {
-                                if (showing || ticket !== ready) return@Button
-                                if (!active()) {
-                                    done()
-                                    return@Button
-                                }
+                        Button(onClick = {
+                            if (showing || ticket !== ready) return@Button
+                            if (active()) {
                                 showing = true
-                                attempt++
                                 ticket = null
-                                displayOnce(ready, history) {
-                                    unavailable = true
-                                    showing = false
-                                }
-                            }) { Text("Watch ad") }
-                            retryable -> Button(onClick = {
-                                if (!unavailable || showing || ticket != null) return@Button
-                                unavailable = false
-                                attempt++
-                            }) { Text("Retry") }
-                            else -> Unit
-                        }
+                                displayOnce(ready, history) { showing = false }
+                            }
+                            done()
+                        }) { Text("Watch ad") }
                     }
                 )
             }

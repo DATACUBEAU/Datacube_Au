@@ -18,7 +18,7 @@ internal fun interface RewardVideo {
 
 internal data class RewardReply(val state: String, val deadline: Instant? = null, val intent: String? = null)
 
-internal class RewardPrompt(val message: String, val button: String? = null, val needsVideo: Boolean = false) {
+internal class RewardPrompt(val message: String) {
     val choice = CompletableDeferred<Boolean>()
 }
 
@@ -26,7 +26,8 @@ internal class RewardPrompt(val message: String, val button: String? = null, val
  * action, so leaving that screen cancels the dialog and releases the host. */
 internal class RewardHost(
     val account: String,
-    private val playbackTimeoutMs: Long = 3 * 60_000L
+    private val playbackTimeoutMs: Long = 3 * 60_000L,
+    private val notify: (String) -> Unit = {}
 ) {
     var eligible = false
     var busy by mutableStateOf(false)
@@ -38,24 +39,13 @@ internal class RewardHost(
     var video by mutableStateOf<RewardVideo?>(null)
         private set
     private var loadedAt = 0L
-    var retrying by mutableStateOf(false)
-        private set
-    var loadFailed by mutableStateOf(false)
-        private set
-
-    fun loading() { loadFailed = false }
-    fun unavailable() { loadFailed = true }
-    fun retry() {
-        if (loadFailed && video == null && !showing && eligible) {
-            loadFailed = false
-            retrying = !retrying
-        }
-    }
+    // A delayed receipt can arrive after the short foreground check.
+    // A subsequent action always checks its balance before offering another video.
+    private val pendingUntil = mutableMapOf<RewardFeature, Long>()
 
     fun playable(now: Long) = eligible && !showing && lifetime(now) > 0L
 
     fun preload(ad: RewardVideo, now: Long) {
-        loadFailed = false
         video = ad
         loadedAt = now
     }
@@ -70,20 +60,15 @@ internal class RewardHost(
         return try { notice.choice.await() } finally { prompt = null }
     }
 
-    private suspend fun confirm(request: suspend (String) -> RewardReply, poll: Boolean): Boolean {
-        // An unavailable or delayed callback must never cause an automatic second ad.
-        val verified = withTimeoutOrNull(20_000L) {
-            while (true) {
-                val state = try { request("status").state }
-                    catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { return@withTimeoutOrNull false }
-                if (state == "active" || state == "exempt") break
-                if (!poll || state != "watch") return@withTimeoutOrNull false
-                delay(2_000L)
-            }
-            true
+    private suspend fun credited(request: suspend (String) -> RewardReply): Boolean {
+        repeat(4) { attempt ->
+            if (attempt > 0) delay(1_000L)
+            val state = try { request("status").state }
+                catch (_: java.io.IOException) { "watch" }
+            if (state == "active" || state == "exempt") return true
+            if (state != "watch") return false
         }
-        return verified == true
+        return false
     }
 
     suspend fun authorize(
@@ -97,21 +82,26 @@ internal class RewardHost(
         try {
             val initial = request("use")
             when (initial.state) {
-                "allowed", "exempt" -> return true
+                "allowed", "exempt" -> {
+                    pendingUntil.remove(feature)
+                    return true
+                }
                 "watch" -> Unit
                 else -> error("Unexpected balance response")
             }
-            val end = initial.deadline?.atZone(ZoneId.systemDefault())?.format(DateTimeFormatter.ofPattern("HH:mm"))
-            val label = feature.label
-            val offer = if (end == null) "Watch an ad for 5 $label over the next 2 hours."
-                else "Watch an ad for 5 more $label. Access still ends at $end."
-            if (!ask(RewardPrompt(offer, "Watch ad", needsVideo = true))) return false
-            val ad = checkNotNull(video)
-            if (!canShow() || lifetime(now()) == 0L) {
-                if (lifetime(now()) == 0L) discard()
-                ask(RewardPrompt("Video expired or unavailable. Try again."))
+            if ((pendingUntil[feature] ?: 0L) > now()) {
+                notify("Your reward is processing.")
                 return false
             }
+            val ad = video
+            if (ad == null || !canShow() || lifetime(now()) == 0L) {
+                notify("No video available right now.")
+                return false
+            }
+            val end = initial.deadline?.atZone(ZoneId.systemDefault())?.format(DateTimeFormatter.ofPattern("HH:mm"))
+            val duration = if (end == null) "for 2 hours" else "until $end"
+            if (!ask(RewardPrompt("Watch an ad for 5 ${feature.label} $duration?"))) return false
+            if (!canShow() || video !== ad || lifetime(now()) == 0L) return false
             val ticket = request("intent")
             when (ticket.state) {
                 "ready" -> {
@@ -134,25 +124,19 @@ internal class RewardHost(
                         RewardPlayback.DISMISSED -> AdStage.VIDEO_DISMISSED
                         RewardPlayback.COMPLETED -> AdStage.VIDEO_COMPLETED
                     }.record()
-                    if (playback == RewardPlayback.FAILED) {
-                        ask(RewardPrompt("Ad unavailable. No use spent."))
+                    // Late credits remain on the server for the next action. Never
+                    // launch a feature after a skip, timeout or navigation away.
+                    if (playback != RewardPlayback.COMPLETED) {
+                        if (playback == RewardPlayback.FAILED) notify("Video unavailable.")
                         return false
                     }
-                    // Dismissal may precede the earned callback. Do one immediate
-                    // check and let the user decide whether to wait for a late receipt.
-                    // After a timeout the user may still be in another activity.
-                    // Require a deliberate recheck before attempting a debit.
-                    var verified = playback != null &&
-                        confirm(request, poll = playback == RewardPlayback.COMPLETED)
-                    while (!verified) {
+                    pendingUntil[feature] = now() + 60_000L
+                    if (withTimeoutOrNull(6_000L) { credited(request) } != true) {
                         AdStage.RECEIPT_PENDING.record()
-                        val retry = RewardPrompt(
-                            "Reward unconfirmed. Check again without replaying.",
-                            "Check again"
-                        )
-                        if (!ask(retry)) return false
-                        verified = confirm(request, poll = false)
+                        notify("Your reward is processing.")
+                        return false
                     }
+                    pendingUntil.remove(feature)
                     AdStage.RECEIPT_VERIFIED.record()
                 }
                 "active", "exempt" -> Unit // Another device or a membership change resolved it.
@@ -166,7 +150,7 @@ internal class RewardHost(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            ask(RewardPrompt("Couldn’t check access. Try again."))
+            notify("Access unavailable right now.")
             return false
         } finally {
             busy = false
@@ -180,7 +164,12 @@ internal val LocalRewardHost = staticCompositionLocalOf<RewardHost?> { null }
 internal fun rememberRewardHost(account: String, session: NativeAdSession?): RewardHost? {
     if (!DistributionAdChannel.current().verifiedRewards) return null
     val activity = LocalContext.current.hostActivity()
-    val host = remember(account, activity, adPrivacyRevision) { RewardHost(account) }
+    val context = LocalContext.current.applicationContext
+    val host = remember(account, activity, adPrivacyRevision) {
+        RewardHost(account) { message ->
+            android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
     val active = session?.accountId == account && activity != null
     SideEffect { host.eligible = active }
     DisposableEffect(host) {
@@ -189,7 +178,7 @@ internal fun rememberRewardHost(account: String, session: NativeAdSession?): Rew
             host.discard()
         }
     }
-    LaunchedEffect(host, session, host.showing, host.video, host.retrying) {
+    LaunchedEffect(host, session, host.showing, host.video) {
         if (activity == null || !active || host.showing) return@LaunchedEffect
         // A photo picker pauses AU. Reuse a fresh video only after eligibility returns.
         val cached = host.video
@@ -200,7 +189,6 @@ internal fun rememberRewardHost(account: String, session: NativeAdSession?): Rew
         }
         var wait = 30_000L
         while (isActive) {
-            host.loading()
             AdStage.VIDEO_LOAD.record()
             val loaded = try {
                 if (activity.online()) withTimeoutOrNull(30_000L) { AdProvider.loadReward(activity) } else null
@@ -208,7 +196,6 @@ internal fun rememberRewardHost(account: String, session: NativeAdSession?): Rew
               catch (_: Exception) { null }
             if (loaded == null) {
                 AdStage.VIDEO_UNAVAILABLE.record()
-                host.unavailable()
                 delay(wait)
                 wait = (wait * 2).coerceAtMost(300_000L)
             } else {
@@ -218,28 +205,23 @@ internal fun rememberRewardHost(account: String, session: NativeAdSession?): Rew
             }
         }
     }
-    val notice = host.prompt
-    if (notice != null) {
-        val ready = !notice.needsVideo || (active && host.video != null && !host.showing &&
-            host.lifetime(SystemClock.elapsedRealtime()) > 0)
-        val retry = !ready && active && host.loadFailed
-        AlertDialog(onDismissRequest = { notice.choice.complete(false) }, title = { Text("Study access") },
-            text = { Text(when {
-                ready -> notice.message
-                !active -> "Video unavailable right now. Try again later."
-                retry -> "No video available. No use spent."
-                else -> "Loading video…"
-            }) },
-            confirmButton = {
-                if (retry) TextButton(onClick = { host.retry() }) { Text("Retry") }
-                else if (ready) Button(enabled = true, onClick = {
-                    if (!notice.needsVideo || host.playable(SystemClock.elapsedRealtime())) notice.choice.complete(true)
-                }) { Text(notice.button ?: "OK") }
-            }, dismissButton = {
-                if (notice.button != null) TextButton(onClick = { notice.choice.complete(false) }) { Text("Cancel") }
-            })
-    } else if (host.busy && !host.showing) {
-        AlertDialog(onDismissRequest = {}, text = { Text("Checking access…") }, confirmButton = {})
+    host.prompt?.let { offer ->
+        if (!active || host.video == null) {
+            SideEffect { offer.choice.complete(false) }
+        } else {
+            AlertDialog(
+                onDismissRequest = { offer.choice.complete(false) },
+                text = { Text(offer.message) },
+                confirmButton = {
+                    Button(enabled = true, onClick = {
+                        offer.choice.complete(host.playable(SystemClock.elapsedRealtime()))
+                    }) { Text("Watch ad") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { offer.choice.complete(false) }) { Text("Cancel") }
+                }
+            )
+        }
     }
     return host
 }
