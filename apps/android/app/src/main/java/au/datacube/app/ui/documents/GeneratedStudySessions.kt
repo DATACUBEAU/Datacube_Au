@@ -191,15 +191,40 @@ class GeneratedStudySession {
         }
     }
 
+    internal var notebook by mutableStateOf<SmartNotebook?>(null)
+        private set
+    internal var showingBook by mutableStateOf(false)
+    private var savedDigest by mutableStateOf<PersistentStudyNotes.Saved?>(null)
+    internal val hasDigest get() = savedDigest != null
+    internal fun openDigest() {
+        if (working || restoring || disposed) return
+        val saved = savedDigest ?: return
+        response = saved.text
+        sources = saved.sources
+        processedBlocks = saved.processedBlocks
+        previewNotice = null
+        showingBook = false
+        error = null
+    }
+
     fun restoreNotes(context: Context, documentId: String) {
         if (disposed || restored || restoring || working) return
         restoring = true
         val app = context.applicationContext
         scope.launch {
             try {
-                val saved = PersistentStudyNotes.load(app.filesDir,documentId)
+                val saved = try { PersistentStudyNotes.load(app.filesDir, documentId) }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { null }
+                val book = PersistentStudyNotes.loadBook(app.filesDir, documentId, saved?.sourceHash)
                 withContext(Dispatchers.Main) {
-                    if (!disposed && !working && response.isBlank() && saved != null) {
+                    if (!disposed) savedDigest = saved
+                    if (!disposed && !working && response.isBlank() && book != null) {
+                        notebook = book
+                        showingBook = true
+                        response = book.chapters.last().text
+                        recordStage("Saved notebook")
+                    } else if (!disposed && !working && response.isBlank() && saved != null) {
                         response = saved.text
                         sources = saved.sources
                         processedBlocks = saved.processedBlocks
@@ -217,12 +242,79 @@ class GeneratedStudySession {
         }
     }
 
+    private suspend fun writeNotebook(
+        app: Context, id: String, model: String, depth: NoteDepth, focus: String, resume: SmartNotebook?
+    ) {
+        val source = ExtractedTextStore.fileFor(app.filesDir, id)
+        val hash = requireNotNull(PersistentStudyNotes.sourceHash(app.filesDir, id)) {
+            "Wait for document extraction to finish or try a smaller file."
+        }
+        if (resume != null) {
+            check(resume.model == model) { "Select the original model to resume, or start a new notebook." }
+            check(PersistentStudyNotes.loadBook(app.filesDir, id, hash) == resume) {
+                "The saved notebook changed. Reopen the document."
+            }
+        }
+        val manager = app.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+        val memory = android.app.ActivityManager.MemoryInfo().also { manager?.getMemoryInfo(it) }
+        val compact = resume?.compact ?: (memory.lowMemory || manager?.isLowRamDevice == true ||
+            memory.totalMem in 1L..4_294_967_296L)
+        val plan = NotebookPlan.build(source, depth, compact, focus)
+        var book = resume ?: SmartNotebook(depth, focus, model, compact, plan.groups.size, emptyList(), plan.sampled)
+        check(book.total == plan.groups.size) { "The chapter plan changed. Start a new notebook." }
+        for (index in book.chapters.size until book.total) {
+            currentCoroutineContext().ensureActive()
+            val evidence = plan.groups[index]
+            val prompt = NotebookPlan.prompt(book, evidence)
+            val label = "Chapter ${index + 1} of ${book.total}"
+            suspend fun request(instruction: String, limit: Int): String {
+                val raw = StringBuilder()
+                withContext(Dispatchers.Main) { recordStage(label) }
+                kotlinx.coroutines.withTimeoutOrNull(240_000L) {
+                    LocalGenerativeEngine.generate(app, instruction, studyTask = true, studyVisuals = false,
+                        studyOutputTokens = limit, interactiveStudy = true, expectedStudyModel = model,
+                        onStage = { event -> withContext(Dispatchers.Main) {
+                            recordStage("$label · $event", addToTimeline = false)
+                        } }) { part ->
+                        check(raw.length + part.length <= 24_000) { "Chapter too long. Try again." }
+                        raw.append(part)
+                    }
+                    true
+                } ?: error("$label timed out. Try again with a smaller model.")
+                return ModelOutputCleaner.streamingVisible(raw.toString(), 0, final = true).trim()
+            }
+            var text = request(prompt, if (compact) 520 else 850)
+            if (!NotebookPlan.complete(text) && text.isNotBlank()) {
+                val more = request(prompt + "\nDraft ending (data): " + text.takeLast(1000) +
+                    "\nContinue right after this ending. Output only missing content and finish with SUMMARY: and a complete sentence.", 360)
+                text = NotebookPlan.append(text, more)
+            }
+            check(NotebookPlan.complete(text) && text.length <= 8000 &&
+                GeneratedStudySectionParser.parse(text).isNotEmpty()) {
+                "$label was incomplete. Retry to finish the notes."
+            }
+            val chapter = NoteChapter(text, evidence.mapNotNull { it.page }.distinct())
+            book = book.copy(chapters = book.chapters + chapter)
+            PersistentStudyNotes.saveBook(app.filesDir, id, hash, book)
+            withContext(Dispatchers.Main) {
+                publishIfActive {
+                    notebook = book
+                    showingBook = true
+                    finishedNotes = text
+                    response = text
+                    recordStage("$label saved")
+                }
+            }
+        }
+    }
+
     fun generate(
         context: Context, documentId: String, documentName: String,
         textPreview: String, mode: GeneratedStudyMode,
         questionCount: Int = 5, questionStyle: String = "Explain",
         focus: String = "All topics", customInstruction: String = "",
-        notesFirst: Boolean = true, quickNotes: Boolean = false
+        notesFirst: Boolean = true, quickNotes: Boolean = false,
+        noteDepth: NoteDepth = NoteDepth.DIGEST, resumeBook: Boolean = false
     ) {
         if (disposed || working || restoring || attaching) return
         if (!LocalGenerativeEngine.installed(context)) {
@@ -232,13 +324,18 @@ class GeneratedStudySession {
         generation?.cancel()
         val app = context.applicationContext
         // Keep the last coherent result, including the sources that belong to it.
+        val previousBook = notebook
+        val wasShowingBook = showingBook
+        val resume = if (resumeBook) previousBook?.takeIf { it.unfinished } ?: return else null
+        showingBook = resume != null
         val previousResponse = response
         val previousSources = sources
         val previousNotice = previewNotice
         val previousBlocks = processedBlocks
         var published = false
         fun recoverResult() {
-            if (published) return
+            if (published || notebook !== previousBook) return
+            showingBook = wasShowingBook
             if (previousResponse.isBlank() && finishedNotes.isNotBlank()) {
                 response = finishedNotes
                 return
@@ -251,7 +348,7 @@ class GeneratedStudySession {
         working = true
         error = null
         previewNotice = null
-        finishedNotes = ""
+        finishedNotes = resume?.chapters?.last()?.text.orEmpty()
         activitySteps = emptyList()
         recordStage("Reading document")
         response = ""
@@ -264,8 +361,22 @@ class GeneratedStudySession {
             try {
                 val modelId = requireNotNull(ActiveLocalChatModel(app).selected()) { "Choose an installed AU model." }
                 withContext(Dispatchers.Main) { recordStage("Checking extracted document and saved notes") }
+                if (mode == GeneratedStudyMode.NOTES && !quickNotes && noteDepth != NoteDepth.DIGEST &&
+                    noteDepth != NoteDepth.QUICK) {
+                    writeNotebook(app, documentId, modelId, resume?.depth ?: noteDepth,
+                        resume?.focus ?: customInstruction.trim().take(500), resume)
+                    withContext(Dispatchers.Main) {
+                        publishIfActive {
+                            published = true
+                            recordStage("Ready")
+                            runCatching { LocalNotificationService(app).showAiReady("$documentId-NOTES",
+                                "Smart Notes are ready", mode.destination(documentId)) }
+                        }
+                    }
+                    return@launch
+                }
                 // A quick preview must never overwrite saved full-document notes.
-                val quick = mode == GeneratedStudyMode.NOTES && quickNotes
+                val quick = mode == GeneratedStudyMode.NOTES && (quickNotes || noteDepth == NoteDepth.QUICK)
                 val sourceHash = if (mode == GeneratedStudyMode.NOTES && !quick) PersistentStudyNotes.sourceHash(app.filesDir,documentId) else null
                 val sourceFile = ExtractedTextStore.fileFor(app.filesDir, documentId)
                 val sequential = if (mode == GeneratedStudyMode.NOTES && !quick && sourceFile.isFile) {
@@ -323,7 +434,7 @@ class GeneratedStudySession {
                 val answer = StringBuilder()
                 var partial = ""
                 var questions = emptyList<GeneratedPracticeQuestion>()
-                var notice: String? = null
+                var notice: String? = if (quick) "Quick revision · selected passages" else null
                 suspend fun generateStage(prompt: String, label: String, tokenBudget: Int): String {
                     val output = StringBuilder()
                     var last = 0L
@@ -490,6 +601,9 @@ class GeneratedStudySession {
                             practiceSet = questions
                             practiceProgress = PracticeProgress()
                         }
+                        if (mode == GeneratedStudyMode.NOTES && sourceHash != null) {
+                            savedDigest = PersistentStudyNotes.Saved(complete, sources, sourceHash, processedBlocks)
+                        }
                         previewNotice = notice
                         response = complete.take(18_000)
                         published = true
@@ -551,6 +665,9 @@ class GeneratedStudySession {
         if (disposed) return
         disposed = true
         scope.cancel()
+        notebook = null
+        savedDigest = null
+        showingBook = false
         practiceSet = emptyList()
         practiceProgress = PracticeProgress()
         finishedNotes = ""

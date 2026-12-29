@@ -107,10 +107,21 @@ internal fun NoteSheet(sections: List<GeneratedStudySection>, name: String, diag
             Spacer(Modifier.width(8.dp))
             Text(section.topic,fontWeight=FontWeight.Bold)
         }
-        section.details.lines().filter { it.isNotBlank() }.forEach { line ->
-            val value=line.trim().replaceFirst(Regex("""^[-*•]\s+"""),"")
-            if (value.startsWith("$") || value.startsWith("\\[")) AuRichResponse(value)
-            else Row { Text("•  ",color=MaterialTheme.colorScheme.primary); MarkedText(value) }
+        val lines = section.details.lines().filter { it.isNotBlank() }
+        var expanded by remember(section) { mutableStateOf(false) }
+        val rich = lines.any { it.count { ch -> ch == '|' } >= 2 }
+        if (rich) {
+            AuRichResponse(section.details)
+        } else {
+            val visible = if (expanded || lines.size <= 2) lines else lines.take(1)
+            visible.forEach { line ->
+                val value = line.trim().replaceFirst(Regex("""^[-*•]\s+"""), "")
+                if (value.startsWith("$") || value.startsWith("\\[")) AuRichResponse(value)
+                else Row { Text("•  ",color=MaterialTheme.colorScheme.primary); MarkedText(value) }
+            }
+            if (lines.size > 2) TextButton(onClick = { expanded = !expanded }) {
+                Text(if (expanded) "Show less" else "More detail")
+            }
         }
     }
     if (summary != null) {

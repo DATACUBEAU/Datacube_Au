@@ -82,8 +82,64 @@ internal object PersistentStudyNotes {
             }
         }
 
+
+    private fun bookFile(root: File, id: String): File =
+        File(file(root, id).parentFile, "$id.book.json")
+
+    suspend fun loadBook(root: File, id: String, hash: String?): SmartNotebook? = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val target = bookFile(root, id)
+            if (!target.isFile || target.length() !in 1L..2_500_000L) return@withLock null
+            try {
+                val json = JSONObject(AtomicFile(target).openRead().bufferedReader().use { it.readText() })
+                if (json.getString("hash") != (hash ?: sourceHash(root, id)) || json.getInt("version") != 1) return@withLock null
+                val rows = json.getJSONArray("chapters")
+                require(rows.length() in 1..NotebookPlan.LIMIT)
+                val chapters = List(rows.length()) { index ->
+                    val row = rows.getJSONObject(index)
+                    val pages = row.getJSONArray("pages")
+                    require(pages.length() <= 8)
+                    NoteChapter(row.getString("text"), List(pages.length()) { pages.getInt(it) })
+                }
+                SmartNotebook(NoteDepth.valueOf(json.getString("depth")), json.getString("focus"),
+                    json.getString("model"), json.getBoolean("compact"), json.getInt("total"),
+                    chapters, json.getBoolean("sampled"))
+            } catch (_: org.json.JSONException) { null }
+              catch (_: IllegalArgumentException) { null }
+        }
+    }
+
+    suspend fun saveBook(root: File, id: String, hash: String, book: SmartNotebook) =
+        withContext(Dispatchers.IO) {
+            lock.withLock {
+                check(sourceHash(root, id) == hash) { "Source changed. Start a new notebook." }
+                val rows = JSONArray()
+                book.chapters.forEach { chapter ->
+                    rows.put(JSONObject().put("text", chapter.text).put("pages", JSONArray(chapter.pages)))
+                }
+                val bytes = JSONObject().put("version", 1).put("hash", hash)
+                    .put("focus", book.focus).put("depth", book.depth.name).put("model", book.model)
+                    .put("compact", book.compact).put("total", book.total).put("sampled", book.sampled)
+                    .put("chapters", rows).toString().toByteArray(Charsets.UTF_8)
+                require(bytes.size <= 2_500_000)
+                val target = bookFile(root, id)
+                check(target.parentFile?.let { it.isDirectory || it.mkdirs() } == true)
+                val atomic = AtomicFile(target)
+                currentCoroutineContext().ensureActive()
+                val out = atomic.startWrite()
+                try {
+                    out.write(bytes)
+                    currentCoroutineContext().ensureActive()
+                    atomic.finishWrite(out)
+                } catch (e: Exception) { atomic.failWrite(out); throw e }
+            }
+        }
+
     suspend fun delete(root: File,id: String) = withContext(Dispatchers.IO) {
-        lock.withLock { AtomicFile(file(root,id)).delete() }
+        lock.withLock {
+            AtomicFile(file(root,id)).delete()
+            AtomicFile(bookFile(root,id)).delete()
+        }
         SequentialDocumentDigest.delete(root,id)
     }
 }

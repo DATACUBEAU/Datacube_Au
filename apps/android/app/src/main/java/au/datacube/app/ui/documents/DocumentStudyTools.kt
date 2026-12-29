@@ -1293,6 +1293,10 @@ fun SmartNoteWorkspace(
     val session = remember(documentId) {
         GeneratedStudySessions.get(documentId, GeneratedStudyMode.NOTES)
     }
+    var depth by remember(documentId) { mutableStateOf(NoteDepth.AUTO) }
+    var selectedChapter by remember(documentId) { mutableStateOf(0) }
+    val book = session.notebook?.takeIf { session.showingBook && it.chapters.isNotEmpty() }
+    val chapterIndex = selectedChapter.coerceIn(0, (book?.chapters?.lastIndex ?: 0))
     var editing by remember(documentId) { mutableStateOf(false) }
     var conceptTree by remember(documentId) { mutableStateOf(false) }
     var customInstruction by remember(documentId) { mutableStateOf("") }
@@ -1318,7 +1322,7 @@ fun SmartNoteWorkspace(
         showOrderDialog = false
         session.generate(context, documentId, documentName, textPreview.orEmpty(),
             GeneratedStudyMode.NOTES, customInstruction = customInstruction.trim(),
-            notesFirst = notesFirst)
+            notesFirst = notesFirst, quickNotes = depth == NoteDepth.QUICK, noteDepth = depth)
         if (session.working) {
             editing = false
             conceptTree = !notesFirst
@@ -1326,7 +1330,8 @@ fun SmartNoteWorkspace(
             notesSpeech.stop()
         }
     }
-    val visibleResult = if (session.restoring) "" else if (session.working) session.finishedNotes else session.response
+    val visibleResult = if (session.restoring) "" else book?.chapters?.get(chapterIndex)?.text
+        ?: if (session.working) session.finishedNotes else session.response
     val candidateConceptBlock = remember(visibleResult) {
         Regex("""(?s)\[TREE] [^\n]+\n.*?\[/TREE]""").find(visibleResult)?.value
             ?: Regex("""(?s)\[WORKFLOW] [^\n]+\n.*?\[/WORKFLOW]""").find(visibleResult)?.value
@@ -1387,25 +1392,22 @@ fun SmartNoteWorkspace(
                     minLines = 1,
                     maxLines = 3
                 )
+                ChoiceDropdown(depth.label, NoteDepth.entries.map { it.label }) { choice ->
+                    depth = NoteDepth.entries.first { it.label == choice }
+                }
+                Text(when (depth) {
+                    NoteDepth.AUTO -> "Adjusts chapter length to the material."
+                    NoteDepth.QUICK -> "Preview selected passages without replacing saved notes."
+                    NoteDepth.STANDARD -> "Core ideas, clear explanations and examples."
+                    NoteDepth.COMPREHENSIVE -> "More chapters with step-by-step explanations."
+                    NoteDepth.EXAM -> "Definitions, distinctions and recall cues."
+                    NoteDepth.DIGEST -> "Scan the full text for a one-page summary and diagram."
+                }, style = MaterialTheme.typography.bodySmall)
                 Button(
                     onClick = {
-                        session.generate(context, documentId, documentName, textPreview.orEmpty(),
-                            GeneratedStudyMode.NOTES, customInstruction = customInstruction.trim(), quickNotes = true)
-                        if (session.working) {
-                            editing = false
-                            conceptTree = false
-                            customInstruction = ""
-                            notesSpeech.stop()
-                        }
-                    },
-                    enabled = ready && !session.working && !session.restoring,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)
-                ) { Text("Quick notes") }
-                Text("Uses selected passages. Your saved notes stay unchanged.",
-                    style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(
-                    onClick = {
-                        when (preferredOrder) {
+                        selectedChapter = 0
+                        if (depth != NoteDepth.DIGEST) startNotesGeneration(true)
+                        else when (preferredOrder) {
                             "notes" -> startNotesGeneration(true)
                             "diagram" -> startNotesGeneration(false)
                             else -> showOrderDialog = true
@@ -1414,13 +1416,9 @@ fun SmartNoteWorkspace(
                     enabled = ready && !session.working && !session.restoring,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)
                 ) {
-                    Icon(Icons.Outlined.Notes, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (session.processedBlocks > 0 && session.error != null) "Resume full notes" else "Full notes and diagram")
+                    Text(if (depth == NoteDepth.QUICK) "Quick notes" else "Generate notes")
                 }
-                Text("Scans the whole document. You can resume a paused scan.",
-                    style = MaterialTheme.typography.bodySmall)
-                if (preferredOrder != null && !session.working) {
+                if (depth == NoteDepth.DIGEST && preferredOrder != null && !session.working) {
                     TextButton(onClick = { dontAskAgain = preferredOrder != null; showOrderDialog = true }) {
                         Text("Change generation order")
                     }
@@ -1431,6 +1429,7 @@ fun SmartNoteWorkspace(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(when {
                         session.restoring -> "Opening saved notes…"
+                        session.stage.startsWith("Chapter ") -> session.stage.substringBefore(" · ")
                         session.stage.contains("diagram", true) -> "Preparing your diagram…"
                         session.stage.contains("batch", true) -> "Reading your document…"
                         else -> "Writing your notes…"
@@ -1438,13 +1437,49 @@ fun SmartNoteWorkspace(
                     if (session.working) TextButton(onClick = session::stop) { Text("Stop") }
                 }
             }
-            if (session.working && sections.isNotEmpty()) {
+            if (book != null && !editing && !session.restoring) {
+                val labels = book.chapters.mapIndexed { i, item -> "${i + 1}. ${item.title}" }
+                Text("${book.depth.label} · ${book.chapters.size} of ${book.total} chapters saved",
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                if (book.sampled) Text("Based on selected passages across the document.",
+                    style = MaterialTheme.typography.bodySmall)
+                ChoiceDropdown(labels[chapterIndex], labels) { value ->
+                    notesSpeech.stop()
+                    selectedChapter = labels.indexOf(value).coerceAtLeast(0)
+                }
+                val pages = book.chapters[chapterIndex].pages
+                if (pages.isNotEmpty()) Text("Source pages " + pages.joinToString(", "),
+                    style = MaterialTheme.typography.labelMedium)
+                if (book.unfinished && !session.working) {
+                    Button(enabled = ready, onClick = {
+                        notesSpeech.stop()
+                        session.generate(context, documentId, documentName, textPreview.orEmpty(),
+                            GeneratedStudyMode.NOTES, noteDepth = book.depth, resumeBook = true)
+                    }) { Text("Resume notebook") }
+                    if (!ready) StudyModelSetup(onOpenModels)
+                }
+            }
+            if (session.hasDigest && (book != null || session.previewNotice != null) && !session.working && !editing) {
+                TextButton(onClick = {
+                    notesSpeech.stop()
+                    conceptTree = false
+                    session.openDigest()
+                }) { Text("Open saved digest") }
+            }
+            if (!session.showingBook && session.notebook != null && !session.working && !editing) {
+                TextButton(onClick = {
+                    notesSpeech.stop()
+                    session.showingBook = true
+                    conceptTree = false
+                }) { Text("Open saved notebook") }
+            }
+            if (session.working && sections.isNotEmpty() && book == null) {
                 NoteSheet(sections, documentName, diagram = false, block = null)
             }
             if (!session.working && !session.restoring) session.error?.let { message ->
                 Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
-            if (hasResult && !editing && !session.restoring && !session.working) {
+            if (hasResult && !editing && !session.restoring && (!session.working || book != null)) {
                 val diagramVisible = conceptTree || notesText.isBlank()
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
@@ -1453,14 +1488,16 @@ fun SmartNoteWorkspace(
                             if (conceptTree) notesSpeech.stop()
                         }
                     }
-                    if (!diagramVisible) AuReadAloudAction(notesSpeech, 0, StudyFormat.clean(notesText))
-                    IconButton(onClick = { editing = true; notesSpeech.stop() }) {
+                    if (!diagramVisible && !session.working) AuReadAloudAction(notesSpeech, chapterIndex, StudyFormat.clean(notesText))
+                    IconButton(enabled = !session.working, onClick = { editing = true; notesSpeech.stop() }) {
                         Icon(Icons.Outlined.Edit, "New instructions")
                     }
                 }
-                session.previewNotice?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
-                NoteSheet(sections, documentName, diagramVisible, conceptBlock)
-                if (session.sources.isNotEmpty()) GeneratedSourceList(session.sources)
+                if (book == null) session.previewNotice?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
+                key(chapterIndex) {
+                    NoteSheet(sections, book?.chapters?.get(chapterIndex)?.title ?: documentName, diagramVisible, conceptBlock)
+                }
+                if (book == null && session.sources.isNotEmpty()) GeneratedSourceList(session.sources)
             }
         }
     }
