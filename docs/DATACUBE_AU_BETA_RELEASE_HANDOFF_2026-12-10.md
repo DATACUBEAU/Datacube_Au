@@ -1,5 +1,11 @@
 # DataCube AU — Normal release and agent handoff
 
+## 29 December 2026 · Website reward update awaiting Android release
+
+This supersedes the earlier website reward restriction in source only. The published 1.0.2417 APK is unchanged. The owner accepted device-only Start.io completion for the website edition and its future Uptodown distribution. The existing foreground host still owns offers and playback. Each completed video grants five uses for one feature on the current device and account. An exhausted window can refill without extending its two-hour deadline. These balances can be altered locally and never grant paid or server entitlements. OPPO continues to require signed AdMob verification. Saved podcast playback is free. Failed website podcast generation returns the local debit within its original window.
+
+Before claiming live delivery, verify the signed website build on a physical device with authorized test inventory, confirm image picker and voice resume, skipped and completed videos, account switching and offline behavior, and check actual provider reporting separately. Listen to the same document using both the new narration and a previous episode. No marketplace submission is authorized by this change.
+
 ## 29 December 2026 · Signed Android 1.0.2417
 
 This update supersedes earlier release status below. [CircleCI production job 16](https://app.circleci.com/pipelines/circleci/3fwDCYkBy6cWo7qcTxDW2w/e9545d11-ae5d-44ec-a7d8-ee991af79dac/20/workflows/27e03178-0001-4f2c-aa04-bc40ce75c81a/jobs/16) passed on main `490170f559da27500db7e4ae24f79852047b6639`. [GitHub release](https://github.com/DATACUBEAU/Datacube_Au/releases/tag/android-test-490170f559da) is marked pre-release and contains both production-signed ARM64 editions. The website updater returned 2417 and matched the website APK digest.

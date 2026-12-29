@@ -9,7 +9,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-// Playback signals only control how long to wait. The server alone grants uses.
+// OPPO requires a server receipt. Website grants are confined to DeviceRewards.
 internal enum class RewardPlayback { FAILED, DISMISSED, COMPLETED }
 
 internal fun interface RewardVideo {
@@ -27,9 +27,11 @@ internal class RewardPrompt(val message: String) {
 internal class RewardHost(
     val account: String,
     private val playbackTimeoutMs: Long = 3 * 60_000L,
+    val device: DeviceRewards? = null,
     private val notify: (String) -> Unit = {}
 ) {
     var eligible = false
+    var checkingPlan = false
     var busy by mutableStateOf(false)
         private set
     var showing by mutableStateOf(false)
@@ -78,6 +80,10 @@ internal class RewardHost(
         now: () -> Long = { SystemClock.elapsedRealtime() }
     ): Boolean {
         if (busy) return false
+        val backend = request
+        val request: suspend (String) -> RewardReply = { verb ->
+            device?.request(feature, verb) ?: backend(verb)
+        }
         busy = true
         try {
             val initial = request("use")
@@ -130,6 +136,11 @@ internal class RewardHost(
                         if (playback == RewardPlayback.FAILED) notify("Video unavailable.")
                         return false
                     }
+                    if (device != null) {
+                        device.credit(feature)
+                        currentCoroutineContext().ensureActive()
+                        return request("use").state == "allowed"
+                    }
                     pendingUntil[feature] = now() + 60_000L
                     if (withTimeoutOrNull(6_000L) { credited(request) } != true) {
                         AdStage.RECEIPT_PENDING.record()
@@ -161,17 +172,23 @@ internal class RewardHost(
 internal val LocalRewardHost = staticCompositionLocalOf<RewardHost?> { null }
 
 @Composable
-internal fun rememberRewardHost(account: String, session: NativeAdSession?): RewardHost? {
-    if (!DistributionAdChannel.current().verifiedRewards) return null
+internal fun rememberRewardHost(account: String, session: NativeAdSession?, planExempt: Boolean): RewardHost? {
+    val channel = DistributionAdChannel.current()
+    val local = channel == DistributionAdChannel.WEBSITE && !au.datacube.app.BuildConfig.DEBUG &&
+        au.datacube.app.BuildConfig.NATIVE_APP_ID.isNotBlank()
+    if (!local && !channel.verifiedRewards) return null
     val activity = LocalContext.current.hostActivity()
     val context = LocalContext.current.applicationContext
     val host = remember(account, activity, adPrivacyRevision) {
-        RewardHost(account) { message ->
+        RewardHost(account, device = if (local) DeviceRewards.open(context, account) else null) { message ->
             android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
         }
     }
     val active = session?.accountId == account && activity != null
-    SideEffect { host.eligible = active }
+    SideEffect {
+        host.eligible = active
+        host.checkingPlan = !planExempt && !active
+    }
     DisposableEffect(host) {
         onDispose {
             host.eligible = false
@@ -223,17 +240,40 @@ internal fun rememberRewardHost(account: String, session: NativeAdSession?): Rew
             )
         }
     }
+    // Retain the host across the pause caused by the SDK fullscreen activity.
     return host
 }
 
 @Composable
 internal fun rememberRewardAction(feature: RewardFeature): (() -> Unit) -> Unit {
-    val host = LocalRewardHost.current ?: return { action -> action() }
+    val request = rememberRewardDelivery(feature)
+    return { action -> request { action() } }
+}
+
+internal typealias RewardDelivery = (onFailure: (() -> Unit)?) -> Unit
+
+@Composable
+internal fun rememberRewardDelivery(feature: RewardFeature): (RewardDelivery) -> Unit {
+    val host = LocalRewardHost.current ?: return { action -> action(null) }
     val activity = LocalContext.current.hostActivity()
     return key(host, feature) {
         val scope = rememberCoroutineScope()
-        val launch: (() -> Unit) -> Unit = { action ->
+        val launch: (RewardDelivery) -> Unit = { action ->
             scope.launch {
+                if (host.device != null && !host.eligible) {
+                    // A photo picker pauses the activity. Give the returning session a
+                    // chance to reattach, without showing an ad to an unverified account.
+                    if (host.checkingPlan && activity != null && activity.online()) {
+                        withTimeoutOrNull(5000L) {
+                            while (!host.eligible && host.checkingPlan) delay(100)
+                        }
+                    }
+                    if (!host.eligible) {
+                        ensureActive()
+                        action(null)
+                        return@launch
+                    }
+                }
                 val allowed = host.authorize(feature, request = { verb ->
                     val reply = LocalMembershipClient.reward(host.account, feature.wire, verb)
                     RewardReply(reply.getString("state"),
@@ -241,7 +281,7 @@ internal fun rememberRewardAction(feature: RewardFeature): (() -> Unit) -> Unit 
                         if (reply.isNull("intent")) null else reply.getString("intent"))
                 }, canShow = { host.eligible && activity != null && activity.online() })
                 ensureActive()
-                if (allowed) action()
+                if (allowed) action(host.device?.refundOnFailure(feature))
             }
         }
         launch

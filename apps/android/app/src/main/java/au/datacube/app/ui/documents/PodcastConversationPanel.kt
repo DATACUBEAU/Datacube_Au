@@ -42,11 +42,14 @@ fun PodcastConversationPanel(documentId: String, documentName: String, textPrevi
     val active = session.activeSpeakerIndex.takeIf { it >= 0 } ?: session.resumeTurn
     val chapter = (active downTo 0).firstOrNull { turns.getOrNull(it)?.speaker == PodcastSpeaker.HOST } ?: 0
     val podcastAccess = key(documentId) {
-        au.datacube.app.monetization.rememberRewardAction(au.datacube.app.monetization.RewardFeature.PODCAST)
+        au.datacube.app.monetization.rememberRewardDelivery(au.datacube.app.monetization.RewardFeature.PODCAST)
     }
     fun generate() {
         transcript = false
-        podcastAccess { session.generate(context, documentName, textPreview.orEmpty()) }
+        if (session.generating || session.listening || !modelReady || textPreview.isNullOrBlank()) return
+        podcastAccess { refund ->
+            session.generate(context, documentName, textPreview, refund)
+        }
     }
     fun goTo(index: Int) {
         val time = session.chapterTimes[index]
@@ -97,10 +100,10 @@ fun PodcastConversationPanel(documentId: String, documentName: String, textPrevi
     val chapters = turns.indices.filter { turns[it].speaker == PodcastSpeaker.HOST }
     if (session.generating) {
         LinearProgressIndicator(Modifier.fillMaxWidth())
-        Text("Writing your episode…")
+        Text(session.stage.ifBlank { "Writing your episode…" })
         TextButton(onClick=session::stop) { Text("Stop") }
     } else if (turns.isEmpty()) {
-        Text("Hear a narrated lesson from your document.")
+        Text("Hear the key idea, a worked example and a takeaway. Replay anytime for free.")
         Button(onClick=::generate, enabled=modelReady && !textPreview.isNullOrBlank(),
             modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)) { Text("Create podcast") }
         if(!modelReady) Text("Choose an installed chat model in Models to create a podcast.")

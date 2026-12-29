@@ -21,18 +21,31 @@ private data class Balance(val name: String, val left: Int, val limit: Int, val 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun RewardUsageSheet(account: String, openWebsite: () -> Unit, close: () -> Unit) {
-    if (LocalRewardHost.current?.account != account) return
+    val host = LocalRewardHost.current ?: return
+    if (host.account != account) return
+    val device = host.device
     var refresh by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
     var info by remember { mutableStateOf<String?>(null) }
     var rows by remember { mutableStateOf(emptyList<Balance>()) }
     var offset by remember { mutableStateOf(0L) }
     var now by remember { mutableStateOf(0L) }
-    LaunchedEffect(account, refresh) {
+    LaunchedEffect(account, refresh, device) {
         loading = true
         info = null
         rows = emptyList()
         try {
+            val features = listOf(RewardFeature.IMAGE to "Photos & camera", RewardFeature.VOICE to "Voice notes",
+                RewardFeature.PODCAST to "Podcast generation")
+            if (device != null) {
+                now = System.currentTimeMillis()
+                offset = now - SystemClock.elapsedRealtime()
+                rows = features.map { (feature, title) ->
+                    val b = device.balance(feature)
+                    Balance(title, b.left, 5, b.end)
+                }
+                return@LaunchedEffect
+            }
             val result = LocalMembershipClient.rewardSummary(account)
             when (result.getString("state")) {
                 "exempt" -> info = "Included in your plan."
@@ -42,8 +55,7 @@ internal fun RewardUsageSheet(account: String, openWebsite: () -> Unit, close: (
                     offset = now - SystemClock.elapsedRealtime()
                     val balances = result.getJSONArray("balances")
                     val entries = List(balances.length()) { balances.getJSONObject(it) }
-                    rows = listOf(RewardFeature.IMAGE to "Photos & camera", RewardFeature.VOICE to "Voice notes",
-                        RewardFeature.PODCAST to "Podcast generation").map { (feature, title) ->
+                    rows = features.map { (feature, title) ->
                         val entry = entries.single { it.getString("feature") == feature.wire }
                         Balance(title, entry.getInt("remaining"), entry.getInt("limit"),
                             if (entry.isNull("expiresAt")) null else Instant.parse(entry.getString("expiresAt")))
@@ -77,7 +89,7 @@ internal fun RewardUsageSheet(account: String, openWebsite: () -> Unit, close: (
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             info?.let { Text(it) }
             if (rows.isNotEmpty()) {
-                Text("5 uses per ad. Refills keep the original 2-hour timer.",
+                Text(if (device != null) "On this device · 5 uses per video. Refills keep the original timer." else "5 uses per ad. Refills keep the original 2-hour timer.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 rows.forEach { row ->
                     val seconds = ((row.end?.toEpochMilli() ?: 0L) - now).coerceAtLeast(0L).let { (it + 999) / 1000 }
@@ -94,7 +106,7 @@ internal fun RewardUsageSheet(account: String, openWebsite: () -> Unit, close: (
                     }
                 }
             }
-            OutlinedButton(onClick = { close(); openWebsite() }, modifier = Modifier.fillMaxWidth()) {
+            if (device == null) OutlinedButton(onClick = { close(); openWebsite() }, modifier = Modifier.fillMaxWidth()) {
                 Text("View web usage")
             }
         }

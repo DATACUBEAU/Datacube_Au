@@ -174,4 +174,42 @@ class RewardHostTest {
         check(calls == listOf("use", "intent"))
         check(host.authorize(RewardFeature.VOICE, { RewardReply("exempt") }, { false }))
     }
+    @Test fun deviceCreditRequiresCompletionAndRefillsUntilOriginalExpiry() = runBlocking {
+        val store = mutableMapOf<String,String>()
+        var time = 1000L
+        fun open() = DeviceRewards(store::get, { k,v -> store[k] = v }, { time })
+        val ledger = open()
+        val host = RewardHost("free", device=ledger)
+        for (feature in RewardFeature.entries) {
+            suspend fun runVideo(outcome: RewardPlayback): Boolean {
+                host.preload(RewardVideo { outcome }, time)
+                val pending = async(start=CoroutineStart.UNDISPATCHED) {
+                    host.authorize(feature, { error("Unexpected remote request") }, { true }, { time })
+                }
+                checkNotNull(host.prompt).choice.complete(true)
+                return pending.await()
+            }
+            check(!runVideo(RewardPlayback.DISMISSED))
+            check(!runVideo(RewardPlayback.FAILED))
+            check(ledger.balance(feature).left == 0)
+            check(runVideo(RewardPlayback.COMPLETED))
+            check(open().balance(feature).left == 4)
+            val original = requireNotNull(ledger.balance(feature).end)
+            check(original.toEpochMilli() == time + 7200000L)
+            repeat(4) { check(host.authorize(feature, { error("Unexpected remote request") }, { false })) }
+            time += 1800000L
+            check(runVideo(RewardPlayback.COMPLETED))
+            check(ledger.balance(feature) == DeviceRewards.Balance(4, original))
+            val refund = ledger.refundOnFailure(feature)
+            refund()
+            check(ledger.balance(feature).left == 5)
+            ledger.request(feature, "use")
+            refund()
+            check(ledger.balance(feature).left == 4)
+            val late = ledger.refundOnFailure(feature)
+            time = original.toEpochMilli()
+            late()
+            check(ledger.balance(feature).left == 0)
+        }
+    }
 }

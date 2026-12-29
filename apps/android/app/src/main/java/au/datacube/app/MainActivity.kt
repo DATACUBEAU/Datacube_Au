@@ -691,7 +691,7 @@ private fun AuthenticatedWorkspace(
     val attachmentImported: () -> Unit = remember(accountId, attachmentEntry, hadDocuments) {
         { firstImportCompleted(attachmentEntry, 1, hadDocuments) }
     }
-    val rewardHost = au.datacube.app.monetization.rememberRewardHost(accountId, adSession)
+    val rewardHost = au.datacube.app.monetization.rememberRewardHost(accountId, adSession, membership.verified != null && !membership.allowsAdsFor(accountId))
     CompositionLocalProvider(au.datacube.app.monetization.LocalRewardHost provides rewardHost,
         LocalAuSpotlight provides if(tourStep!=null) tour else null,
         au.datacube.app.monetization.LocalAttachmentImported provides attachmentImported,

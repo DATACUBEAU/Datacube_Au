@@ -103,6 +103,20 @@ class PodcastDialogueTest {
         assertEquals(2, episode.size)
         assertTrue(episode.all { it.speaker == PodcastSpeaker.HOST })
         assertEquals(episode, PodcastDialogue.restore(episode))
+        val script = """
+            On a smooth floor the ball travels far. On a rough road it slows within a few steps.
+            Friction acts where the ball and road meet. It resists their relative motion at the point of contact.
+            Some of the energy of motion becomes heat. The ball slows down even though the energy has not disappeared.
+            The next time a ball rolls to a stop, trace where its energy went. The surface matters.
+        """.trimIndent()
+        val evidence = "A ball slows on a rough road. Friction transfers energy of motion to heat."
+        assertEquals(4, PodcastDialogue.lesson(script, evidence).size)
+        assertThrows(IllegalArgumentException::class.java) {
+            PodcastDialogue.lesson(script.replace("few steps", "78 steps"), evidence)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            PodcastDialogue.lesson(script.lines().first().repeat(6) + "\nThe surface matters.", evidence)
+        }
         assertThrows(IllegalArgumentException::class.java) {
             PodcastDialogue.narration("QUESTION: Why does a ball slow down?\nANSWER: Friction acts on the ball.")
         }

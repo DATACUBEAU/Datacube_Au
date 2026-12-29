@@ -15,6 +15,25 @@ object PodcastDialogue {
         RegexOption.IGNORE_CASE
     )
 
+    // Reject empty, looping and numerically unsupported drafts before replacing a saved episode.
+    internal fun lesson(raw: String, evidence: String): List<PodcastTurn> {
+        val chapters = narration(raw)
+        val text = chapters.joinToString(" ") { it.text }
+        val words = Regex("""[\p{L}\p{N}]+""")
+        fun terms(value: String) = words.findAll(value.lowercase()).map { it.value }.toList()
+        val spoken = terms(text)
+        val source = terms(evidence).toSet()
+        require(spoken.size >= 60 && spoken.filter { it.length >= 4 && it in source }.distinct().size >= 3) {
+            "Too little detail from the document. Try again."
+        }
+        val numbers = Regex("""\b\d+(?:[.,]\d+)*%?""")
+        val known = numbers.findAll(evidence.replace(Regex("""(?m)^\[\d+] """), "")).map { it.value }.toSet()
+        require(numbers.findAll(text).all { it.value in known }) { "The narration introduced an unfamiliar number." }
+        val phrases = spoken.windowed(10)
+        require(phrases.distinct().size * 10 >= phrases.size * 9) { "The narration was repetitive. Try again." }
+        return chapters
+    }
+
     // Each paragraph is a seekable chapter voiced by the same narrator.
     internal fun narration(raw: String): List<PodcastTurn> {
         val cleaned = raw.replace(Regex("""(?s)<think>.*?</think>"""), "").trim()

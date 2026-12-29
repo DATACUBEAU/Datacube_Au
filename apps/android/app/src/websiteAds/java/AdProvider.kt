@@ -12,12 +12,52 @@ import com.startapp.sdk.ads.nativead.StartAppNativeAd
 import com.startapp.sdk.adsbase.Ad
 import com.startapp.sdk.adsbase.StartAppSDK
 import com.startapp.sdk.adsbase.adlisteners.AdEventListener
+import com.startapp.sdk.adsbase.adlisteners.AdDisplayListener
 
 import au.datacube.app.BuildConfig
 import android.app.Activity
 
 internal object AdProvider {
-    suspend fun loadReward(activity: android.app.Activity): RewardVideo? = null
+    suspend fun loadReward(activity: Activity): RewardVideo? {
+        val ad = com.startapp.sdk.adsbase.StartAppAd(activity)
+        val loaded = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        try {
+            ad.loadAd(com.startapp.sdk.adsbase.StartAppAd.AdMode.REWARDED_VIDEO, object : AdEventListener {
+                override fun onReceiveAd(received: Ad) { loaded.complete(true) }
+                override fun onFailedToReceiveAd(failed: Ad?) { loaded.complete(false) }
+            })
+            if (!loaded.await()) return null
+        } finally { loaded.cancel() }
+        return RewardVideo {
+            if (activity.isFinishing || activity.isDestroyed) return@RewardVideo RewardPlayback.FAILED
+            val displayed = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val completed = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val closed = kotlinx.coroutines.CompletableDeferred<Boolean>()
+            var showing = false
+            try {
+                ad.setVideoListener { if (displayed.isCompleted) completed.complete(Unit) }
+                showing = ad.showAd(object : AdDisplayListener {
+                    override fun adDisplayed(ad: Ad) { displayed.complete(Unit) }
+                    override fun adClicked(ad: Ad) {}
+                    override fun adNotDisplayed(ad: Ad) { closed.complete(false) }
+                    override fun adHidden(ad: Ad) { closed.complete(true) }
+                })
+                when {
+                    !showing || !closed.await() -> RewardPlayback.FAILED
+                    // Allow for dispatch order when both callbacks are queued together.
+                    kotlinx.coroutines.withTimeoutOrNull(1000L) { completed.await() } != null ->
+                        RewardPlayback.COMPLETED
+                    else -> RewardPlayback.DISMISSED
+                }
+            } finally {
+                ad.setVideoListener(null)
+                if (showing && !closed.isCompleted) ad.close()
+                displayed.cancel()
+                completed.cancel()
+                closed.cancel()
+            }
+        }
+    }
     private val readiness = AdReadiness()
     suspend fun prepare(activity: Activity): NativeAdAdapter? {
         val app = activity.applicationContext
