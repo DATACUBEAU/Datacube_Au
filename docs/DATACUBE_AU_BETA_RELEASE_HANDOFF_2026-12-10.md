@@ -1,5 +1,14 @@
 # DataCube AU — Normal release and agent handoff
 
+## 29 December 2026 · Signed Android 1.0.2417
+
+This update supersedes earlier release status below. [CircleCI production job 16](https://app.circleci.com/pipelines/circleci/3fwDCYkBy6cWo7qcTxDW2w/e9545d11-ae5d-44ec-a7d8-ee991af79dac/20/workflows/27e03178-0001-4f2c-aa04-bc40ce75c81a/jobs/16) passed on main `490170f559da27500db7e4ae24f79852047b6639`. [GitHub release](https://github.com/DATACUBEAU/Datacube_Au/releases/tag/android-test-490170f559da) is marked pre-release and contains both production-signed ARM64 editions. The website updater returned 2417 and matched the website APK digest.
+
+- Website SHA-256 `02d2b748cabb50c5d23b2be99e880342fd57c1f28f5e13e85e9e6d9fdd1c664f`
+- OPPO SHA-256 `eac21a72a1e02bb83c810af6c78a4d2b79a114150dbf4275828007488de4a91d`
+
+Store submissions remain paused. Device upgrades, live impressions and end-to-end AdMob rewards remain unverified. Website Start.io video rewards remain disabled. PRs #238–240 were included in the release commit's history. Optional startup change #220 remains deferred.
+
 **Prepared:** 10 December 2026  
 **Repository:** `DATACUBEAU/Datacube_AU`  
 **Purpose:** Give the next developer/agent one reliable starting point to finish a normal app release without repeating completed work or consuming development/build usage unnecessarily.
