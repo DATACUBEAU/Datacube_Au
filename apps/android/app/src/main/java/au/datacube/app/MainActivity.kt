@@ -679,9 +679,9 @@ private fun AuthenticatedWorkspace(
     val preloadWelcome = !welcome.displayed && (welcome.pending || documents.isEmpty()) &&
         tourStep == null && currentRoute in listOf(Screen.Home.route, Screen.Documents.route,
             Screen.Collection.route, Screen.Discs.route, Screen.CollectionChat.route, Screen.Document.route)
-    val membership = au.datacube.app.monetization.rememberMembership(accountId,
-        preloadWelcome || showWelcome || (tourStep == null && (au.datacube.app.monetization.DistributionAdChannel.current().verifiedRewards ||
-            currentRoute in listOf(Screen.Home.route, Screen.Documents.route, Screen.Settings.route))))
+    // Keep the same foreground session while navigating into and out of study tools.
+    // Placement visibility is still checked by the slot; video eligibility is separate.
+    val membership = au.datacube.app.monetization.rememberMembership(accountId, tourStep == null)
     val adSession = au.datacube.app.monetization.rememberProductionAds(accountId, membership)
     au.datacube.app.monetization.ImportWelcome(
         welcome, adSession, preloadWelcome, showWelcome

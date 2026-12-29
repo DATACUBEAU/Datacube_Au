@@ -96,4 +96,15 @@ class PodcastDialogueTest {
         assertEquals(PodcastSpeaker.GUIDE, parsed.last().speaker)
         assertTrue(parsed.zipWithNext().all { (a, b) -> a.speaker != b.speaker })
     }
+
+
+    @Test fun newEpisodesAreNarratedChapters() {
+        val episode = PodcastDialogue.narration("A rolling ball slows down on a rough road.\nFriction resists motion and transfers energy as heat.")
+        assertEquals(2, episode.size)
+        assertTrue(episode.all { it.speaker == PodcastSpeaker.HOST })
+        assertEquals(episode, PodcastDialogue.restore(episode))
+        assertThrows(IllegalArgumentException::class.java) {
+            PodcastDialogue.narration("QUESTION: Why does a ball slow down?\nANSWER: Friction acts on the ball.")
+        }
+    }
 }

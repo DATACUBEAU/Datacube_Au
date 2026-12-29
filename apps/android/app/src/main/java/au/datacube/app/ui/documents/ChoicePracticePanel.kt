@@ -17,24 +17,32 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
-private fun elapsedSeconds(progress: PracticeProgress) =
-    ((System.nanoTime() - progress.startedAt) / 1_000_000_000L).coerceAtLeast(0L)
+private fun clockSeconds(progress: PracticeProgress) =
+    if (progress.durationSeconds > 0) (progress.durationSeconds - progress.elapsed()).coerceAtLeast(0)
+    else progress.elapsed()
 
 private fun timeLabel(seconds: Long) = "%02d:%02d".format(seconds / 60, seconds % 60)
 
 @Composable
-private fun QuizClock(progress: PracticeProgress) {
-    var seconds by remember(progress) { mutableStateOf(elapsedSeconds(progress)) }
+internal fun QuizClock(progress: PracticeProgress) {
+    var seconds by remember(progress) { mutableStateOf(clockSeconds(progress)) }
     LaunchedEffect(progress) {
         while (true) {
-            seconds = elapsedSeconds(progress)
-            delay(1000)
+            seconds = clockSeconds(progress)
+            if (seconds == 0L && progress.durationSeconds > 0) {
+                progress.submitIfDue()
+                break
+            }
+            delay(500)
         }
     }
-    Surface(shape=CircleShape, color=MaterialTheme.colorScheme.surfaceContainerHigh) {
+    val urgent = progress.durationSeconds > 0 && seconds <= 60
+    Surface(shape=CircleShape,
+        color=if (urgent) androidx.compose.ui.graphics.Color(0xFFFFE4C2) else MaterialTheme.colorScheme.primaryContainer,
+        contentColor=if (urgent) androidx.compose.ui.graphics.Color(0xFF713800) else MaterialTheme.colorScheme.onPrimaryContainer) {
         Row(Modifier.padding(horizontal=10.dp, vertical=6.dp),
             verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-            Icon(Icons.Outlined.Schedule, "Elapsed time", Modifier.size(16.dp))
+            Icon(Icons.Outlined.Schedule, if (progress.durationSeconds > 0) "Time remaining" else "Elapsed time", Modifier.size(16.dp))
             Text(timeLabel(seconds), style=MaterialTheme.typography.labelLarge)
         }
     }
@@ -45,22 +53,27 @@ internal fun ChoicePracticePanel(session: GeneratedStudySession) {
     val progress = session.practiceProgress
     val questions = session.practiceSet
     var current by progress.currentIndex
-    var answers by progress.answers
+    val answers by progress.answers
     var flagged by progress.flagged
     var review by remember(progress) { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val question = questions.getOrNull(current) ?: return
-    val counts = ChoicePractice.score(questions,answers)
+    val counts = remember(questions, answers) { ChoicePractice.score(questions,answers) }
     if (progress.completed.value) {
+        if (progress.durationSeconds > 0 && progress.elapsedAtFinish.value >= progress.durationSeconds)
+            Text("Time up · Submitted automatically", color=colors.primary)
         StudyProgress(counts.correct, counts.total, "${counts.percent}% correct",
             "${counts.incorrect} incorrect · ${counts.skipped} skipped · ${timeLabel(progress.elapsedAtFinish.value)}")
         if (counts.correct < counts.total) {
-            Button(onClick={ session.review(ChoicePractice.retry(questions, answers)) },
+            Button(onClick={ session.review(ChoicePractice.retry(questions, answers), (progress.durationSeconds / 60).toInt()) },
                 modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text("Retry missed questions") }
         }
         OutlinedButton(onClick={ progress.started.value=false },modifier=Modifier.fillMaxWidth()) { Text("New practice") }
         StudyHeading(Icons.Outlined.MenuBook,"Review answers")
-        questions.forEachIndexed { index, q ->
+        var page by remember(progress) { mutableIntStateOf(0) }
+        PageControls(page, questions.size) { page=it }
+        questions.indices.drop(page*12).take(12).forEach { index ->
+            val q = questions[index]
             val response = answers[index]
             val correct = response == q.modelAnswer
             var open by remember(progress,index) { mutableStateOf(false) }
@@ -91,7 +104,9 @@ internal fun ChoicePracticePanel(session: GeneratedStudySession) {
                 QuizClock(progress)
             }
             Text("${counts.total-counts.skipped} answered · ${counts.skipped} skipped · ${flagged.size} flagged")
-            questions.indices.chunked(4).forEach { group ->
+            var page by remember { mutableIntStateOf(current / 12) }
+            PageControls(page, questions.size) { page=it }
+            questions.indices.drop(page*12).take(12).chunked(4).forEach { group ->
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                     group.forEach { i ->
                         val marked = i in flagged
@@ -112,8 +127,7 @@ internal fun ChoicePracticePanel(session: GeneratedStudySession) {
                 }
             }
             Button(onClick={
-                progress.elapsedAtFinish.value=elapsedSeconds(progress)
-                progress.completed.value=true
+                progress.finish()
             },modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text("Submit quiz") }
             TextButton(onClick={ review=false }) { Text("Back to question") }
         }
@@ -121,7 +135,7 @@ internal fun ChoicePracticePanel(session: GeneratedStudySession) {
     }
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text("Question ${current+1} of ${questions.size}", style=MaterialTheme.typography.titleMedium)
+            Text("${current+1} / ${questions.size}", style=MaterialTheme.typography.titleMedium)
             Text("${counts.total-counts.skipped} answered", style=MaterialTheme.typography.labelMedium,
                 color=colors.onSurfaceVariant)
         }
@@ -144,7 +158,7 @@ internal fun ChoicePracticePanel(session: GeneratedStudySession) {
                     border=BorderStroke(if(chosen) 2.dp else 1.dp,if(chosen) colors.primary else colors.outlineVariant),
                     shape=RoundedCornerShape(14.dp)) {
                     Row(Modifier.fillMaxWidth().selectable(selected=chosen,role=Role.RadioButton,
-                        onClick={ answers=answers+(current to option) }).heightIn(min=52.dp).padding(12.dp),
+                        onClick={ progress.choose(current, option) }).heightIn(min=52.dp).padding(12.dp),
                         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                         Surface(shape=CircleShape, color=if(chosen) colors.primary else colors.surfaceContainerHigh,
                             contentColor=if(chosen) colors.onPrimary else colors.onSurfaceVariant) {
@@ -169,6 +183,17 @@ internal fun ChoicePracticePanel(session: GeneratedStudySession) {
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.SpaceBetween) {
         TextButton(onClick={review=true}) { Text("All questions") }
-        if (current in answers) TextButton(onClick={ answers=answers-current }) { Text("Clear choice") }
+        if (current in answers) TextButton(onClick={ progress.choose(current, null) }) { Text("Clear choice") }
+    }
+}
+
+@Composable
+internal fun PageControls(page: Int, size: Int, change: (Int) -> Unit) {
+    if (size <= 12) return
+    Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.SpaceBetween,
+        verticalAlignment=Alignment.CenterVertically) {
+        TextButton(enabled=page>0,onClick={change(page-1)}) { Text("Earlier") }
+        Text("${page*12+1}–${minOf(page*12+12,size)} of $size")
+        TextButton(enabled=(page+1)*12<size,onClick={change(page+1)}) { Text("Later") }
     }
 }

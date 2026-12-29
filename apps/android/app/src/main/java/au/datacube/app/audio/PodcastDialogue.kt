@@ -15,6 +15,27 @@ object PodcastDialogue {
         RegexOption.IGNORE_CASE
     )
 
+    // Each paragraph is a seekable chapter voiced by the same narrator.
+    internal fun narration(raw: String): List<PodcastTurn> {
+        val cleaned = raw.replace(Regex("""(?s)<think>.*?</think>"""), "").trim()
+        val label = Regex("""(?i)^(?:question|answer|host|guide|guest|expert|speaker *[12]|q|a)\s*:""")
+        val paragraphs = cleaned.lines().map { sanitize(it).removePrefix("NARRATION:").trim() }
+            .filter { it.isNotBlank() }
+        require(paragraphs.none { label.containsMatchIn(it) || '?' in it }) {
+            "The episode needs continuous narration. Try again."
+        }
+        val parts = if (paragraphs.size == 1) paragraphs.single().split(Regex("""(?<=[.!])\s+(?=[A-Z])""")) else paragraphs
+        val turns = parts.map { PodcastTurn(PodcastSpeaker.HOST, it) }
+        require(isNarration(turns)) { "The episode was incomplete. Try generating again." }
+        return turns
+    }
+
+    private fun isNarration(turns: List<PodcastTurn>) =
+        turns.size in 2..MAX_TURNS && turns.all {
+            it.speaker == PodcastSpeaker.HOST && it.text.length in 12..2000 &&
+                '?' !in it.text && it.text.last() in ".!。！"
+        } && turns.distinctBy { it.text.lowercase() }.size == turns.size
+
     fun parse(raw: String): List<PodcastTurn> {
         val result = mutableListOf<PodcastTurn>()
         for (line in raw.lineSequence()) {
@@ -58,9 +79,9 @@ object PodcastDialogue {
 
     /** Invalid stored rows must reject the whole transcript, not splice speakers. */
     internal fun restore(turns: List<PodcastTurn?>): List<PodcastTurn> {
-        if (turns.size !in 4..MAX_TURNS || turns.any { it == null }) return emptyList()
+        if (turns.size !in 2..MAX_TURNS || turns.any { it == null }) return emptyList()
         val normalized = turns.filterNotNull().map { it.copy(text = sanitize(it.text)) }
-        return if (isValid(normalized)) normalized else emptyList()
+        return if (isNarration(normalized) || isValid(normalized)) normalized else emptyList()
     }
 
     fun sanitize(text: String): String =

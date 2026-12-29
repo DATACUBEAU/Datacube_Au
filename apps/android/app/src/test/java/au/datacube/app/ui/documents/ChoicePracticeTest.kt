@@ -54,4 +54,48 @@ class ChoicePracticeTest {
         assertTrue(ChoicePractice.retry(quiz,perfect).isEmpty())
         assertEquals(0,ChoicePractice.score(quiz,emptyMap()).percent)
     }
+
+
+    @Test fun fullBookAndPrioritySelection() = kotlinx.coroutines.runBlocking {
+        val file = java.io.File.createTempFile("cbt", ".txt")
+        try {
+            file.writeText((1..132).joinToString("\n") { i ->
+                val term = "Concept" + ('a' + i/26) + ('a' + i%26)
+                "----- Page $i -----\n$term means the property of a material under condition $i."
+            } + "\nTerm results and subject marks are detailed on the following pages.")
+            val bank = ChoicePractice.bank(file, "", "All topics")
+            assertEquals(132, bank.size)
+            assertEquals(132, bank.map { it.page }.distinct().size)
+            assertEquals(132, ChoicePractice.select(bank,"All questions",0).size)
+            assertEquals(101, ChoicePractice.select(bank,"Custom count",101).size)
+            val shortlist = ChoicePractice.select(bank,"Prioritized",0)
+            assertTrue(shortlist.size in 16..131)
+            assertTrue(shortlist.any { it.page!! > 120 })
+            assertTrue(bank.none { it.reference.contains("following pages") })
+            assertEquals(132,ChoicePractice.bank(file,"","All topics","Explain").size)
+        } finally { file.delete() }
+        Unit
+    }
+
+    @Test fun expiredTestRejectsLateChanges() {
+        var time = 0L
+        val attempt = PracticeProgress(60L) { time }
+        time = 59999
+        attempt.choose(0, "A")
+        time = 60000
+        attempt.choose(0, "B")
+        assertTrue(attempt.completed.value)
+        assertEquals("A", attempt.answers.value[0])
+        assertEquals(60L,attempt.elapsedAtFinish.value)
+        val inactive = PracticeProgress(60L) { time }
+        inactive.started.value = false
+        time += 90000
+        inactive.submitIfDue()
+        assertTrue(inactive.completed.value && inactive.started.value)
+        assertEquals(60L, inactive.elapsedAtFinish.value)
+        val untimed = PracticeProgress(0L) { time }
+        time += 3600000
+        untimed.choose(0,"A")
+        assertFalse(untimed.completed.value)
+    }
 }

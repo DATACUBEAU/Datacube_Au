@@ -1382,7 +1382,7 @@ fun SmartNoteWorkspace(
                     value = customInstruction,
                     onValueChange = { customInstruction = it.take(500) },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Optional instructions") },
+                    label = { Text("Custom AI instructions (optional)") },
                     placeholder = { Text("e.g. Focus on the core ideas of physics") },
                     minLines = 1,
                     maxLines = 3
@@ -1549,7 +1549,16 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
         GeneratedStudySessions.get(documentId, GeneratedStudyMode.PRACTICE)
     }
     val ready = LocalGenerativeEngine.installed(context)
-    var questionCount by remember(documentId) { mutableIntStateOf(5) }
+    var coverage by remember(documentId) { mutableStateOf("Prioritized") }
+    var amount by remember(documentId) { mutableStateOf("") }
+    var duration by remember(documentId) { mutableStateOf("") }
+    var prepared by remember(documentId) { mutableStateOf(emptyList<GeneratedPracticeQuestion>()) }
+    var excluded by remember(prepared) { mutableStateOf(emptySet<Int>()) }
+    var page by remember(prepared) { mutableIntStateOf(0) }
+    var picking by remember(prepared) { mutableStateOf(false) }
+    val numeric = androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number)
+    val questionCount = amount.toIntOrNull() ?: 0
+    val minutes = duration.toIntOrNull() ?: 0
     var questionStyle by remember(documentId) { mutableStateOf("Multiple choice") }
     val quizMode = questionStyle == "Multiple choice"
     val scope = rememberCoroutineScope()
@@ -1557,6 +1566,7 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
     var quizError by remember(documentId) { mutableStateOf<String?>(null) }
     var focus by remember(documentId) { mutableStateOf("All topics") }
     var customInstruction by remember(documentId) { mutableStateOf("") }
+    val guided = !quizMode && customInstruction.isNotBlank()
     val progress = session.practiceProgress
     var started by progress.started
     var currentIndex by progress.currentIndex
@@ -1582,61 +1592,94 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
             LinearProgressIndicator(Modifier.fillMaxWidth())
             Text("Preparing questions from your document…")
             TextButton(onClick = { session.stop() }) { Text("Stop") }
-        } else if (!started || questions.isEmpty()) {
-            ToolCard {
-                StudyHeading(Icons.Outlined.Tune, "Set up your session")
-                Text("Questions", style=MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    listOf(5,10,15).forEach { count ->
-                        FilterChip(selected=questionCount==count, onClick={ questionCount=count },
-                            label={ Text(count.toString()) }, modifier=Modifier.weight(1f))
+        } else if ((!started || questions.isEmpty()) && prepared.isNotEmpty()) {
+            val selected = prepared.size - excluded.size
+            StudyPanel(accent=true) {
+                StudyHeading(Icons.Outlined.MenuBook, "$selected of ${prepared.size} questions")
+                Text(if (minutes == 0) "Untimed · Submit when ready" else "$minutes min · Automatic submission")
+                Button(onClick={
+                    session.review(prepared.filterIndexed { i,_ -> i !in excluded }, minutes)
+                    prepared = emptyList()
+                },enabled=selected>0,modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)) { Text("Start test") }
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                    TextButton(onClick={prepared=emptyList()}) { Text("Edit setup") }
+                    TextButton(onClick={picking = !picking}) { Text(if (picking) "Hide questions" else "Choose questions") }
+                }
+            }
+            if (picking) StudyPanel {
+                PageControls(page, prepared.size) { page=it }
+                TextButton(onClick={excluded=if(excluded.isEmpty()) prepared.indices.toSet() else emptySet()}) {
+                    Text(if(excluded.isEmpty()) "Clear all" else "Select all")
+                }
+                prepared.indices.drop(page*12).take(12).forEach { index ->
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Checkbox(checked=index !in excluded,onCheckedChange={
+                            excluded=if (it) excluded-index else excluded+index
+                        })
+                        Text("${index+1}. ${prepared[index].prompt}",style=MaterialTheme.typography.bodyMedium)
                     }
                 }
-                Text("Question style",style=MaterialTheme.typography.labelLarge)
+            }
+        } else if (!started || questions.isEmpty()) {
+            ToolCard {
+                StudyHeading(Icons.Outlined.Tune, if (quizMode) "Computer-based test" else "Written practice")
+                Text("Format",style=MaterialTheme.typography.labelLarge)
                 ChoiceDropdown(questionStyle,listOf("Multiple choice","Explain","Recall")) {
                     questionStyle=it
                     quizError=null
                 }
-                if (quizMode) Text("Four options per question · Scored after submission",
-                    style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!guided) {
+                    Text("Question selection",style=MaterialTheme.typography.labelLarge)
+                    ChoiceDropdown(coverage,listOf("Prioritized","All questions","Custom count")) {
+                        coverage=it
+                        quizError=null
+                    }
+                    Text(when(coverage) {
+                        "Prioritized" -> "Focus on definitions and recurring concepts across the document."
+                        "All questions" -> "Use every distinct question supported by the text."
+                        else -> "Use up to the number requested. Review the set before starting."
+                    },style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (guided || coverage=="Custom count") OutlinedTextField(
+                    value=amount, onValueChange={ if(it.length<=6 && it.all(Char::isDigit)) amount=it },
+                    label={ Text(if (guided) "Custom AI prompts (1–15 per batch)" else "Question count") },
+                    modifier=Modifier.fillMaxWidth(), singleLine=true,keyboardOptions=numeric)
+                if (!guided) OutlinedTextField(
+                    value=duration,onValueChange={ if(it.length<=4 && it.all(Char::isDigit)) duration=it },
+                    label={ Text("Time limit in minutes") },singleLine=true,keyboardOptions=numeric,
+                    supportingText={ Text("Leave blank for untimed. Timed tests submit at zero.") },
+                    modifier=Modifier.fillMaxWidth())
                 HorizontalDivider()
                 Text("Focus area", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                 ChoiceDropdown(focus, listOf("All topics") + topics) { focus = it; quizError = null }
-                Spacer(Modifier.height(10.dp))
                 if (!quizMode) OutlinedTextField(
                     value = customInstruction,
                     onValueChange = { customInstruction = it.take(500) },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Optional instructions") },
+                    label = { Text("Custom AI instructions (optional)") },
                     placeholder = { Text("e.g. Focus on applying Newton's laws") },
                     minLines = 1,
                     maxLines = 3
                 )
-                Spacer(Modifier.height(16.dp))
                 Button(onClick = {
-                    if (quizMode) {
+                    if (!guided) {
                         if (building) return@Button
                         building = true
                         quizError = null
                         val requested = questionCount
+                        val mode = coverage
+                        val style = questionStyle
                         val selectedFocus = focus
                         val app = context.applicationContext
                         scope.launch {
                             try {
                                 val set = withContext(Dispatchers.IO) {
-                                    val preview = sourceSnippets(textPreview)
-                                    val more = try {
-                                        val file = ExtractedTextStore.fileFor(app.filesDir, documentId)
-                                        if (!file.isFile) emptyList() else
-                                            au.datacube.app.audio.PodcastSourceSampler.sample(file,documentId,textPreview.orEmpty())
-                                                .map { SourceSnippet(it.text,it.page) }
-                                    } catch (cancelled: CancellationException) {
-                                        throw cancelled
-                                    } catch (_: Exception) { emptyList() }
-                                    ChoicePractice.build(more + preview, requested, selectedFocus)
+                                    val file = ExtractedTextStore.fileFor(app.filesDir, documentId)
+                                    val bank = ChoicePractice.bank(file, textPreview.orEmpty(), selectedFocus, style)
+                                    ChoicePractice.select(bank, mode, requested)
                                 }
                                 if (set.isEmpty()) quizError = "Too few distinct terms. Try All topics or a written answer."
-                                else session.review(set)
+                                else prepared = set
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (_: Exception) {
@@ -1650,21 +1693,22 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
                         if (session.working) customInstruction = ""
                     }
                 }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                    enabled = (quizMode || ready) && !building && !session.working && !session.restoring && !session.attaching) {
+                    enabled = (if (!guided) (coverage!="Custom count" || questionCount>0) &&
+                        (duration.isBlank() || minutes>0) else ready && questionCount in 1..15) && !building && !session.working && !session.restoring && !session.attaching) {
                     Icon(Icons.Outlined.PlayArrow, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text(if (quizMode) "Start quiz" else "Generate practice")
+                    Text(if (!guided) "Prepare questions" else "Generate practice")
                 }
-                if (!quizMode && !ready) StudyModelSetup(onOpenModels)
-                if (quizMode) quizError?.let { Text(it,color=MaterialTheme.colorScheme.error) }
+                if (guided && !ready) StudyModelSetup(onOpenModels)
+                if (!guided) quizError?.let { Text(it,color=MaterialTheme.colorScheme.error) }
                 if (questions.isNotEmpty()) {
                     OutlinedButton(onClick = {
-                        if (completed) session.review(questions.map { q -> q.copy(options=q.options.shuffled()) })
+                        if (completed) session.review(questions.map { q -> q.copy(options=q.options.shuffled()) }, if (guided) 0 else minutes)
                         else started = true
                     }, Modifier.fillMaxWidth()) { Text(if (completed) "Repeat these questions" else "Resume current set") }
                 }
                 if (questions.isNotEmpty() && !completed && answers.isNotEmpty()) {
-                    Text("Starting a new set replaces your current answers.", style=MaterialTheme.typography.bodySmall)
+                    Text("A new test replaces your answers. Any active timer keeps running.", style=MaterialTheme.typography.bodySmall)
                 }
                 if (!quizMode) session.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
@@ -1676,7 +1720,12 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
                 if (done == questions.size) "All questions answered" else "${questions.size - done} skipped")
             Button(onClick = { started = false; currentIndex = 0 },
                 Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text("Practice again") }
-            questions.forEachIndexed { index, question ->
+            if (progress.durationSeconds > 0 && progress.elapsedAtFinish.value >= progress.durationSeconds)
+                Text("Time up · Submitted automatically")
+            var reviewPage by remember(progress) { mutableIntStateOf(0) }
+            PageControls(reviewPage,questions.size) { reviewPage=it }
+            questions.indices.drop(reviewPage*12).take(12).forEach { index ->
+                val question = questions[index]
                 var open by remember(question) { mutableStateOf(false) }
                 val written = answers[index].orEmpty()
                 StudyPanel {
@@ -1699,7 +1748,7 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
                         question.page?.let { Text("Page $it",style=MaterialTheme.typography.labelMedium) }
                     }
                     TextButton(onClick={open=!open}) { Text(if(open) "Hide example" else "Review answer") }
-                    if (written.isBlank()) OutlinedButton(onClick={
+                    if (written.isBlank() && progress.durationSeconds == 0L) OutlinedButton(onClick={
                         currentIndex=index; showReference=false; completed=false
                     }) { Text("Answer this question") }
                 }
@@ -1712,16 +1761,8 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
                     color=MaterialTheme.colorScheme.primary)
                 IconButton(onClick={ started=false }) { Icon(Icons.Outlined.Tune, "Change practice format") }
             }
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-                questions.indices.forEach { i ->
-                    val tint = when {
-                        i == currentIndex -> MaterialTheme.colorScheme.primary
-                        !answers[i].isNullOrBlank() -> MaterialTheme.colorScheme.tertiary
-                        else -> MaterialTheme.colorScheme.outlineVariant
-                    }
-                    Surface(Modifier.weight(1f).height(6.dp),shape=RoundedCornerShape(4.dp),color=tint) {}
-                }
-            }
+            QuizClock(progress)
+            LinearProgressIndicator(progress={ (currentIndex+1).toFloat()/questions.size },modifier=Modifier.fillMaxWidth())
             StudyPanel {
                 Text(question?.topic.orEmpty().ifBlank { "Question ${currentIndex+1}" },
                     style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
@@ -1731,9 +1772,9 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold
                 )
                 HorizontalDivider()
-                OutlinedTextField(value = answer, onValueChange = { updated -> answers = answers + (currentIndex to updated) }, modifier = Modifier.fillMaxWidth(), minLines = 4, shape=RoundedCornerShape(14.dp), label = { Text("Your answer") }, placeholder = { Text("Write your response here…") })
+                OutlinedTextField(value = answer, onValueChange = { updated -> progress.choose(currentIndex, updated) }, modifier = Modifier.fillMaxWidth(), minLines = 4, shape=RoundedCornerShape(14.dp), label = { Text("Your answer") }, placeholder = { Text("Write your response here…") })
                 Spacer(Modifier.height(10.dp))
-                OutlinedButton(onClick = { showReference = !showReference }, Modifier.fillMaxWidth(), enabled = question != null) {
+                OutlinedButton(onClick = { showReference = !showReference }, Modifier.fillMaxWidth(), enabled = question != null && progress.durationSeconds == 0L) {
                     Icon(Icons.Outlined.MenuBook, contentDescription = null); Spacer(Modifier.width(7.dp))
                     Text(if (showReference) "Hide answer and source" else "Show answer and source")
                 }
@@ -1756,7 +1797,7 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
                             if (currentIndex < questions.lastIndex) {
                                 currentIndex += 1
                                 showReference = false
-                            } else completed = true
+                            } else progress.finish()
                         },
                         Modifier.weight(1f)
                     ) { Text(if (currentIndex == questions.lastIndex) "Finish" else if (answer.isBlank()) "Skip" else "Next") }

@@ -74,7 +74,7 @@ internal object GeneratedPracticeParser {
         // Take one question per passage before taking a second from any passage.
         return (0 until (byPassage.maxOfOrNull { it.size } ?: 0)).asSequence()
             .flatMap { index -> byPassage.asSequence().mapNotNull { it.getOrNull(index) } }
-            .distinctBy { it.prompt.lowercase() }.take(count.coerceIn(1, 15)).toList()
+            .distinctBy { it.prompt.lowercase() }.take(count.coerceAtLeast(1)).toList()
     }
 }
 
@@ -100,9 +100,26 @@ internal object GeneratedStudySectionParser {
 }
 
 /** Scoped to the open document. Never serialize private answers into saved activity state. */
-internal class PracticeProgress {
+internal class PracticeProgress(val durationSeconds: Long = 0L, private val now: () -> Long = { SystemClock.elapsedRealtime() }) {
     val flagged = mutableStateOf(emptySet<Int>())
-    val startedAt = System.nanoTime()
+    private val startedAt = now()
+    fun elapsed() = ((now() - startedAt) / 1000L).coerceAtLeast(0L)
+    fun expired() = durationSeconds > 0 && elapsed() >= durationSeconds
+    fun submitIfDue() {
+        if (expired() && !completed.value) {
+            finish()
+            started.value = true
+        }
+    }
+    fun finish() {
+        if (completed.value) return
+        elapsedAtFinish.value = if (expired()) durationSeconds else elapsed()
+        completed.value = true
+    }
+    fun choose(index: Int, answer: String?) {
+        submitIfDue()
+        if (!completed.value) answers.value = if (answer == null) answers.value - index else answers.value + (index to answer)
+    }
     val elapsedAtFinish = mutableStateOf(0L)
     val started = mutableStateOf(true)
     val currentIndex = mutableStateOf(0)
@@ -128,11 +145,23 @@ class GeneratedStudySession {
         private set
     internal var previewNotice by mutableStateOf<String?>(null)
         private set
-    internal fun review(questions: List<GeneratedPracticeQuestion>) {
+    private var deadlineJob: Job? = null
+    internal fun review(questions: List<GeneratedPracticeQuestion>, minutes: Int = 0) {
         if (disposed || working || questions.isEmpty()) return
         error = null
         practiceSet = questions
-        practiceProgress = PracticeProgress()
+        deadlineJob?.cancel()
+        val attempt = PracticeProgress(minutes * 60L)
+        practiceProgress = attempt
+        if (minutes > 0) deadlineJob = scope.launch(Dispatchers.Main) {
+            while (practiceProgress === attempt && !attempt.completed.value) {
+                if (attempt.expired()) {
+                    attempt.submitIfDue()
+                    break
+                }
+                kotlinx.coroutines.delay(1000L)
+            }
+        }
     }
     internal var finishedNotes by mutableStateOf("")
         private set

@@ -100,7 +100,7 @@ fun PodcastConversationPanel(documentId: String, documentName: String, textPrevi
         Text("Writing your episode…")
         TextButton(onClick=session::stop) { Text("Stop") }
     } else if (turns.isEmpty()) {
-        Text("Listen to a summary of this document.")
+        Text("Hear a narrated lesson from your document.")
         Button(onClick=::generate, enabled=modelReady && !textPreview.isNullOrBlank(),
             modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)) { Text("Create podcast") }
         if(!modelReady) Text("Choose an installed chat model in Models to create a podcast.")
@@ -184,9 +184,9 @@ fun PodcastConversationPanel(documentId: String, documentName: String, textPrevi
                         }
                     }
                     Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                        if (transcript) Text(if(turns[index].speaker==PodcastSpeaker.HOST) "Host" else "Guest",
+                        if (transcript) Text("Part ${number + 1}",
                             color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelMedium)
-                        Text(turns[index].text,style=if(transcript) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleSmall,
+                        Text(if (transcript) turns[index].text else turns[index].text.substringBefore(". ").take(96),style=if(transcript) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleSmall,
                             maxLines=if(transcript) Int.MAX_VALUE else 3, overflow=TextOverflow.Ellipsis)
                         if (time!=null) Text(clock(time),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                     }

@@ -73,6 +73,11 @@ private val DataCubeTypography = BaseTypography.copy(
 )
 
 private val LightColors = lightColorScheme(
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFF7FAFF),
+    surfaceContainer = Color(0xFFEFF5FF),
+    surfaceContainerHigh = Color(0xFFE5EFFF),
+    surfaceContainerHighest = Color(0xFFDAE9FF),
     primary = DataCubeColors.Blue,
     onPrimary = DataCubeColors.White,
     primaryContainer = DataCubeColors.BlueLight,
@@ -103,6 +108,11 @@ private val LightColors = lightColorScheme(
 )
 
 private val DarkColors = darkColorScheme(
+    surfaceContainerLowest = Color(0xFF0B1424),
+    surfaceContainerLow = Color(0xFF101E33),
+    surfaceContainer = Color(0xFF13243D),
+    surfaceContainerHigh = Color(0xFF1A3050),
+    surfaceContainerHighest = Color(0xFF223E60),
     primary = Color(0xFF79B5FF),
     onPrimary = DataCubeColors.Navy,
     primaryContainer = Color(0xFF203D63),
