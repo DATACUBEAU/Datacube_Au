@@ -24,7 +24,10 @@ internal class RewardPrompt(val message: String, val button: String? = null, val
 
 /** One foreground owner for all features. The screen's coroutine owns the pending
  * action, so leaving that screen cancels the dialog and releases the host. */
-internal class RewardHost(val account: String) {
+internal class RewardHost(
+    val account: String,
+    private val playbackTimeoutMs: Long = 3 * 60_000L
+) {
     var eligible = false
     var busy by mutableStateOf(false)
         private set
@@ -118,8 +121,15 @@ internal class RewardHost(val account: String) {
                     showing = true
                     discard()
                     AdStage.VIDEO_OPEN.record()
-                    val playback = try { ad.show(id) } finally { showing = false }
+                    // An SDK can lose its dismissal callback. Stop waiting without
+                    // closing the provider UI, replaying, or inferring completion.
+                    val playback = try {
+                        withTimeoutOrNull(playbackTimeoutMs) { ad.show(id) }
+                    } finally {
+                        showing = false
+                    }
                     when (playback) {
+                        null -> AdStage.VIDEO_TIMEOUT
                         RewardPlayback.FAILED -> AdStage.VIDEO_FAILED
                         RewardPlayback.DISMISSED -> AdStage.VIDEO_DISMISSED
                         RewardPlayback.COMPLETED -> AdStage.VIDEO_COMPLETED
@@ -130,7 +140,10 @@ internal class RewardHost(val account: String) {
                     }
                     // Dismissal may precede the earned callback. Do one immediate
                     // check and let the user decide whether to wait for a late receipt.
-                    var verified = confirm(request, poll = playback == RewardPlayback.COMPLETED)
+                    // After a timeout the user may still be in another activity.
+                    // Require a deliberate recheck before attempting a debit.
+                    var verified = playback != null &&
+                        confirm(request, poll = playback == RewardPlayback.COMPLETED)
                     while (!verified) {
                         AdStage.RECEIPT_PENDING.record()
                         val retry = RewardPrompt(

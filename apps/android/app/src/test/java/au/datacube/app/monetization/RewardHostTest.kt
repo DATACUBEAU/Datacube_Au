@@ -142,4 +142,60 @@ class RewardHostTest {
             check(checks == uses && uses == if (retry) 2 else 1)
         }
     }
+
+    @Test fun missingCallbackRequiresExplicitRecheckAndCannotReplay() = runBlocking {
+        for (feature in RewardFeature.entries) for (recheck in listOf(false, true)) {
+            val host = RewardHost("account", playbackTimeoutMs = 40L)
+            val calls = mutableListOf<String>()
+            val callback = CompletableDeferred<RewardPlayback>()
+            var shows = 0
+            host.preload(RewardVideo { shows++; callback.await() }, 0L)
+            val action = async(start = CoroutineStart.UNDISPATCHED) {
+                host.authorize(feature, request = { verb ->
+                    calls += verb
+                    when (verb) {
+                        "use" -> if (calls.size == 1) RewardReply("watch") else RewardReply("allowed")
+                        "intent" -> RewardReply("ready", intent = "ticket")
+                        "status" -> RewardReply("active")
+                        else -> error("unexpected request")
+                    }
+                }, canShow = { true }, now = { 1L })
+            }
+            val offer = checkNotNull(host.prompt)
+            offer.choice.complete(true)
+            withTimeout(3_000L) {
+                while (host.prompt == null || host.prompt === offer) delay(5L)
+            }
+            check(!host.showing && host.video == null && shows == 1)
+            callback.complete(RewardPlayback.COMPLETED)
+            yield()
+            check(calls == listOf("use", "intent"))
+            val prompt = checkNotNull(host.prompt)
+            check(!prompt.needsVideo && prompt.button == "Check again")
+            prompt.choice.complete(recheck)
+            check(action.await() == recheck)
+            check(!host.busy && host.prompt == null && shows == 1)
+            check(calls == if (recheck) listOf("use", "intent", "status", "use")
+                else listOf("use", "intent"))
+        }
+    }
+
+    @Test fun cancellingDuringPlaybackReleasesHostWithoutDebiting() = runBlocking {
+        val host = RewardHost("account")
+        val started = CompletableDeferred<Unit>()
+        host.preload(RewardVideo { started.complete(Unit); awaitCancellation() }, 0L)
+        val calls = mutableListOf<String>()
+        val action = launch(start = CoroutineStart.UNDISPATCHED) {
+            host.authorize(RewardFeature.IMAGE, request = { verb ->
+                calls += verb
+                if (verb == "intent") RewardReply("ready", intent = "ticket") else RewardReply("watch")
+            }, canShow = { true }, now = { 1L })
+        }
+        checkNotNull(host.prompt).choice.complete(true)
+        withTimeout(3_000L) { started.await() }
+        action.cancelAndJoin()
+        check(!host.showing && !host.busy && host.prompt == null && host.video == null)
+        check(calls == listOf("use", "intent"))
+        check(host.authorize(RewardFeature.VOICE, { RewardReply("exempt") }, { false }))
+    }
 }
