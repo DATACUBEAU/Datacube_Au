@@ -85,7 +85,7 @@ class StudyGenerationPromptTest {
         val question = GeneratedPracticeParser.fromPassages(sources, 5, "Force", "Recall").single()
         assertEquals(sentence, question.reference)
         assertEquals(8, question.page)
-        assertTrue(question.prompt.contains("____"))
+        assertFalse(question.prompt.contains("____"))
         assertTrue(sentence.contains(question.modelAnswer))
         assertTrue(GeneratedPracticeParser.fromPassages(sources, 5, "Genetics", "Recall").isEmpty())
     }
@@ -240,10 +240,10 @@ class StudyGenerationPromptTest {
         assertTrue(prepared.text.contains("selected passages"))
     }
 
-    @Test fun forecastPracticeKeepsTheCorrectPagePerPriority() {
+    @Test fun practiceRecordsKeepTheirOwnSourcePage() {
         val raw = "PRIORITY: Force\nReview forces.\nQUESTION: What changes?\nANSWER: Velocity.\nSOURCE: 2\nTOPIC: Force\n" +
             "PRIORITY: Energy\nReview energy.\nQUESTION: What transfers?\nANSWER: Energy.\nSOURCE: 1\nTOPIC: Energy"
         val evidence = listOf(SourceSnippet("Energy transfers.", 8), SourceSnippet("Velocity changes.", 12))
-        assertEquals(listOf(12, 8), examQuestions(raw, evidence).map { it.page })
+        assertEquals(listOf(12, 8), raw.split("PRIORITY:").flatMap { GeneratedPracticeParser.parse(it, evidence) }.map { it.page })
     }
 }

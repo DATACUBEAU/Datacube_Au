@@ -59,14 +59,30 @@ internal fun ChoicePracticePanel(session: GeneratedStudySession) {
     val colors = MaterialTheme.colorScheme
     val question = questions.getOrNull(current) ?: return
     val counts = remember(questions, answers) { ChoicePractice.score(questions,answers) }
+    val answeredCount = answers.values.count { it.isNotBlank() }
+    val theoryCount = questions.size - counts.total
     if (progress.completed.value) {
         if (progress.durationSeconds > 0 && progress.elapsedAtFinish.value >= progress.durationSeconds)
             Text("Time up · Submitted automatically", color=colors.primary)
-        StudyProgress(counts.correct, counts.total, "${counts.percent}% correct",
+        StudyProgress(counts.correct, counts.total, "OBJ · ${counts.percent}% correct",
             "${counts.incorrect} incorrect · ${counts.skipped} skipped · ${timeLabel(progress.elapsedAtFinish.value)}")
+        if (theoryCount > 0) {
+            val written = questions.indices.count { questions[it].options.isEmpty() && !answers[it].isNullOrBlank() }
+            Text("Theory · $written of $theoryCount answered · Self-review", style = MaterialTheme.typography.titleSmall)
+        }
         if (counts.correct < counts.total) {
+            val revise = questions.indices.asSequence().filter { index ->
+                questions[index].options.isNotEmpty() && answers[index] != questions[index].modelAnswer
+            }.map { index ->
+                val missed = questions[index]
+                val concept = if (missed.topic == "Application")
+                    ExamMaterial.equationName(missed.reference) ?: missed.reference.substringBefore(" =").substringBefore(" is ").take(40)
+                else missed.modelAnswer
+                concept + (missed.page?.let { " (p. $it)" } ?: "")
+            }.distinct().take(3).joinToString()
+            Text("Review next · $revise", style = MaterialTheme.typography.bodyMedium)
             Button(onClick={ session.review(ChoicePractice.retry(questions, answers), (progress.durationSeconds / 60).toInt()) },
-                modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text("Retry missed questions") }
+                modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text("Retry missed OBJ") }
         }
         OutlinedButton(onClick={ progress.started.value=false },modifier=Modifier.fillMaxWidth()) { Text("New practice") }
         StudyHeading(Icons.Outlined.MenuBook,"Review answers")
@@ -75,19 +91,20 @@ internal fun ChoicePracticePanel(session: GeneratedStudySession) {
         questions.indices.drop(page*12).take(12).forEach { index ->
             val q = questions[index]
             val response = answers[index]
-            val correct = response == q.modelAnswer
+            val theory = q.options.isEmpty()
+            val correct = !theory && response == q.modelAnswer
             var open by remember(progress,index) { mutableStateOf(false) }
             StudyPanel {
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     Text("Question ${index+1}",Modifier.weight(1f),style=MaterialTheme.typography.labelLarge)
                     if (index in flagged) Icon(Icons.Outlined.Flag,"Flagged",Modifier.size(18.dp))
-                    Text(when { correct -> "Correct"; response==null -> "Skipped"; else -> "Incorrect" },
-                        color=if (correct) colors.primary else colors.error,style=MaterialTheme.typography.labelLarge)
+                    Text(when { correct -> "Correct"; response.isNullOrBlank() -> "Skipped"; theory -> "Self-review"; else -> "Incorrect" },
+                        color=if (correct || theory) colors.primary else colors.error,style=MaterialTheme.typography.labelLarge)
                 }
                 Text(q.prompt,style=MaterialTheme.typography.bodyMedium)
                 HorizontalDivider()
-                if (!correct && response != null) Text("Your answer · $response",color=colors.error)
-                Text("Correct answer · ${q.modelAnswer}",color=colors.primary,fontWeight=FontWeight.SemiBold)
+                if (!correct && response != null) Text("Your answer · $response",color=if (theory) colors.onSurface else colors.error)
+                Text((if (theory) "Review guide · " else "Correct answer · ") + q.modelAnswer,color=colors.primary,fontWeight=FontWeight.SemiBold)
                 TextButton(onClick={ open = !open }) {
                     Text(if (open) "Hide passage" else q.page?.let { "View page $it passage" } ?: "View passage")
                 }
@@ -103,7 +120,7 @@ internal fun ChoicePracticePanel(session: GeneratedStudySession) {
                     fontWeight=FontWeight.Bold)
                 QuizClock(progress)
             }
-            Text("${counts.total-counts.skipped} answered · ${counts.skipped} skipped · ${flagged.size} flagged")
+            Text("$answeredCount answered · ${questions.size-answeredCount} skipped · ${flagged.size} flagged")
             var page by remember { mutableIntStateOf(current / 12) }
             PageControls(page, questions.size) { page=it }
             questions.indices.drop(page*12).take(12).chunked(4).forEach { group ->
@@ -136,7 +153,7 @@ internal fun ChoicePracticePanel(session: GeneratedStudySession) {
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("${current+1} / ${questions.size}", style=MaterialTheme.typography.titleMedium)
-            Text("${counts.total-counts.skipped} answered", style=MaterialTheme.typography.labelMedium,
+            Text("$answeredCount answered", style=MaterialTheme.typography.labelMedium,
                 color=colors.onSurfaceVariant)
         }
         QuizClock(progress)
@@ -146,12 +163,17 @@ internal fun ChoicePracticePanel(session: GeneratedStudySession) {
         }) { Icon(Icons.Outlined.Flag,if(current in flagged) "Remove flag" else "Flag for review",
             tint=if(current in flagged) colors.primary else colors.onSurfaceVariant) }
     }
-    LinearProgressIndicator(progress={ (counts.total-counts.skipped).toFloat()/counts.total },
+    LinearProgressIndicator(progress={ answeredCount.toFloat()/questions.size },
         modifier=Modifier.fillMaxWidth())
     StudyPanel {
-        Text(question.topic,style=MaterialTheme.typography.labelLarge,color=colors.primary)
+        Text(if (question.options.isEmpty()) "Theory" else "OBJ · ${question.topic}",style=MaterialTheme.typography.labelLarge,color=colors.primary)
         Text(question.prompt,style=MaterialTheme.typography.titleMedium)
-        Column(Modifier.selectableGroup(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        if (question.options.isEmpty()) {
+            OutlinedTextField(value = answers[current].orEmpty(), onValueChange = {
+                progress.choose(current, it.take(6000).takeUnless { value -> value.isEmpty() })
+            }, label = { Text("Your answer and working") }, minLines = 5,
+                modifier = Modifier.fillMaxWidth())
+        } else Column(Modifier.selectableGroup(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             question.options.forEachIndexed { i, option ->
                 val chosen = answers[current] == option
                 Surface(color=if(chosen) colors.primaryContainer else colors.surface,
@@ -183,7 +205,7 @@ internal fun ChoicePracticePanel(session: GeneratedStudySession) {
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.SpaceBetween) {
         TextButton(onClick={review=true}) { Text("All questions") }
-        if (current in answers) TextButton(onClick={ progress.choose(current, null) }) { Text("Clear choice") }
+        if (current in answers) TextButton(onClick={ progress.choose(current, null) }) { Text(if (question.options.isEmpty()) "Clear answer" else "Clear choice") }
     }
 }
 

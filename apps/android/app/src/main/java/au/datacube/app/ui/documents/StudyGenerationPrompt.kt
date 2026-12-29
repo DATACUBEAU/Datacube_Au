@@ -67,6 +67,9 @@ internal object StudyGenerationPrompt {
                     "using the requested style: ${if (questionStyle == "Recall") "Recall key facts" else "Explain and apply concepts"}. " +
                     "Requested focus: ${focus.take(100).replace('\n', ' ')}. " +
                     "Generate only questions answerable from the main document. " +
+                    "Target upper secondary or university study. Test reasoning, comparison and application. " +
+                    "Skip incidental stories, worked-example details, word gaps and personal names. " +
+                    "Use only numbers and facts supported by the cited passage. " +
                     "For each question use exactly four lines: QUESTION: question text, " +
                     "ANSWER: a helpful model answer, SOURCE: the number of a supporting Main passage, " +
                     "TOPIC: a concise topic name. Use one valid source number per question. " +

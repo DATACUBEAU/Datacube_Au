@@ -58,23 +58,7 @@ internal object GeneratedPracticeParser {
         }
 
     fun fromPassages(evidence: List<SourceSnippet>, count: Int, focus: String, style: String): List<GeneratedPracticeQuestion> {
-        val terms = if (focus == "All topics") emptyList() else StudyFormat.terms(focus, 8)
-        val byPassage = evidence.map { source ->
-            StudyFormat.sentences(source.text).mapNotNull { sentence ->
-                if (terms.isNotEmpty() && terms.none { sentence.contains(it, true) }) return@mapNotNull null
-                val term = StudyFormat.gap(sentence)
-                if (term.isEmpty()) return@mapNotNull null
-                val recall = style == "Recall"
-                val prompt = if (recall) "Which word completes this sentence?\n" +
-                    StudyFormat.blankTerm(sentence, term)
-                else "How would you explain this statement in your own words?\n“$sentence”"
-                GeneratedPracticeQuestion(prompt, if (recall) term else sentence, sentence, source.page, "From the text")
-            }
-        }
-        // Take one question per passage before taking a second from any passage.
-        return (0 until (byPassage.maxOfOrNull { it.size } ?: 0)).asSequence()
-            .flatMap { index -> byPassage.asSequence().mapNotNull { it.getOrNull(index) } }
-            .distinctBy { it.prompt.lowercase() }.take(count.coerceAtLeast(1)).toList()
+        return ChoicePractice.written(evidence, count, focus)
     }
 }
 
@@ -137,8 +121,97 @@ class GeneratedStudySession {
         private set
     var response by mutableStateOf("")
         private set
-    internal var reviewedTopics by mutableStateOf(emptySet<Int>())
-    internal var priorityQuestions by mutableStateOf(emptySet<String>())
+    internal var forecast by mutableStateOf<List<ExamTopic>>(emptyList())
+        private set
+    internal var papers by mutableStateOf<List<ExamPaper>>(emptyList())
+        private set
+
+    internal var savedPaperNames by mutableStateOf<List<String>>(emptyList())
+        private set
+    internal var forecastNotice by mutableStateOf<String?>(null)
+        private set
+    private var openedForecast = false
+
+    internal fun restoreForecast(context: Context, id: String) {
+        if (disposed || openedForecast || restoring || working || attaching || papers.isNotEmpty()) return
+        openedForecast = true
+        restoring = true
+        val root = context.filesDir
+        scope.launch {
+            try {
+                val saved = PersistentStudyNotes.loadForecast(root,id) ?: return@launch
+                withContext(Dispatchers.Main) {
+                    publishIfActive {
+                        forecast = saved.first
+                        savedPaperNames = saved.second
+                        forecastNotice = if (savedPaperNames.isEmpty()) "Saved prediction"
+                            else "Saved prediction · Reattach papers to run a new comparison."
+                    }
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { /* A corrupt cache does not prevent a new prediction. */ }
+            finally {
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
+                    if (!disposed) restoring = false
+                }
+            }
+        }
+    }
+
+    internal fun removePaper(paper: ExamPaper) {
+        if (disposed || working || attaching) return
+        papers = papers - paper
+        forecast = emptyList()
+        error = null
+    }
+
+    internal fun predict(context: Context, documentId: String, preview: String) {
+        if (disposed || working || attaching || restoring) return
+        val app = context.applicationContext
+        val references = papers
+        working = true
+        error = null
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val file = ExtractedTextStore.fileFor(app.filesDir, documentId)
+                val hash = PersistentStudyNotes.sourceHash(app.filesDir, documentId)
+                val ranked = ExamMaterial.scan(file, preview, references)
+                val cached = if (ranked.isEmpty() || hash == null) false else try {
+                    PersistentStudyNotes.saveForecast(app.filesDir, documentId, hash, ranked, references.map { it.name })
+                    true
+                } catch (cancelled: CancellationException) { throw cancelled }
+                  catch (_: java.io.IOException) { false }
+                withContext(Dispatchers.Main) {
+                    publishIfActive {
+                        forecast = ranked
+                        savedPaperNames = emptyList()
+                        forecastNotice = when {
+                            ranked.isEmpty() -> null
+                            !file.isFile -> "Based on the document preview."
+                            !cached -> "Available in this session only."
+                            else -> null
+                        }
+                        if (ranked.isEmpty()) error = "No clear exam topics found. Try notes with definitions or principles."
+                    }
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) {
+                withContext(Dispatchers.Main) { publishIfActive { error = "Could not read the notes. Try again." } }
+            }
+        }
+        generation = job
+        job.invokeOnCompletion {
+            scope.launch(Dispatchers.Main) {
+                if (!disposed && generation === job) {
+                    working = false
+                    generation = null
+                }
+            }
+        }
+        job.start()
+        AuBackgroundWork.track(app, job, "Preparing prediction", GeneratedStudyMode.REVISION.destination(documentId))
+    }
+
     internal var practiceSet by mutableStateOf<List<GeneratedPracticeQuestion>>(emptyList())
         private set
     internal var practiceProgress by mutableStateOf(PracticeProgress())
@@ -317,6 +390,10 @@ class GeneratedStudySession {
         noteDepth: NoteDepth = NoteDepth.DIGEST, resumeBook: Boolean = false
     ) {
         if (disposed || working || restoring || attaching) return
+        if (mode == GeneratedStudyMode.REVISION) {
+            predict(context, documentId, textPreview)
+            return
+        }
         if (!LocalGenerativeEngine.installed(context)) {
             error = "Select an installed AU model in Models to generate content."
             return
@@ -352,8 +429,6 @@ class GeneratedStudySession {
         activitySteps = emptyList()
         recordStage("Reading document")
         response = ""
-        reviewedTopics = emptySet()
-        priorityQuestions = emptySet()
         sources = emptyList()
         processedBlocks = 0
         val attached = attachmentText
@@ -550,7 +625,7 @@ class GeneratedStudySession {
                             ""
                         }
                         currentCoroutineContext().ensureActive()
-                        questions = GeneratedPracticeParser.parse(complete, visibleSources)
+                        questions = GeneratedPracticeParser.parse(complete, visibleSources).filter(ExamMaterial::supported)
                             .take(questionCount.coerceIn(1, 15)).ifEmpty {
                                 GeneratedPracticeParser.fromPassages(visibleSources, questionCount, focus, questionStyle)
                             }
@@ -558,8 +633,7 @@ class GeneratedStudySession {
                             "No complete passage matched. Choose All topics or try a text-searchable page."
                         }
                     } else {
-                        complete = generateStage(prepared.text, "Generating revision forecast", 1200)
-                        check(complete.isNotBlank()) { "AU did not produce readable study content." }
+                        error("Unsupported study mode")
                     }
                     withContext(Dispatchers.Main) { response = complete; recordStage("Checking generated study content") }
                 }
@@ -665,6 +739,9 @@ class GeneratedStudySession {
         if (disposed) return
         disposed = true
         scope.cancel()
+        papers = emptyList()
+        savedPaperNames = emptyList()
+        forecast = emptyList()
         notebook = null
         savedDigest = null
         showingBook = false
@@ -674,8 +751,6 @@ class GeneratedStudySession {
         previewNotice = null
         generation = null
         response = ""
-        reviewedTopics = emptySet()
-        priorityQuestions = emptySet()
         sources = emptyList()
         processedBlocks = 0
         attachmentLabel = null
@@ -736,7 +811,7 @@ class GeneratedStudySession {
                 val extractor = if (extension == "pdf")
                     PdfDocumentTextExtractor() else PlainTextDocumentExtractor()
                 extractor.extract(original!!, extracted!!) { }
-                val chars = CharArray(20_000)
+                val chars = CharArray(500_001)
                 val read = extracted!!.bufferedReader().use { reader ->
                     var total = 0
                     while (total < chars.size) {
@@ -747,11 +822,21 @@ class GeneratedStudySession {
                     }
                     total
                 }
+                require(read <= 500_000) { "Use a shorter exam paper (up to 500,000 characters)." }
                 require(read > 40 && String(chars, 0, read).isNotBlank()) { "The attachment has too little readable text." }
                 withContext(Dispatchers.Main) {
                     if (!disposed) {
-                        attachmentLabel = label.take(90)
-                        attachmentText = String(chars, 0, read)
+                        val paper = ExamPaper(label.take(90), String(chars, 0, read).trim())
+                        when {
+                            papers.size >= 5 -> error = "Remove a paper before adding another."
+                            papers.any { it.text == paper.text } -> error = "This paper is already included."
+                            else -> {
+                                papers = papers + paper
+                                forecastNotice = null
+                                savedPaperNames = emptyList()
+                                forecast = emptyList()
+                            }
+                        }
                     }
                 }
             } catch (cancelled: CancellationException) {

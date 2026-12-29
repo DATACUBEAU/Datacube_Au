@@ -135,10 +135,63 @@ internal object PersistentStudyNotes {
             }
         }
 
+    private fun forecastFile(root: File, id: String) = File(file(root,id).parentFile, "$id.forecast.json")
+
+    // Store ranked evidence and matching paper names. Never copy attached paper text to disk here.
+    suspend fun saveForecast(root: File, id: String, hash: String, topics: List<ExamTopic>, names: List<String>) =
+        withContext(Dispatchers.IO) {
+            lock.withLock {
+                check(sourceHash(root,id) == hash) { "Document changed." }
+                val rows = JSONArray()
+                for (topic in topics) {
+                    currentCoroutineContext().ensureActive()
+                    rows.put(JSONObject().put("name",topic.name).put("quote",topic.evidence)
+                        .put("page",topic.page ?: 0).put("type",topic.kind).put("count",topic.occurrences)
+                        .put("papers",JSONArray(topic.papers)).put("heading",topic.heading))
+                }
+                val data = JSONObject().put("hash",hash).put("version",1).put("papers",JSONArray(names))
+                    .put("topics",rows).toString().toByteArray(Charsets.UTF_8)
+                require(data.size <= 8_000_000)
+                val target = forecastFile(root,id)
+                check(target.parentFile?.let { it.isDirectory || it.mkdirs() } == true)
+                val atomic = AtomicFile(target)
+                val out = atomic.startWrite()
+                try {
+                    out.write(data)
+                    currentCoroutineContext().ensureActive()
+                    atomic.finishWrite(out)
+                } catch (e: Exception) { atomic.failWrite(out); throw e }
+            }
+        }
+
+    suspend fun loadForecast(root: File, id: String): Pair<List<ExamTopic>, List<String>>? =
+        withContext(Dispatchers.IO) {
+            lock.withLock {
+                val target = forecastFile(root,id)
+                if (!target.isFile || target.length() !in 1..8_000_000L) return@withLock null
+                val json = JSONObject(AtomicFile(target).openRead().bufferedReader().use { it.readText() })
+                if (json.getInt("version") != 1 || json.getString("hash") != sourceHash(root,id)) return@withLock null
+                fun names(row: JSONObject): List<String> {
+                    val array = row.getJSONArray("papers")
+                    require(array.length() <= 5)
+                    return List(array.length()) { array.getString(it) }
+                }
+                val rows = json.getJSONArray("topics")
+                require(rows.length() in 1..4096)
+                val topics = List(rows.length()) {
+                    val row = rows.getJSONObject(it)
+                    ExamTopic(row.getString("name"), row.getString("quote"), row.getInt("page").takeIf { it > 0 },
+                        null, row.getString("type"), row.getInt("count"), names(row), row.getBoolean("heading"))
+                }
+                topics to names(json)
+            }
+        }
+
     suspend fun delete(root: File,id: String) = withContext(Dispatchers.IO) {
         lock.withLock {
             AtomicFile(file(root,id)).delete()
             AtomicFile(bookFile(root,id)).delete()
+            AtomicFile(forecastFile(root,id)).delete()
         }
         SequentialDocumentDigest.delete(root,id)
     }

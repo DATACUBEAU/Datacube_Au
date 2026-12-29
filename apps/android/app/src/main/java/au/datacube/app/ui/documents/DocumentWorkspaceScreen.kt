@@ -318,7 +318,7 @@ fun DocumentWorkspaceScreen(
                 } else null
             )
             1 -> SmartNoteWorkspace(document.name, textPreview, previewLoading, document.id, onOpenModels)
-            2 -> PredictionWorkspace(document.name, textPreview, previewLoading, document.id, onOpenModels) { openTool(3) }
+            2 -> PredictionWorkspace(document.name, textPreview, previewLoading, document.id)
             3 -> PracticeWorkspace(document.name, textPreview, previewLoading, document.id, onOpenModels)
             4 -> PodcastWorkspace(document.id, document.name, textPreview, previewLoading)
         }

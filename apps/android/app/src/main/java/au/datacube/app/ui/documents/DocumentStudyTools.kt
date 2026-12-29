@@ -1506,73 +1506,63 @@ fun SmartNoteWorkspace(
 
 @Composable
 fun PredictionWorkspace(
-    documentName: String, textPreview: String?, previewLoading: Boolean,
-    documentId: String = documentName, onOpenModels: () -> Unit = {}, openPractice: () -> Unit = {}
+    documentName: String, textPreview: String?, previewLoading: Boolean, documentId: String = documentName
 ) {
     val context = LocalContext.current
     val session = remember(documentId) { GeneratedStudySessions.get(documentId, GeneratedStudyMode.REVISION) }
-    val practice = remember(documentId) { GeneratedStudySessions.get(documentId, GeneratedStudyMode.PRACTICE) }
-    val ready = LocalGenerativeEngine.installed(context)
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) session.attach(context, uri)
     }
-    fun generate() {
-        session.generate(context, documentId, documentName, textPreview.orEmpty(), GeneratedStudyMode.REVISION)
+    LaunchedEffect(documentId, textPreview) {
+        if (!textPreview.isNullOrBlank()) session.restoreForecast(context, documentId)
     }
-    val result = !session.working && session.response.isNotBlank()
-    var sourcesOpen by remember(documentId, result) { mutableStateOf(false) }
-    key(session.working, result) {
+    val paperCount = session.papers.size + session.savedPaperNames.size
+    val topics = session.forecast
+    var sourcesOpen by remember(documentId, topics) { mutableStateOf(topics.isEmpty()) }
+    val busy = session.working || session.attaching || session.restoring
+    key(topics, session.working) {
         ToolPage("", "") {
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                Text("Prediction",Modifier.weight(1f),style=MaterialTheme.typography.headlineSmall,
-                    fontWeight=FontWeight.Bold)
-                if (result) TextButton(onClick={ sourcesOpen = !sourcesOpen }) {
-                    Text("Sources (" + (session.sources.size + if (session.attachmentLabel != null) 1 else 0) + ")")
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Prediction", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold)
+                if (topics.isNotEmpty()) TextButton(onClick = { sourcesOpen = !sourcesOpen }) {
+                    Text(if (sourcesOpen) "Hide sources" else "Sources (${1 + paperCount})")
                 }
             }
             if (textPreview.isNullOrBlank()) SourceUnavailableCard(previewLoading, null)
-            else if (session.working) {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text("Finding revision priorities…")
-                TextButton(onClick=session::stop) { Text("Stop") }
-            } else {
-                if (!ready) StudyModelSetup(onOpenModels)
-                if (!result || sourcesOpen) {
-                    if (result) GeneratedSourceList(session.sources, expandedByDefault = true)
-                    StudyPanel {
-                        StudyHeading(Icons.Outlined.Description, "Source material")
-                        Row(verticalAlignment=Alignment.CenterVertically) {
-                            Text(documentName,Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis)
-                            Icon(Icons.Outlined.CheckCircle,"Selected",tint=MaterialTheme.colorScheme.primary)
+            else {
+                if (sourcesOpen || topics.isEmpty()) StudyPanel {
+                    StudyHeading(Icons.Outlined.Description, "Source material")
+                    Text(documentName, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    session.savedPaperNames.forEach { Text("Previous paper · $it") }
+                    session.papers.forEach { paper ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(paper.name, Modifier.weight(1f), maxLines = 2)
+                            TextButton(enabled = !busy, onClick = { session.removePaper(paper) }) { Text("Remove") }
                         }
-                        OutlinedButton(onClick = { picker.launch(arrayOf("application/pdf","text/plain","text/markdown")) },
-                            enabled = !session.attaching, modifier = Modifier.fillMaxWidth()) {
-                            Icon(Icons.Outlined.Add, null)
-                            Spacer(Modifier.width(6.dp))
-                            Text(if(session.attachmentLabel == null) "Add past paper or notes" else "Change reference")
-                        }
-                        session.attachmentLabel?.let { name ->
-                            Row(verticalAlignment=Alignment.CenterVertically) {
-                                Text(name,Modifier.weight(1f),maxLines=1)
-                                TextButton(onClick=session::removeAttachment) { Text("Remove") }
-                            }
-                        }
-                        if (session.attaching) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    }
+                    OutlinedButton(enabled = !busy && session.papers.size < 5, modifier = Modifier.fillMaxWidth(),
+                        onClick = { picker.launch(arrayOf("application/pdf","text/plain","text/markdown")) }) {
+                        Text("Add past paper · ${session.papers.size}/5")
+                    }
+                    Text("Optional. Add separate papers to spot recurring topics.", style = MaterialTheme.typography.bodySmall)
+                    if (session.attaching) LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+                session.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                session.forecastNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                if (session.restoring) LinearProgressIndicator(Modifier.fillMaxWidth())
+                else if (session.working) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text("Checking concepts and past papers…")
+                    TextButton(onClick = session::stop) { Text("Stop") }
+                } else {
+                    if (topics.isNotEmpty()) ForecastSheet(topics, paperCount)
+                    if (topics.isEmpty() || sourcesOpen) Button(enabled = !busy,
+                        onClick = { session.predict(context, documentId, textPreview) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                        Text(if (topics.isEmpty()) "Generate prediction" else if (session.savedPaperNames.isNotEmpty()) "Recalculate from notes only" else "Refresh prediction")
                     }
                 }
-                session.error?.let { Text(it,color=MaterialTheme.colorScheme.error) }
-                if (result) {
-                    ForecastSheet(documentId, session.response, session.sources, !practice.working) { questions ->
-                        practice.review(questions)
-                        openPractice()
-                    }
-                    OutlinedButton(onClick=::generate, enabled=ready && !session.attaching,modifier=Modifier.fillMaxWidth()) {
-                        Icon(Icons.Outlined.Refresh,null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Regenerate")
-                    }
-                } else Button(onClick=::generate,enabled=ready && !session.attaching,
-                    modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)) { Text("Generate prediction") }
             }
         }
     }
@@ -1596,8 +1586,8 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
     val numeric = androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number)
     val questionCount = amount.toIntOrNull() ?: 0
     val minutes = duration.toIntOrNull() ?: 0
-    var questionStyle by remember(documentId) { mutableStateOf("Multiple choice") }
-    val quizMode = questionStyle == "Multiple choice"
+    var questionStyle by remember(documentId) { mutableStateOf("OBJ") }
+    val quizMode = questionStyle != "Theory"
     val scope = rememberCoroutineScope()
     var building by remember(documentId) { mutableStateOf(false) }
     var quizError by remember(documentId) { mutableStateOf<String?>(null) }
@@ -1631,8 +1621,15 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
             TextButton(onClick = { session.stop() }) { Text("Stop") }
         } else if ((!started || questions.isEmpty()) && prepared.isNotEmpty()) {
             val selected = prepared.size - excluded.size
+            val objectives = prepared.indices.count { it !in excluded && prepared[it].options.isNotEmpty() }
+            val written = selected - objectives
             StudyPanel(accent=true) {
                 StudyHeading(Icons.Outlined.MenuBook, "$selected of ${prepared.size} questions")
+                Text("$objectives OBJ · $written theory", color = MaterialTheme.colorScheme.primary)
+                if (questionStyle == "Mixed" && (objectives == 0 || written == 0))
+                    Text("Only one format is available in this selection. Try more topics for a mixed set.")
+                if (written > 0) Text("Review written answers with the source after submission.",
+                    style = MaterialTheme.typography.bodySmall)
                 Text(if (minutes == 0) "Untimed · Submit when ready" else "$minutes min · Automatic submission")
                 Button(onClick={
                     session.review(prepared.filterIndexed { i,_ -> i !in excluded }, minutes)
@@ -1653,7 +1650,7 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
                         Checkbox(checked=index !in excluded,onCheckedChange={
                             excluded=if (it) excluded-index else excluded+index
                         })
-                        Text("${index+1}. ${prepared[index].prompt}",style=MaterialTheme.typography.bodyMedium)
+                        Text("${index+1}. ${if (prepared[index].options.isEmpty()) "Theory" else "OBJ"} · ${prepared[index].prompt}",style=MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
@@ -1661,10 +1658,15 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
             ToolCard {
                 StudyHeading(Icons.Outlined.Tune, if (quizMode) "Computer-based test" else "Written practice")
                 Text("Format",style=MaterialTheme.typography.labelLarge)
-                ChoiceDropdown(questionStyle,listOf("Multiple choice","Explain","Recall")) {
+                ChoiceDropdown(questionStyle,listOf("OBJ", "Theory", "Mixed")) {
                     questionStyle=it
                     quizError=null
                 }
+                Text(when (questionStyle) {
+                    "Mixed" -> "Four-option questions and written responses. Only OBJ is scored automatically."
+                    "Theory" -> "Explain concepts and show your working. Compare your answers with the source."
+                    else -> "Choose one of four answers. Review missed concepts after submission."
+                }, style = MaterialTheme.typography.bodySmall)
                 if (!guided) {
                     Text("Question selection",style=MaterialTheme.typography.labelLarge)
                     ChoiceDropdown(coverage,listOf("Prioritized","All questions","Custom count")) {
@@ -1715,7 +1717,7 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
                                     val bank = ChoicePractice.bank(file, textPreview.orEmpty(), selectedFocus, style)
                                     ChoicePractice.select(bank, mode, requested)
                                 }
-                                if (set.isEmpty()) quizError = "Too few distinct terms. Try All topics or a written answer."
+                                if (set.isEmpty()) quizError = "Not enough supported questions. Try All topics, Theory or a more detailed source."
                                 else prepared = set
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
@@ -1749,7 +1751,7 @@ fun PracticeWorkspace(documentName: String, textPreview: String?, previewLoading
                 }
                 if (!quizMode) session.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
-        } else if (questions.first().options.isNotEmpty()) {
+        } else if (questions.any { it.options.isNotEmpty() }) {
             ChoicePracticePanel(session)
         } else if (completed) {
             val done = questions.indices.count { !answers[it].isNullOrBlank() }

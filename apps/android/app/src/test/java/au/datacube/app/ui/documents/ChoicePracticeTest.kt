@@ -22,7 +22,10 @@ class ChoicePracticeTest {
                 assertEquals(4,q.options.map { it.lowercase() }.distinct().size)
                 assertTrue(q.modelAnswer in q.options)
                 assertEquals(evidence[requireNotNull(q.page)-1].text,q.reference)
-                assertTrue(q.reference.contains(q.modelAnswer))
+                if (q.topic == "Application") {
+                    val inputs = Regex("[0-9]+").findAll(q.prompt).map { it.value.toInt() }.toList()
+                    assertEquals("${inputs[0] * inputs[1]} kg·m/s east", q.modelAnswer)
+                } else assertTrue(q.reference.contains(q.modelAnswer))
                 assertFalse(q.prompt.contains(q.modelAnswer,true))
                 positions.add(q.options.indexOf(q.modelAnswer))
             }
@@ -35,9 +38,8 @@ class ChoicePracticeTest {
         assertTrue(ChoicePractice.build(evidence,5,"Immunology").isEmpty())
         assertTrue(ChoicePractice.build(evidence.take(1),5,"All topics").isEmpty())
         assertEquals("Gravity",ChoicePractice.build(evidence,5,"Gravity").single().modelAnswer)
-        val gap=ChoicePractice.build(listOf(SourceSnippet("Plants convert sunlight into energy through photosynthesis.",8))+evidence,5,"Plants").single()
-        assertTrue(gap.prompt.contains("____"))
-        assertTrue(gap.reference.contains(gap.modelAnswer))
+        val plants = ChoicePractice.build(listOf(SourceSnippet("Plants convert sunlight into energy through photosynthesis.",8))+evidence,5,"Plants")
+        assertTrue(plants.none { "____" in it.prompt })
     }
 
     @Test fun wrongAndSkippedAreSeparateAndRetryExcludesCorrect() {
