@@ -125,19 +125,30 @@ internal object ExamMaterial {
         }
         suspend fun ranked(papers: List<ExamPaper>): List<ExamTopic> {
             val hits = mutableMapOf<String, MutableList<String>>()
-            val byFirst = topics.keys.groupBy { it.substringBefore(' ') }
+            val byLast = topics.keys.groupBy { it.substringAfterLast(' ') }
                 .mapValues { (_, names) -> names.map { it.count { c -> c == ' ' } + 1 }.distinct() }
+            val longest = byLast.values.maxOfOrNull { it.maxOrNull() ?: 1 } ?: 1
             val context = currentCoroutineContext()
             for (paper in papers.distinctBy { it.text }) {
-                val tokens = words.findAll(paper.text.lowercase()).map { it.value }.toList()
+                context.ensureActive()
+                if (topics.isEmpty()) break
+                // Only the longest possible topic needs to stay in the sliding window.
+                val window = ArrayDeque<String>(longest)
+                val matcher = words.toPattern().matcher(paper.text.lowercase())
                 val found = hashSetOf<String>()
-                for (i in tokens.indices) {
-                    if (i % 512 == 0) context.ensureActive()
-                    for (n in byFirst[tokens[i]].orEmpty()) {
-                        if (i + n > tokens.size) continue
-                        val phrase = tokens.subList(i, i+n).joinToString(" ")
+                var count = 0
+                while (matcher.find()) {
+                    if (count++ % 512 == 0) context.ensureActive()
+                    if (window.size == longest) window.removeFirst()
+                    val token = matcher.group()
+                    window.addLast(token)
+                    for (n in byLast[token].orEmpty()) {
+                        if (n > window.size) continue
+                        val phrase = if (n == 1) token else
+                            window.subList(window.size - n, window.size).joinToString(" ")
                         if (phrase in topics && found.add(phrase)) hits.getOrPut(phrase) { mutableListOf() }.add(paper.name)
                     }
+                    if (found.size == topics.size) break
                 }
             }
             return topics.map { (id,item) ->

@@ -66,6 +66,15 @@ class ExamMaterialTest {
         }
     }
 
+    @Test fun longPaperMatchesOverlappingTopicsAtEndOncePerPaper() = runBlocking {
+        val notes = "Energy is the capacity to do work.\nKinetic energy is the energy of an object in motion."
+        val paper = ExamPaper("A", "a ".repeat(249990) + "KINETIC-energy")
+        val other = ExamPaper("B", "Energy, energy, energy.")
+        val topics = ExamMaterial.scan(File("missing"), notes, listOf(paper, paper, other))
+        assertEquals(listOf("A", "B"), topics.single { it.name == "Energy" }.papers)
+        assertEquals(listOf("A"), topics.single { it.name == "Kinetic energy" }.papers)
+    }
+
     @Test fun pastPapersAndExamples() = runBlocking {
         val paper = ExamPaper("2024", "other ".repeat(5000) + "Explain friction.")
         val topics = ExamMaterial.scan(File("missing"), text, listOf(paper, paper, ExamPaper("2025", "Describe friction.")))
