@@ -5,12 +5,34 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
 internal data class ExamPaper(val name: String, val text: String)
+internal enum class ForecastBand(val label: String, val minimum: Int) {
+    HIGH("High", 70), MEDIUM("Medium", 40), LOW("Low", 0);
+
+    companion object {
+        fun forPercent(percent: Int) = values().first { percent >= it.minimum }
+    }
+}
+
+private const val PAPER_POINTS = 15
+private const val MAX_PASSAGES = 6
+private const val PASSAGE_POINTS = 2
+private const val HEADING_POINTS = 5
+private const val RELATIONSHIP_POINTS = 3
+
 internal data class ExamTopic(
     val name: String, val evidence: String, val page: Int?, val meaning: String?,
     val kind: String, val occurrences: Int, val papers: List<String>, val heading: Boolean
 ) {
-    val weight get() = papers.size * 15 + minOf(occurrences, 6) * 2 +
-        (if (heading) 5 else 0) + (if (kind == "Relationship") 3 else 1)
+    val weight get() = papers.size * PAPER_POINTS + minOf(occurrences, MAX_PASSAGES) * PASSAGE_POINTS +
+        (if (heading) HEADING_POINTS else 0) + (if (kind == "Relationship") RELATIONSHIP_POINTS else 1)
+
+    // Use the same maximum for every topic, including on later pages.
+    fun evidencePercent(paperCount: Int): Int {
+        val maximum = paperCount.coerceAtLeast(0) * PAPER_POINTS +
+            MAX_PASSAGES * PASSAGE_POINTS + HEADING_POINTS + RELATIONSHIP_POINTS
+        return (weight.coerceIn(0, maximum) * 100 + maximum / 2) / maximum
+    }
+
     val angle get() = when (kind) {
         "Relationship" -> "Explain the relationship involving $name and how a change affects the result."
         "Equation" -> "Apply $name to unfamiliar values and check the units."

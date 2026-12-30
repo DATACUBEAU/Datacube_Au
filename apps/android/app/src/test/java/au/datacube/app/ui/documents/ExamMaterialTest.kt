@@ -6,6 +6,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ExamMaterialTest {
+    @Test fun evidenceUsesTheFullScaleAndDoesNotRewardMissingPapers() {
+        val topic = ExamTopic("Force", "F=ma", 1, null, "Equation", 2, emptyList(), true)
+        assertEquals(50, topic.evidencePercent(0))
+        assertEquals(10, topic.copy(occurrences = 1).evidencePercent(4))
+        val strong = topic.copy(kind = "Relationship", occurrences = 12, papers = listOf("A", "B"))
+        assertEquals(100, strong.evidencePercent(2))
+        assertEquals(77, strong.evidencePercent(3))
+        assertEquals(100, strong.evidencePercent(0))
+    }
+
+    @Test fun bandsMatchTheDisplayedPercentage() {
+        for (n in 0..100) {
+            val expected = when (n) {
+                in 0..39 -> ForecastBand.LOW
+                in 40..69 -> ForecastBand.MEDIUM
+                else -> ForecastBand.HIGH
+            }
+            assertEquals(expected, ForecastBand.forPercent(n))
+        }
+    }
+
     private val text = """
         ----- Page 1 -----
         Obi is a boy who walks to school every day.

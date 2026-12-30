@@ -1523,7 +1523,7 @@ fun PredictionWorkspace(
     key(topics, session.working) {
         ToolPage("", "") {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Prediction", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall,
+                Text(if (topics.isEmpty()) "Prediction" else "Exam predictions", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold)
                 if (topics.isNotEmpty()) TextButton(onClick = { sourcesOpen = !sourcesOpen }) {
                     Text(if (sourcesOpen) "Hide sources" else "Sources (${1 + paperCount})")
