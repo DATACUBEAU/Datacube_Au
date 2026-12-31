@@ -143,7 +143,11 @@ internal fun rememberMembership(account: String, visible: Boolean): MembershipVi
                     if (failure is LocalMembershipClient.ServiceFailure)
                         DeliveryTrace.add(stage, code=failure.status)
                     val signIn = stage == AdStage.CHECK_AUTH || stage == AdStage.CHECK_SESSION
-                    value = MembershipView(account, pending = if (signIn) "Sign in again" else "Unavailable")
+                    value = MembershipView(account, pending = when {
+                        signIn -> "Sign in again"
+                        stage == AdStage.CHECK_INVALID -> "Check failed"
+                        else -> "Retrying…"
+                    })
                     kotlinx.coroutines.delay(retry)
                     retry = (retry * 2).coerceAtMost(60_000L)
                 }

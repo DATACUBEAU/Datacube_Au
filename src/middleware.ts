@@ -7,7 +7,7 @@ import { hasConexAccess } from '@/lib/conex-rbac';
 import {
   CANONICAL_WEBSITE_ORIGIN, MOBILE_OAUTH_REQUEST_COOKIE, MOBILE_OAUTH_REQUEST_MAX_AGE,
   isMobileAuthorizationPage, isMobileAuthorizationDestination, isDownloadDestination,
-  mobileApprovalPath, mobileApprovalRequestId, sanitizeRedirectTarget,
+  isBillingDestination, mobileApprovalPath, mobileApprovalRequestId, sanitizeRedirectTarget,
 } from '@/lib/auth/redirects';
 import {
   ACCESS_NO_STORE_HEADERS,
@@ -88,6 +88,14 @@ function unauthorizedResponse(req: NextRequest, rule: AccessRule): NextResponse 
         { status: 401, headers: { 'X-Request-Id': requestId } },
       ),
     );
+  }
+  const path = req.nextUrl.pathname;
+  if ((req.method === 'GET' || req.method === 'HEAD') && isBillingDestination(path)) {
+    // /login restores and validates the browser cookie before returning here.
+    // Discard all incoming query parameters, including any supplied redirect.
+    const login = new URL('/login', req.url);
+    login.searchParams.set('redirectTo', path);
+    return applyProtectedHeaders(NextResponse.redirect(login, 303));
   }
   return homeRedirect(req);
 }

@@ -1,5 +1,6 @@
 'use client';
 
+import { isBillingDestination } from '@/lib/auth/redirects';
 import Link from 'next/link';
 import {
   BrainCircuit,
@@ -332,8 +333,7 @@ function DashboardContent({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   // Android hands users to this existing, authenticated website for usage and
   // checkout. The retired full dashboard navigation must not obscure billing.
-  const focusedBilling = pathname === '/dashboard/settings/usage' ||
-    pathname === '/dashboard/settings/subscription';
+  const focusedBilling = isBillingDestination(pathname);
   const router = useRouter();
 
   const [user, , isUserLoading] = useSupabaseUser();
@@ -365,7 +365,7 @@ function DashboardContent({ children }: { children: React.ReactNode }) {
     if (isLoadingGoogle) return;
     setIsLoadingGoogle(true);
     try {
-      await signInWithGoogle('/dashboard');
+      await signInWithGoogle(focusedBilling ? pathname : '/dashboard');
     } catch (error: any) {
       toast({
         variant: 'destructive',
@@ -374,7 +374,7 @@ function DashboardContent({ children }: { children: React.ReactNode }) {
       });
       setIsLoadingGoogle(false);
     }
-  }, [isLoadingGoogle, signInWithGoogle, toast]);
+  }, [focusedBilling, pathname, isLoadingGoogle, signInWithGoogle, toast]);
 
   const userDisplayName = (user?.user_metadata?.full_name as string | undefined) ??
       (user?.user_metadata?.name as string | undefined) ??

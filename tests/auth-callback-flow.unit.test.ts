@@ -65,8 +65,17 @@ async function main() {
     const dashboard = readRepoFile('src', 'app', 'dashboard', 'dashboard-client-layout.tsx');
     const settings = readRepoFile('src', 'app', 'dashboard', 'settings', 'page.tsx');
     assert.match(smartAuth, /\/auth\/callback\?next=/);
-    assert.match(dashboard, /signInWithGoogle\('\/dashboard'\)/);
+    assert.match(dashboard, /signInWithGoogle\(focusedBilling \? pathname : '\/dashboard'\)/);
     assert.match(settings, /\/auth\/callback\?next=/);
+  });
+
+  await run("account pages survive login and bypass the default landing page", () => {
+    const middleware = readRepoFile("src", "middleware.ts");
+    const callback = readRepoFile("src", "app", "auth", "callback", "page.tsx");
+    assert.ok(middleware.includes("isBillingDestination(path)"));
+    assert.ok(middleware.includes("login.searchParams.set('redirectTo', path)"));
+    const billing = callback.indexOf("if (isBillingDestination(nextPath))");
+    assert.ok(billing >= 0 && billing < callback.indexOf("fetch('/conex/users?mode=access'"));
   });
 
   await run('validated mobile transaction reaches approval before Conex access checks', () => {
