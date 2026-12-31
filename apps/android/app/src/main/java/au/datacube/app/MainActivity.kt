@@ -681,7 +681,8 @@ private fun AuthenticatedWorkspace(
             Screen.Collection.route, Screen.Discs.route, Screen.CollectionChat.route, Screen.Document.route)
     // Keep the same foreground session while navigating into and out of study tools.
     // Placement visibility is still checked by the slot; video eligibility is separate.
-    val membership = au.datacube.app.monetization.rememberMembership(accountId, tourStep == null)
+    val membershipCache = au.datacube.app.monetization.rememberMembershipCache(accountId)
+    val membership = au.datacube.app.monetization.rememberMembership(accountId, tourStep == null, membershipCache)
     val adSession = au.datacube.app.monetization.rememberProductionAds(accountId, membership)
     au.datacube.app.monetization.ImportWelcome(
         welcome, adSession, preloadWelcome, showWelcome
@@ -953,6 +954,7 @@ private fun AuthenticatedWorkspace(
                     onShowSetupGuide = { tutorialOffer=true },
                     onOpenCommunity = { manualCommunity=true },
                     onOpenSubscription = {
+                        membershipCache.invalidate()
                         val url = BuildConfig.AUTH_WEBSITE_URL.trimEnd('/') + "/dashboard/settings/subscription"
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                     },

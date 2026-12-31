@@ -97,16 +97,20 @@ internal val LocalMembership = compositionLocalOf<MembershipView?> { null }
 
 // One foreground check feeds both Settings and every ad placement.
 @Composable
-internal fun rememberMembership(account: String, visible: Boolean): MembershipView {
+internal fun rememberMembershipCache(account: String): MembershipCache {
+    val auth by au.datacube.app.auth.SupabaseClient.auth.sessionStatus.collectAsState()
+    val onlineAccount = (auth as? io.github.jan.supabase.auth.status.SessionStatus.Authenticated)?.session?.user?.id
+    return remember(account, onlineAccount) { MembershipCache { android.os.SystemClock.elapsedRealtime() } }
+}
+
+@Composable
+internal fun rememberMembership(account: String, visible: Boolean, cache: MembershipCache): MembershipView {
     DisposableEffect(account) { onDispose { DeliveryTrace.clear() } }
     val activity = LocalContext.current.hostActivity() ?: return MembershipView(account)
     val state by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     if (!visible || state != Lifecycle.State.RESUMED) return MembershipView(account)
     val network = rememberAdNetwork(activity)
-    val auth by au.datacube.app.auth.SupabaseClient.auth.sessionStatus.collectAsState()
-    // Recheck immediately after SDK session restoration, even during backoff.
-    val onlineAccount = (auth as? io.github.jan.supabase.auth.status.SessionStatus.Authenticated)?.session?.user?.id
-    return key(account, activity, network, onlineAccount) {
+    return key(account, activity, network, cache) {
         val result by produceState(MembershipView(account)) {
             var retry = 5_000L
             while (true) {
@@ -116,9 +120,12 @@ internal fun rememberMembership(account: String, visible: Boolean): MembershipVi
                     kotlinx.coroutines.delay(5_000L)
                     continue
                 }
-                AdStage.CHECKING.record()
                 try {
-                    val status = LocalMembershipClient.fetch(account, native = true)
+                    val entry = cache.read {
+                        AdStage.CHECKING.record()
+                        LocalMembershipClient.fetch(account, native = true)
+                    }
+                    val status = entry.status
                     value = MembershipView(account, status)
                     when {
                         status.nativeAllowed -> AdStage.ELIGIBLE
@@ -126,7 +133,7 @@ internal fun rememberMembership(account: String, visible: Boolean): MembershipVi
                         else -> AdStage.ACCOUNT_EXCLUDED
                     }.record()
                     retry = 5_000L
-                    kotlinx.coroutines.delay(300_000L)
+                    kotlinx.coroutines.delay(cache.remaining(entry).coerceAtLeast(1_000L))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (failure: Exception) {
@@ -149,7 +156,7 @@ internal fun rememberMembership(account: String, visible: Boolean): MembershipVi
                         else -> "Retrying…"
                     })
                     kotlinx.coroutines.delay(retry)
-                    retry = (retry * 2).coerceAtMost(60_000L)
+                    retry = (retry * 2).coerceAtMost(300_000L)
                 }
             }
         }
