@@ -212,4 +212,97 @@ class RewardHostTest {
             check(ledger.balance(feature).left == 0)
         }
     }
+
+    @Test fun settingsRefillLeavesFiveAndPreservesDeadline() = runBlocking {
+        val store = mutableMapOf<String,String>()
+        var time = 1000L
+        val device = DeviceRewards(store::get, { k,v -> store[k] = v }, { time })
+        val host = RewardHost("a", device = device)
+        host.eligible = true
+        for (feature in RewardFeature.entries) {
+            var shows = 0
+            suspend fun refill(outcome: RewardPlayback): Boolean =
+                host.authorize(feature, { error("website uses local balance") }, { host.eligible },
+                    { time }, refillOnly = true, load = { RewardVideo { shows++; outcome } })
+            check(!refill(RewardPlayback.DISMISSED))
+            check(!refill(RewardPlayback.FAILED))
+            check(device.balance(feature).left == 0)
+            check(refill(RewardPlayback.COMPLETED))
+            val original = device.balance(feature)
+            check(original.left == 5 && host.prompt == null)
+            check(refill(RewardPlayback.COMPLETED))
+            check(shows == 3 && device.balance(feature) == original)
+            repeat(5) { check(device.request(feature, "use").state == "allowed") }
+            time += 60000L
+            check(refill(RewardPlayback.COMPLETED))
+            check(device.balance(feature) == original)
+        }
+    }
+
+    @Test fun settingsJoinsPreloadAndRequiresServerCreditWithoutDebit() = runBlocking {
+        val host = RewardHost("a")
+        host.eligible = true
+        val loaded = CompletableDeferred<RewardVideo>()
+        val preload = async(start = CoroutineStart.UNDISPATCHED) { host.obtain({ 1L }) { loaded.await() } }
+        val calls = mutableListOf<String>()
+        val refill = async(start = CoroutineStart.UNDISPATCHED) {
+            host.authorize(RewardFeature.IMAGE, { verb ->
+                calls += verb
+                when (verb) {
+                    "status" -> RewardReply(if (calls.size == 1) "watch" else "active")
+                    "intent" -> RewardReply("ready", intent = "id")
+                    else -> error("must not debit")
+                }
+            }, { true }, { 2L }, refillOnly = true, load = { error("duplicate load") })
+        }
+        check(host.busy)
+        loaded.complete(RewardVideo { RewardPlayback.COMPLETED })
+        check(preload.await() != null && refill.await())
+        check(calls == listOf("status", "intent", "status"))
+    }
+
+    @Test fun noFillCanRetryAndLossOfEligibilityBlocksPlayback() = runBlocking {
+        val host = RewardHost("a")
+        host.eligible = true
+        check(host.obtain({ 1L }) { null } == null)
+        check(host.obtain({ 1L }) {
+            host.eligible = false
+            RewardVideo { error("lost eligibility") }
+        } == null)
+        check(host.video == null)
+        host.eligible = true
+        check(host.obtain({ 2L }) { RewardVideo { RewardPlayback.COMPLETED } } != null)
+    }
+
+    @Test fun cancellingPreloadReleasesWaitingRefillAndAllowsRetry() = runBlocking {
+        val host = RewardHost("a")
+        host.eligible = true
+        val owner = launch(start = CoroutineStart.UNDISPATCHED) {
+            host.obtain({ 1L }) { awaitCancellation() }
+        }
+        val refill = async(start = CoroutineStart.UNDISPATCHED) {
+            host.authorize(RewardFeature.VOICE, { RewardReply("watch") }, { true },
+                { 2L }, refillOnly = true, load = { error("duplicate load") })
+        }
+        check(host.busy)
+        check(!host.authorize(RewardFeature.PODCAST, { error("overlap") }, { true }, refillOnly = true))
+        owner.cancelAndJoin()
+        check(!withTimeout(1000L) { refill.await() })
+        check(!host.busy && host.video == null)
+        check(host.obtain({ 3L }) { RewardVideo { RewardPlayback.COMPLETED } } != null)
+    }
+
+    @Test fun settingsSkipsPlaybackIfAnotherDeviceRefilledDuringLoad() = runBlocking {
+        val host = RewardHost("a")
+        host.eligible = true
+        val calls = mutableListOf<String>()
+        check(host.authorize(RewardFeature.PODCAST, { verb ->
+            calls += verb
+            if (verb == "status") RewardReply("watch") else RewardReply("active")
+        }, { true }, { 1L }, refillOnly = true, load = {
+            RewardVideo { error("already credited") }
+        }))
+        check(calls == listOf("status", "intent"))
+        check(host.playable(2L) && !host.busy)
+    }
 }

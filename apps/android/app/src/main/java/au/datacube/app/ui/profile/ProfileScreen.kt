@@ -57,10 +57,14 @@ fun ProfileScreen(
     if (showVoice) au.datacube.app.ui.common.AuVoiceSettings { showVoice = false }
     var showProfile by remember { mutableStateOf(false) }
     val membership = LocalMembership.current
-    val supportsRewards = user != null && LocalRewardHost.current?.account == user.id &&
+    val rewardHost = LocalRewardHost.current
+    val supportsRewards = user != null && rewardHost?.account == user.id &&
         membership?.allowsAdsFor(user.id) == true
     var showRewards by remember(user?.id) { mutableStateOf(false) }
-    if (supportsRewards && showRewards && user != null) key(user.id) {
+    // A fullscreen ad pauses the activity. Keep the sheet coroutine alive through
+    // the dismissal callback while the foreground membership check reconnects.
+    if (showRewards && user != null && rewardHost?.account == user.id &&
+        (supportsRewards || membership?.verified == null)) key(rewardHost) {
         RewardUsageSheet(user.id, onOpenUsage) { showRewards = false }
     }
     var showBackups by remember { mutableStateOf(false) }
@@ -210,7 +214,7 @@ fun ProfileScreen(
             item { MembershipHeader(user?.id) }
             if (user != null) item {
                 if (supportsRewards) SettingsEntry(Icons.Outlined.BarChart, "Rewards & usage",
-                    "Balances and timers", { showRewards = true })
+                    "Balances, timers and refills", { showRewards = true })
                 else SettingsEntry(Icons.Outlined.BarChart, "Usage", "View usage on the website", onOpenUsage)
             }
             item {

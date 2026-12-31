@@ -12,11 +12,15 @@ import androidx.compose.ui.unit.dp
 import au.datacube.app.monetization.LocalMembershipClient
 import au.datacube.app.monetization.LocalRewardHost
 import au.datacube.app.monetization.RewardFeature
+import au.datacube.app.monetization.hostActivity
+import au.datacube.app.monetization.requestReward
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
 import java.time.Instant
 import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 
-private data class Balance(val name: String, val left: Int, val limit: Int, val end: Instant?)
+private data class Balance(val feature: RewardFeature, val name: String, val left: Int, val limit: Int, val end: Instant?)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -24,6 +28,10 @@ internal fun RewardUsageSheet(account: String, openWebsite: () -> Unit, close: (
     val host = LocalRewardHost.current ?: return
     if (host.account != account) return
     val device = host.device
+    val activity = LocalContext.current.hostActivity()
+    val scope = rememberCoroutineScope()
+    var selected by remember(host) { mutableStateOf<RewardFeature?>(null) }
+    var retry by remember(host) { mutableStateOf<RewardFeature?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
     var info by remember { mutableStateOf<String?>(null) }
@@ -42,7 +50,7 @@ internal fun RewardUsageSheet(account: String, openWebsite: () -> Unit, close: (
                 offset = now - SystemClock.elapsedRealtime()
                 rows = features.map { (feature, title) ->
                     val b = device.balance(feature)
-                    Balance(title, b.left, 5, b.end)
+                    Balance(feature, title, b.left, 5, b.end)
                 }
                 return@LaunchedEffect
             }
@@ -57,7 +65,7 @@ internal fun RewardUsageSheet(account: String, openWebsite: () -> Unit, close: (
                     val entries = List(balances.length()) { balances.getJSONObject(it) }
                     rows = features.map { (feature, title) ->
                         val entry = entries.single { it.getString("feature") == feature.wire }
-                        Balance(title, entry.getInt("remaining"), entry.getInt("limit"),
+                        Balance(feature, title, entry.getInt("remaining"), entry.getInt("limit"),
                             if (entry.isNull("expiresAt")) null else Instant.parse(entry.getString("expiresAt")))
                     }
                 }
@@ -84,13 +92,16 @@ internal fun RewardUsageSheet(account: String, openWebsite: () -> Unit, close: (
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Rewards & usage", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                TextButton(enabled = !loading, onClick = { refresh++ }) { Text("Refresh") }
+                TextButton(enabled = !loading && !host.busy, onClick = { refresh++ }) { Text("Refresh") }
             }
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             info?.let { Text(it) }
             if (rows.isNotEmpty()) {
-                Text(if (device != null) "On this device · 5 uses per video. Refills keep the original timer." else "5 uses per ad. Refills keep the original 2-hour timer.",
+                Text("Watch an ad to unlock 5 uses of one feature for 2 hours. At zero, refill for the time left.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!host.eligible && !host.busy) {
+                    Text("Video unavailable right now.", style = MaterialTheme.typography.bodySmall)
+                }
                 rows.forEach { row ->
                     val seconds = ((row.end?.toEpochMilli() ?: 0L) - now).coerceAtLeast(0L).let { (it + 999) / 1000 }
                     val left = if (seconds > 0) row.left else 0
@@ -103,6 +114,32 @@ internal fun RewardUsageSheet(account: String, openWebsite: () -> Unit, close: (
                             Text(rewardTime(seconds, left), style = MaterialTheme.typography.bodySmall, color = tint)
                         }
                         Text("$left / ${row.limit} left", style = MaterialTheme.typography.labelLarge, color = tint)
+                    }
+                    if (left == 0) {
+                        Button(
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = host.eligible && !host.busy && selected == null && !loading,
+                            onClick = {
+                                if (selected == null && !host.busy) {
+                                    selected = row.feature
+                                    scope.launch {
+                                        try {
+                                            val filled = host.requestReward(row.feature, activity, refillOnly = true)
+                                            retry = if (filled) null else row.feature
+                                            refresh++
+                                        } finally {
+                                            selected = null
+                                        }
+                                    }
+                                }
+                            }
+                        ) {
+                            Text(when (row.feature) {
+                                selected -> if (host.showing) "Playing…" else "Checking…"
+                                retry -> "Try again · Watch ad"
+                                else -> "Watch ad · +5 uses"
+                            })
+                        }
                     }
                 }
             }

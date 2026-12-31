@@ -30,7 +30,7 @@ internal class RewardHost(
     val device: DeviceRewards? = null,
     private val notify: (String) -> Unit = {}
 ) {
-    var eligible = false
+    var eligible by mutableStateOf(false)
     var checkingPlan = false
     var busy by mutableStateOf(false)
         private set
@@ -57,6 +57,35 @@ internal class RewardHost(
 
     fun discard() { video = null }
 
+    // All callers run on the main thread. Join a preload or retry during backoff.
+    private var loading: CompletableDeferred<RewardVideo?>? = null
+    suspend fun obtain(now: () -> Long, load: suspend () -> RewardVideo?): RewardVideo? {
+        if (!eligible || showing) return null
+        if (playable(now())) return video
+        loading?.let { return it.await() }
+        val attempt = CompletableDeferred<RewardVideo?>()
+        loading = attempt
+        try {
+            AdStage.VIDEO_LOAD.record()
+            val ad = try {
+                withTimeoutOrNull(30_000L) { load() }
+            } catch (cancelled: CancellationException) { throw cancelled }
+              catch (_: Exception) { AdStage.REQUEST_EXCEPTION.record(); null }
+            currentCoroutineContext().ensureActive()
+            if (ad == null || !eligible || showing) {
+                AdStage.VIDEO_UNAVAILABLE.record()
+                return null
+            }
+            preload(ad, now())
+            AdStage.VIDEO_READY.record()
+            attempt.complete(ad)
+            return ad
+        } finally {
+            attempt.complete(null)
+            loading = null
+        }
+    }
+
     private suspend fun ask(notice: RewardPrompt): Boolean {
         prompt = notice
         return try { notice.choice.await() } finally { prompt = null }
@@ -77,7 +106,9 @@ internal class RewardHost(
         feature: RewardFeature,
         request: suspend (String) -> RewardReply,
         canShow: () -> Boolean,
-        now: () -> Long = { SystemClock.elapsedRealtime() }
+        now: () -> Long = { SystemClock.elapsedRealtime() },
+        refillOnly: Boolean = false,
+        load: (suspend () -> RewardVideo?)? = null
     ): Boolean {
         if (busy) return false
         val backend = request
@@ -86,12 +117,13 @@ internal class RewardHost(
         }
         busy = true
         try {
-            val initial = request("use")
+            val initial = request(if (refillOnly) "status" else "use")
             when (initial.state) {
                 "allowed", "exempt" -> {
                     pendingUntil.remove(feature)
                     return true
                 }
+                "active" -> return refillOnly
                 "watch" -> Unit
                 else -> error("Unexpected balance response")
             }
@@ -99,14 +131,14 @@ internal class RewardHost(
                 notify("Your reward is processing.")
                 return false
             }
-            val ad = video
+            val ad = if (load != null && canShow()) obtain(now, load) else video
             if (ad == null || !canShow() || lifetime(now()) == 0L) {
                 notify("No video available right now.")
                 return false
             }
             val end = initial.deadline?.atZone(ZoneId.systemDefault())?.format(DateTimeFormatter.ofPattern("HH:mm"))
             val duration = if (end == null) "for 2 hours" else "until $end"
-            if (!ask(RewardPrompt("Watch an ad for 5 ${feature.label} $duration?"))) return false
+            if (!refillOnly && !ask(RewardPrompt("Watch an ad for 5 ${feature.label} $duration?"))) return false
             if (!canShow() || video !== ad || lifetime(now()) == 0L) return false
             val ticket = request("intent")
             when (ticket.state) {
@@ -139,7 +171,7 @@ internal class RewardHost(
                     if (device != null) {
                         device.credit(feature)
                         currentCoroutineContext().ensureActive()
-                        return request("use").state == "allowed"
+                        return refillOnly || request("use").state == "allowed"
                     }
                     pendingUntil[feature] = now() + 60_000L
                     if (withTimeoutOrNull(6_000L) { credited(request) } != true) {
@@ -154,6 +186,7 @@ internal class RewardHost(
                 else -> error("Offer unavailable")
             }
             currentCoroutineContext().ensureActive()
+            if (refillOnly) return true
             // A dismissal or a status check alone never authorizes a feature.
             val debit = request("use")
             check(debit.state == "allowed" || debit.state == "exempt")
@@ -206,18 +239,13 @@ internal fun rememberRewardHost(account: String, session: NativeAdSession?, plan
         }
         var wait = 30_000L
         while (isActive) {
-            AdStage.VIDEO_LOAD.record()
-            val loaded = try {
-                if (activity.online()) withTimeoutOrNull(30_000L) { AdProvider.loadReward(activity) } else null
-            } catch (e: CancellationException) { throw e }
-              catch (_: Exception) { null }
+            val loaded = host.obtain(SystemClock::elapsedRealtime) {
+                if (activity.online()) AdProvider.loadReward(activity) else null
+            }
             if (loaded == null) {
-                AdStage.VIDEO_UNAVAILABLE.record()
                 delay(wait)
                 wait = (wait * 2).coerceAtMost(300_000L)
             } else {
-                AdStage.VIDEO_READY.record()
-                host.preload(loaded, SystemClock.elapsedRealtime())
                 return@LaunchedEffect
             }
         }
@@ -274,16 +302,28 @@ internal fun rememberRewardDelivery(feature: RewardFeature): (RewardDelivery) ->
                         return@launch
                     }
                 }
-                val allowed = host.authorize(feature, request = { verb ->
-                    val reply = LocalMembershipClient.reward(host.account, feature.wire, verb)
-                    RewardReply(reply.getString("state"),
-                        if (reply.isNull("expiresAt")) null else Instant.parse(reply.getString("expiresAt")),
-                        if (reply.isNull("intent")) null else reply.getString("intent"))
-                }, canShow = { host.eligible && activity != null && activity.online() })
+                val allowed = host.requestReward(feature, activity)
                 ensureActive()
                 if (allowed) action(host.device?.refundOnFailure(feature))
             }
         }
         launch
     }
+}
+
+// A Settings refill is already an explicit opt-in. It never launches or debits a feature.
+internal suspend fun RewardHost.requestReward(
+    feature: RewardFeature, activity: android.app.Activity?, refillOnly: Boolean = false
+): Boolean {
+    fun canShow() = eligible && activity != null && !activity.isFinishing &&
+        !activity.isDestroyed && activity.online()
+    if (refillOnly && !canShow()) return false
+    return authorize(feature, request = { verb ->
+        val reply = LocalMembershipClient.reward(account, feature.wire, verb)
+        RewardReply(reply.getString("state"),
+            if (reply.isNull("expiresAt")) null else Instant.parse(reply.getString("expiresAt")),
+            if (reply.isNull("intent")) null else reply.getString("intent"))
+    }, canShow = ::canShow, refillOnly = refillOnly, load = {
+        if (activity != null && canShow()) AdProvider.loadReward(activity) else null
+    })
 }
