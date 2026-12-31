@@ -34,7 +34,7 @@ assert.match(smartAuth, /sanitizeLocalRedirectPath\(redirectPath, '\/'\)/);
 assert.match(callback, /exchangeCodeForSession\(code\)/);
 assert.match(callback, /fetch\('\/conex\/users\?mode=access'/);
 assert.match(callback, /if \(accessResponse\?\.ok\)[\s\S]+router\.replace\('\/conex'\)/);
-assert.match(dashboardLayout, /signInWithGoogle\('\/dashboard'\)/);
+assert.match(dashboardLayout, /signInWithGoogle\(focusedBilling \? pathname : '\/dashboard'\)/);
 assert.doesNotMatch(dashboardLayout, /setTimeout\(resolve, 1500\)|Authenticating|Please do not close this window/);
 assert.doesNotMatch(dashboardLayout, /supabase\.auth\.signInWithOAuth/);
 assert.match(callback, /syncServerAuthSessionCookie\(session\)/);

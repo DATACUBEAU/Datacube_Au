@@ -3,6 +3,11 @@ const MOBILE_AUTH_REQUEST_ID = /^[A-Za-z0-9_-]{43}$/;
 export const MOBILE_AUTH_APPROVAL_PATH = '/mobile-auth/approve';
 export const MOBILE_AUTH_RETURN_PATH = '/mobile-auth/return';
 
+// Only these fixed account pages can resume through a cold browser login.
+export function isBillingDestination(pathname: string): boolean {
+  return pathname === '/dashboard/settings/usage' || pathname === '/dashboard/settings/subscription';
+}
+
 export function isMobileAuthorizationPage(pathname: string): boolean {
   const normalized = pathname.replace(/\/$/, '');
   return normalized === MOBILE_AUTH_APPROVAL_PATH || normalized === MOBILE_AUTH_RETURN_PATH;

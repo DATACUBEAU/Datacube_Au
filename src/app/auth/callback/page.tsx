@@ -6,7 +6,7 @@ import { Loader2 } from 'lucide-react';
 import { supabase, getLastPkceTransportDiagnostic } from '@/lib/supabase-client/client';
 import { syncServerAuthSessionCookie } from '@/lib/auth/session-cookie';
 import { markAuthSessionRestored, markAuthUnauthenticated } from '@/lib/auth/session-expiry-events';
-import { isMobileAuthorizationDestination, isDownloadDestination, looksLikeMobileAuthDestination, readMobileOAuthDestination, sanitizeLocalRedirectPath } from '@/lib/auth/redirects';
+import { isBillingDestination, isMobileAuthorizationDestination, isDownloadDestination, looksLikeMobileAuthDestination, readMobileOAuthDestination, sanitizeLocalRedirectPath } from '@/lib/auth/redirects';
 
 // A callback can be mounted more than once (for example during React remounts).
 // PKCE authorization codes are single-use, so share one exchange promise per code.
@@ -123,6 +123,10 @@ export default function AuthCallbackPage() {
 
         if (!cancelled) {
           if (isMobileDestination) {
+            router.replace(nextPath);
+            return;
+          }
+          if (isBillingDestination(nextPath)) {
             router.replace(nextPath);
             return;
           }

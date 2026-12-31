@@ -12,11 +12,8 @@ import kotlinx.datetime.Clock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.URI
-import java.time.Instant
 import javax.net.ssl.HttpsURLConnection
 
-/** Online, display-only. Never use this response as an offline feature grant. */
-internal data class LocalMembershipStatus(val plan: String, val endsAt: String?, val checkedAt: String, val nativeAllowed: Boolean = false)
 internal object LocalMembershipClient {
     internal fun parse(raw: String, account: String, channel: DistributionAdChannel = DistributionAdChannel.current(), native: Boolean = false): LocalMembershipStatus {
         require(raw.length <= 16_384)
@@ -45,19 +42,21 @@ internal object LocalMembershipClient {
         }
         require(json.has("entitlementEndsAt"))
         val ends = if (json.isNull("entitlementEndsAt")) null else json.getString("entitlementEndsAt")
-        val expiry = ends?.let { Instant.parse(it) }
-        val checked = json.getString("checkedAt")
-        val checkedInstant = Instant.parse(checked)
-        // A contradictory paid snapshot is unknown, not a downgrade to Free.
-        // Null expiry is legitimate for existing indefinite entitlements.
-        if (plan in setOf("pro", "promo_pro", "premium") && expiry != null) {
-            require(expiry.isAfter(checkedInstant))
-        }
-        return LocalMembershipStatus(plan, ends, checked, allowed)
+        return checkedMembership(plan, ends, json.getString("checkedAt"), allowed)
+    }
+
+    private fun directMembership(account: String, token: String, channel: DistributionAdChannel, native: Boolean): LocalMembershipStatus {
+        // No user ID in the request. The function defaults to auth.uid() from the bearer.
+        val row = JSONObject(exchange("/rest/v1/rpc/get_effective_entitlements", token, "{}", direct = true))
+        require(row.get("user_id") == account && row.has("entitlement_ends_at"))
+        val plan = row.getString("plan")
+        require(row.get("has_pro") == (plan != "free"))
+        val ends = if (row.isNull("entitlement_ends_at")) null else row.getString("entitlement_ends_at")
+        return checkedMembership(plan, ends, row.getString("as_of"), native && channel.provider != null)
     }
 
     internal class MissingSession : Exception()
-    internal class ServiceFailure(val status: Int) : Exception()
+    internal class ServiceFailure(status: Int) : MembershipHttpFailure(status)
 
     private fun current(account: String) = SupabaseClient.auth.currentSessionOrNull()
         ?.takeIf { it.user?.id == account && it.accessToken.isNotBlank() }
@@ -146,11 +145,20 @@ internal object LocalMembershipClient {
         val channel = DistributionAdChannel.current()
         val declared = channel.name.lowercase(java.util.Locale.ROOT)
         val path = "/api/entitlements/local-membership?channel=" + declared + (if (native) "&native=1" else "")
-        return parse(exchange(path, token), account, channel, native)
+        return resolveMembership(
+            primary = { parse(exchange(path, token), account, channel, native) },
+            recover = { failure ->
+                if (failure is ServiceFailure) DeliveryTrace.add(AdStage.CHECK_HTTP, code = failure.status)
+                else AdStage.CHECK_NETWORK_ERROR.record()
+                AdStage.CHECK_DIRECT.record()
+                current(account)
+                directMembership(account, token, channel, native)
+            }
+        )
     }
 
-    private fun exchange(path: String, token: String, payload: String? = null): String {
-        val base = URI(BuildConfig.AUTH_WEBSITE_URL)
+    private fun exchange(path: String, token: String, payload: String? = null, direct: Boolean = false): String {
+        val base = URI(if (direct) BuildConfig.SUPABASE_URL else BuildConfig.AUTH_WEBSITE_URL)
         require(base.scheme == "https" && base.host != null && base.userInfo == null &&
             base.rawPath in listOf("", "/") && base.rawQuery == null && base.rawFragment == null)
         val connection = base.resolve(path).toURL().openConnection() as HttpsURLConnection
@@ -162,9 +170,10 @@ internal object LocalMembershipClient {
             connection.readTimeout = 20_000
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("Authorization", "Bearer " + token)
+            if (direct) connection.setRequestProperty("apikey", BuildConfig.SUPABASE_ANON_KEY)
             if (payload != null) {
                 connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                connection.setRequestProperty("Content-Type", if (direct) "application/json" else "application/x-www-form-urlencoded")
                 val bytes = payload.toByteArray(Charsets.UTF_8)
                 connection.setFixedLengthStreamingMode(bytes.size)
                 connection.outputStream.use { it.write(bytes) }
