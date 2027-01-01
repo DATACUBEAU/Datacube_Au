@@ -17,6 +17,14 @@ import com.startapp.sdk.adsbase.adlisteners.AdDisplayListener
 import au.datacube.app.BuildConfig
 import android.app.Activity
 
+private fun Ad?.loadFailure(fallback: Ad, format: AdFormat, placement: NativeAdPlacement? = null): AdLoadFailure {
+    val reason = AdLoadFailure.from(runCatching {
+        this?.errorMessage?.takeIf { it.isNotBlank() } ?: fallback.errorMessage
+    }.getOrNull())
+    DeliveryTrace.failure(format, reason, placement)
+    return reason
+}
+
 internal object AdProvider {
     suspend fun loadReward(activity: Activity): RewardVideo? {
         val ad = com.startapp.sdk.adsbase.StartAppAd(activity)
@@ -24,7 +32,10 @@ internal object AdProvider {
         try {
             ad.loadAd(com.startapp.sdk.adsbase.StartAppAd.AdMode.REWARDED_VIDEO, object : AdEventListener {
                 override fun onReceiveAd(received: Ad) { loaded.complete(true) }
-                override fun onFailedToReceiveAd(failed: Ad?) { loaded.complete(false) }
+                override fun onFailedToReceiveAd(failed: Ad?) {
+                    if (loaded.isActive) failed.loadFailure(ad, AdFormat.VIDEO)
+                    loaded.complete(false)
+                }
             })
             if (!loaded.await()) return null
         } finally { loaded.cancel() }
@@ -86,6 +97,7 @@ internal object AdProvider {
                 })
             }
             override fun onFailedToReceiveAd(failed: Ad?) {
+                if (result.isActive) failed.loadFailure(ad, AdFormat.WELCOME)
                 result.complete(null)
             }
         })
@@ -100,7 +112,12 @@ internal object AdProvider {
 internal class StartIoNativeAdapter(private val context: Context) : NativeAdAdapter {
     override val provider = "startio"
 
-    override suspend fun request(placement: NativeAdPlacement): NativeAdRequestResult = awaitCreative { finish ->
+    override suspend fun request(placement: NativeAdPlacement): NativeAdRequestResult =
+        loadWithNetworkRetry(placement, { context.online() }) { failed -> load(placement, failed) }
+
+    private suspend fun load(
+        placement: NativeAdPlacement, failed: (AdLoadFailure) -> Unit
+    ): NativeAdRequestResult = awaitCreative { finish ->
         check(Looper.myLooper() == Looper.getMainLooper())
         val loader = StartAppNativeAd(context)
         loader.setPreferences(NativeAdPreferences().setAdsNumber(1)
@@ -108,7 +125,7 @@ internal class StartIoNativeAdapter(private val context: Context) : NativeAdAdap
         AdStage.SDK_LOAD.record(placement)
         val accepted = loader.loadAd(object : AdEventListener {
             override fun onFailedToReceiveAd(ad: Ad?) {
-                AdStage.LOAD_FAILED.record(placement)
+                failed(ad.loadFailure(loader, AdFormat.NATIVE, placement))
                 finish(null)
             }
             override fun onReceiveAd(ad: Ad) {

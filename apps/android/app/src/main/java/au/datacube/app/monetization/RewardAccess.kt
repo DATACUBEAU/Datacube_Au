@@ -68,7 +68,10 @@ internal class RewardHost(
         try {
             AdStage.VIDEO_LOAD.record()
             val ad = try {
-                withTimeoutOrNull(30_000L) { load() }
+                var returned = false
+                val result = withTimeoutOrNull(30_000L) { load().also { returned = true } }
+                if (!returned) AdStage.VIDEO_LOAD_TIMEOUT.record()
+                result
             } catch (cancelled: CancellationException) { throw cancelled }
               catch (_: Exception) { AdStage.REQUEST_EXCEPTION.record(); null }
             currentCoroutineContext().ensureActive()
