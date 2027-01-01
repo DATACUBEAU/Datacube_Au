@@ -1,6 +1,10 @@
 version: 2.1
 
 parameters:
+  publish_2430:
+    type: boolean
+    default: false
+    description: "Publish the verified website 1.0.2430 APK from job 18 to the updater"
   website_only:
     type: boolean
     default: false
@@ -28,6 +32,30 @@ jobs:
             if [[ "$source_commit" != "$main_commit" ]]; then
                 echo "Only the current main commit can be released." >&2
                 exit 1
+            fi
+            if [[ "<< pipeline.parameters.publish_2430 >>" == true ]]; then
+                test "<< pipeline.parameters.website_only >>" = true
+                git merge-base --is-ancestor ab03af49e69d5958655136147d582c0638073a24 HEAD
+                git diff --exit-code ab03af49e69d5958655136147d582c0638073a24 HEAD -- apps/android
+                : "${GITHUB_RELEASE_TOKEN:?Missing release token}"
+                work=$(mktemp -d)
+                cd "$work"
+                apk=DataCube-AU-Android-arm64.apk
+                curl --fail --silent --show-error --location --retry 2 --max-time 180 -o "$apk" https://output.circle-artifacts.com/output/job/69bd8095-a413-47b7-a79c-1e3de60ae36f/artifacts/0/signed-release/website/DataCube-AU-website-arm64.apk
+                echo "ea97e30f41a5b9d3ee88dc52b4f9572b31c37c79d89a15e1d345255350f84af6  $apk" | sha256sum -c -
+                test "$(stat -c%s "$apk")" = 88282674
+                printf '%s\n' '{"schema": 1, "versionCode": 2430, "versionName": "1.0.2430", "apkUrl": "https://github.com/DATACUBEAU/Datacube_Au/releases/download/android-test-ab03af49e69d/DataCube-AU-Android-arm64.apk", "sizeBytes": 88282674, "sha256": "ea97e30f41a5b9d3ee88dc52b4f9572b31c37c79d89a15e1d345255350f84af6", "releaseSha": "ab03af49e69d5958655136147d582c0638073a24", "notes": "Signed ARM64 website build with improved ad diagnostics and network retry."}' > datacube-update.json
+                if ! command -v gh >/dev/null; then
+                    sudo apt-get update
+                    sudo apt-get install -y gh
+                fi
+                export GH_TOKEN="$GITHUB_RELEASE_TOKEN"
+                gh release create android-test-ab03af49e69d "$apk" datacube-update.json \
+                    --repo DATACUBEAU/Datacube_Au --target ab03af49e69d5958655136147d582c0638073a24 \
+                    --title "DataCube AU Android ARM64 (1.0.2430)" --prerelease \
+                    --notes "Signed website update with improved ad diagnostics and automatic retry for temporary network errors."
+                circleci-agent step halt
+                exit 0
             fi
             if [[ "<< pipeline.parameters.website_only >>" == false ]]; then
                 : "${ADMOB_REWARDED_AD_UNIT_ID:?Missing OPPO rewarded placement}"
