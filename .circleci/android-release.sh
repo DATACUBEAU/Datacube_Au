@@ -6,7 +6,14 @@ cd "$(git rev-parse --show-toplevel)/apps/android"
 : "${ANDROID_RELEASE_KEY_ALIAS:?Missing release key alias}"
 : "${ANDROID_RELEASE_STORE_PASSWORD:?Missing release store password}"
 : "${ANDROID_RELEASE_KEY_PASSWORD:?Missing release key password}"
-: "${GITHUB_RELEASE_TOKEN:?Set GITHUB_RELEASE_TOKEN in CircleCI}"
+case "${1:-}" in
+    true) editions=(website) ;;
+    false)
+        : "${GITHUB_RELEASE_TOKEN:?Set GITHUB_RELEASE_TOKEN in CircleCI}"
+        editions=(website oppo)
+        ;;
+    *) echo "Expected explicit website_only boolean" >&2; exit 2 ;;
+esac
 
 source_commit=$(git rev-parse HEAD)
 version=$(git rev-list --count HEAD)
@@ -27,7 +34,7 @@ mkdir -p app/build
 staging=$(mktemp -d app/build/release-staging.XXXXXXXX)
 trap 'rm -rf -- "$staging"' EXIT
 
-for edition in website oppo; do
+for edition in "${editions[@]}"; do
     report="$staging/$edition"
     mkdir -p "$report"
     args=(-PdatacubeArm64Only=true "-PdatacubeDistribution=$edition" "-PdatacubeVersionCode=$version" "-PdatacubeVersionName=$version_name")
@@ -72,6 +79,14 @@ for edition in website oppo; do
     (cd "$report" && sha256sum "DataCube-AU-$edition-arm64.apk" > apk-sha256.txt)
     printf '%s\n' "$source_commit" > "$report/source-commit.txt"
 done
+
+if [[ "$1" == true ]]; then
+    python3 scripts/audit_android_dependencies.py "$staging/website/runtime-modules.txt" | tee "$staging/dependency-audit.txt"
+    test ! -e app/build/distribution-release
+    mv "$staging" app/build/distribution-release
+    echo "Verified website APK $version_name at $source_commit. No publication."
+    exit 0
+fi
 
 python3 scripts/audit_android_dependencies.py "$staging/oppo/runtime-modules.txt" "$staging/website/runtime-modules.txt" | tee "$staging/dependency-audit.txt"
 

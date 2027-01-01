@@ -1,5 +1,11 @@
 version: 2.1
 
+parameters:
+  website_only:
+    type: boolean
+    default: false
+    description: "Sign and verify only the website APK, without publishing"
+
 jobs:
   android-release:
     docker:
@@ -23,7 +29,9 @@ jobs:
                 echo "Only the current main commit can be released." >&2
                 exit 1
             fi
-            : "${ADMOB_REWARDED_AD_UNIT_ID:?Missing OPPO rewarded placement}"
+            if [[ "<< pipeline.parameters.website_only >>" == false ]]; then
+                : "${ADMOB_REWARDED_AD_UNIT_ID:?Missing OPPO rewarded placement}"
+            fi
       - run:
           name: Compute dependency cache key
           command: |
@@ -48,8 +56,8 @@ jobs:
             chmod 600 "$key_path"
             echo "export ANDROID_RELEASE_KEYSTORE_PATH=$key_path" >> "$BASH_ENV"
       - run:
-          name: Build, sign, verify and publish ARM64 APKs
-          command: bash .circleci/android-release.sh
+          name: Build and verify signed ARM64 artifacts
+          command: bash .circleci/android-release.sh "<< pipeline.parameters.website_only >>"
       - store_artifacts:
           path: apps/android/app/build/distribution-release
           destination: signed-release
