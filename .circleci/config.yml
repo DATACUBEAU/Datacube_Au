@@ -4,7 +4,7 @@ parameters:
   check_ads:
     type: boolean
     default: false
-    description: "Check official test ads in published APK 2430 on Android 13 without publication"
+    description: "Check official test ads in published APK 2430 on Android 11 with ARM translation without publication"
   website_only:
     type: boolean
     default: false

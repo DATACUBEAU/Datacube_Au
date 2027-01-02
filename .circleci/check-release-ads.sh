@@ -34,20 +34,22 @@ printf '%s' "$ANDROID_RELEASE_KEYSTORE_BASE64" | base64 --decode > signer.jks
     --out instrument.apk aligned.apk
 rm -f signer.jks
 unset ANDROID_RELEASE_KEYSTORE_BASE64 ANDROID_RELEASE_STORE_PASSWORD ANDROID_RELEASE_KEY_PASSWORD GITHUB_RELEASE_TOKEN
-image='system-images;android-33;google_apis;x86_64'
-if ! test -f "$sdk/system-images/android-33/google_apis/x86_64/system.img"; then
+image='system-images;android-30;google_apis;x86_64'
+if ! test -f "$sdk/system-images/android-30/google_apis/x86_64/system.img"; then
     sdkmanager "$image" > sdk.log || { tail sdk.log; exit 1; }
 fi
 echo no | avdmanager create avd -f -n aucheck -k "$image"
 "$sdk/emulator/emulator" -avd aucheck -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 3072 -cores 2 > emulator.log 2>&1 &
 trap 'adb emu kill >/dev/null 2>&1 || true; rm -rf -- "$work"' EXIT
 timeout 180 bash -c 'adb wait-for-device; until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done' || { tail -30 emulator.log; exit 1; }
-adb shell getprop ro.product.cpu.abilist
+adb shell getprop ro.product.cpu.abilist | tee abi.txt
+grep -q arm64-v8a abi.txt
 adb shell input keyevent 82
 adb install -r au.apk
 adb install -t instrument.apk
 adb logcat -c
 timeout 390 adb shell am instrument -w au.datacube.adcheck/.Check | tee result.txt
+adb logcat -d -s AuAdCheck:I | tail -18
 adb shell am force-stop au.datacube.app
 adb uninstall au.datacube.adcheck
 grep -F 'TEST_MODE_OFF' result.txt
