@@ -1,12 +1,25 @@
 version: 2.1
 
 parameters:
+  check_ads:
+    type: boolean
+    default: false
+    description: "Check official test ads in published APK 2430 on Android 13 without publication"
   website_only:
     type: boolean
     default: false
     description: "Sign and verify only the website APK, without publishing"
 
 jobs:
+  check-release-ads:
+    machine:
+      image: android:2026.12.1
+    resource_class: large
+    steps:
+      - checkout
+      - run:
+          name: Test installed website APK using official test ads
+          command: bash .circleci/check-release-ads.sh
   android-release:
     docker:
       - image: cimg/android:2026.11.4
@@ -67,10 +80,24 @@ jobs:
           command: rm -f "$HOME/.android/datacube-au-release.jks"
 
 workflows:
+  ad-check:
+    when:
+      and:
+        - equal: ["api", << pipeline.trigger.type >>]
+        - << pipeline.parameters.check_ads >>
+    jobs:
+      - check-release-ads:
+          filters:
+            branches:
+              only: main
+            tags:
+              ignore: /.*/
   production:
     # CircleCI's Trigger Pipeline button sends an API event. Ignore Git pushes.
     when:
-      equal: ["api", << pipeline.trigger.type >>]
+      and:
+        - equal: ["api", << pipeline.trigger.type >>]
+        - not: << pipeline.parameters.check_ads >>
     jobs:
       - android-release:
           filters:
