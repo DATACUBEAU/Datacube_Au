@@ -148,3 +148,10 @@ dauup.com, 34249, RESELLER, 4daba13e2b0dfd92
 anyclip.com, 001Te00000mIqe3IAC, RESELLER
 triplelift.com, 424, RESELLER, 6c33edb13117fd86
 plusoneads.com, startio, RESELLER
+
+# Start.io reseller additions, 2027-01-02
+pubmatic.com, 168711, RESELLER, 5d62403b186f2ace
+taurusx.com, 80067, RESELLER
+conversantmedia.com, 100358, RESELLER, 03113cd04947736d
+axonix.com, 59202, RESELLER, bc385f2b4a87b721
+pubmatic.com, 168697, RESELLER, 5d62403b186f2ace
